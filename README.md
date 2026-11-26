@@ -27,6 +27,7 @@ Drop your own images into `corpus/images/`; they show up with source "local".
 - **Feed**: a single column like X, showing one transform. Tap an image to
   flip to the original. Turn on **night** (iOS red filter plus dimming) and
   scroll it in a dark room.
+- **Compare** (`/bench/compare.html`): original → `whites` side by side for every image; `?ids=a,b` picks images, `?transform=night` compares another transform.
 - **Stats**: runs every filtered image through every transform and
   aggregates the metrics, your labels and your picks. **Save dataset** writes
   features, labels and metrics to `corpus/dataset.json` for training.
