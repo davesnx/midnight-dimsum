@@ -28,6 +28,7 @@ export const THEMES = {
  * @property {number} textShare   share of the viewport covered by text (for the viewport mean)
  * @property {number} viewportFloor lower bound for the viewport mean (pure black themes)
  * @property {number} knee        roll-off knee as a fraction of the cap
+ * @property {number} photoGain   linear gain for photos (0.32 ~ CSS brightness(.6))
  */
 
 export const DEFAULT_SETTINGS = {
@@ -37,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   textShare: 0.1,
   viewportFloor: 0.02,
   knee: 0.5,
+  photoGain: 0.32,
 };
 
 const linearOf = (hex) => parseHex(hex).map((c) => DECODE[c]);

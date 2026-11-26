@@ -31,7 +31,7 @@ Drop your own images into `corpus/images/`; they show up with source "local".
   aggregates the metrics, your labels and your picks. **Save dataset** writes
   features, labels and metrics to `corpus/dataset.json` for training.
 
-Settings: page theme (background and text colour), `k`, the roll-off knee,
+Settings: page theme (background and text colour), `k`, the roll-off knee, the photo gain,
 the luminance used for glare (luminance or red channel), and the working
 resolution.
 
@@ -61,7 +61,39 @@ Judge quality by eye and by the labels.
 | `invertRange` | OKLab with Ottosson's toe lightness L_r, inverted into the page range (paper → page background, ink → page text), hue kept, chroma clipped to the gamut |
 | `rolloff` | global highlight roll-off on luminance, applied as a ratio. Identity below the knee; the cap starts at T1 and drops until T2 holds |
 | `matte` | the light region connected to the image border, plus the ink it encloses, gets `invertRange`; the rest (photos, avatars, coloured bars) gets `rolloff`; the two are blended with a feathered mask |
+| `night` | **algorithm v1**, one rule for every image (below) |
 | `auto` | rules v0 (`src/analyze.js` `classifyV0`): dark → none/rolloff, transparent → by glyph lightness, page region ≥ 15 % → matte, Chromium's tree says invert → invertRange, else rolloff |
+
+### Algorithm v1 (`night`)
+
+Built from the first 119 picks: you chose plain `brightness(.6)` for 64 of
+them (every photo, even dark ones), and an inversion for text, maps and
+charts.
+
+1. **Paper**: the light, near-neutral region connected to the image border
+   (`src/mask.js`). It only counts as paper when most of it sits at one
+   lightness and it carries dark ink. Snow, clouds and blown-out sky are
+   light and touch the border, but they are textured or blank, so they are
+   not paper.
+2. **Ink vs photo**: every other connected region is ink when it is small,
+   thin (chart lines, strokes) or neutral without mid-tones (black text, a
+   grey logo). Paper-coloured pixels inside a region (a chart area boxed in
+   by its lines) are ignored when judging it. Ink is never one region larger
+   than 20 % of the image. Everything else is photo.
+3. **Paper and ink** are inverted into the page's range (`invertRange`).
+4. **Photos** are dimmed by one gain in linear light (`photoGain`, default
+   0.32, the same as CSS `brightness(.6)`), lowered further if T2 fails, with
+   a shoulder that keeps highlights under T1.
+5. **No paper**: the whole image is dimmed. On transparency, dark neutral
+   glyphs are inverted so they stay visible, and coloured logos are dimmed.
+
+Stats compares each transform's output with the one you picked
+(`dist to pick`: mean |Δ| in 8-bit sRGB ÷ 255). On the first 119 picks:
+
+| | rules v0 | algorithm v1 |
+|---|---|---|
+| mean distance to pick | 0.081 | 0.041 |
+| within 3 % of pick | 41 % | 76 % |
 
 The grid also shows the decision of a port of Chromium's image classifier,
 including its decision tree and its 4→10→1 network, with the weights decoded

@@ -26,7 +26,7 @@ async function load(url, maxSide) {
 }
 
 self.onmessage = async (e) => {
-  const { job, url, maxSide, settings, ids, feedWidth, viewport } = e.data;
+  const { job, url, maxSide, settings, ids, feedWidth, viewport, ref } = e.data;
   try {
     const { data, natural } = await load(url, maxSide);
     // Feeds show images at the column width, cropped to ~1.5x that height.
@@ -35,8 +35,9 @@ self.onmessage = async (e) => {
     const r = processImage(
       { width: data.width, height: data.height, data: data.data },
       settings,
-      ids,
+      ref && ids.includes(ref) ? ids : ids.concat(ref ? [ref] : []),
       areaFrac,
+      ref,
     );
     const transfer = [];
     for (const res of Object.values(r.results)) transfer.push(res.rgba.data.buffer);

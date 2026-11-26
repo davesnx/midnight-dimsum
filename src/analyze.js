@@ -220,6 +220,9 @@ export function features(img, p, cache, ctx) {
     darkFrac: dark / n,
     edgeLightFrac: region.edgeFrac,
     pageFrac: region.closedFrac,
+    paperShare: region.paperShare,
+    inkFrac: region.inkFrac,
+    isPage: region.isPage ? 1 : 0,
     borderLightFrac: region.borderLightFrac,
   };
 }

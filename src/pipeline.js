@@ -16,6 +16,7 @@ export const TRANSFORMS = [
   { id: "rolloff", name: "Highlight roll-off", kind: "candidate", fn: T.rolloff },
   { id: "matte", name: "Page matte", kind: "candidate", fn: T.matte },
   { id: "auto", name: "Auto (rules v0)", kind: "candidate", fn: null },
+  { id: "night", name: "Night (algo v1)", kind: "candidate", fn: T.night },
 ];
 
 const byId = Object.fromEntries(TRANSFORMS.map((t) => [t.id, t]));
@@ -25,8 +26,10 @@ const byId = Object.fromEntries(TRANSFORMS.map((t) => [t.id, t]));
  * @param {object} settings  see context.js
  * @param {string[]} ids     transforms to run
  * @param {number} areaFrac  share of the viewport the image covers
+ * @param {string} [refId]   the transform the user picked; each result gets
+ *   `pickDist`, the mean absolute difference from it in 8-bit sRGB / 255
  */
-export function processImage(img, settings, ids, areaFrac) {
+export function processImage(img, settings, ids, areaFrac, refId) {
   const ctx = makeContext(settings);
   const p = decode(img);
   const cache = T.makeCache(p);
@@ -50,7 +53,24 @@ export function processImage(img, settings, ids, areaFrac) {
       metrics: metrics(out, cache.lab, ctx, areaFrac),
     };
   }
+  const ref = refId && results[refId];
+  if (ref) {
+    for (const r of Object.values(results)) r.metrics.pickDist = rgbDistance(r.rgba, ref.rgba);
+  }
   return { features: feats, decision, chromium, analyseMs, results };
+}
+
+function rgbDistance(a, b) {
+  let s = 0;
+  let n = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    s +=
+      Math.abs(a.data[i] - b.data[i]) +
+      Math.abs(a.data[i + 1] - b.data[i + 1]) +
+      Math.abs(a.data[i + 2] - b.data[i + 2]);
+    n += 3;
+  }
+  return s / n / 255;
 }
 
 const now = () =>

@@ -23,16 +23,34 @@ export const DEFAULT_MASK = {
   lightMin: 0.82, // toe lightness a background pixel must reach
   chromaMax: 0.05, // OKLab chroma above which a pixel is not "paper"
   step: 0.04, // max OKLab distance between neighbours while growing
+  paperBand: 0.03, // paper pixels lie within this lightness of the mode ...
+  paperShare: 0.6, // ... for at least this share (snow and sky are spread out)
+  minInk: 0.002, // paper must carry dark ink covering this share of the image
   smallHole: 0.004, // holes below this share of the image always join the page
-  inkChroma: 0.05, // a hole whose mean chroma is below this ...
-  inkMidtones: 0.4, // ... and with fewer mid-tone pixels than this is ink
+  maxInk: 0.2, // a thick hole larger than this share is never ink (a dark panel)
+  thinRadius: 2, // a hole that mostly vanishes under this erosion is a stroke
+  thinShare: 0.35, // ... "mostly": less than this share survives
+  inkChroma: 0.05, // a neutral hole (mean chroma below this) ...
+  inkMidtones: 0.4, // ... with fewer mid-tone pixels than this is ink
   feather: 1, // matte blur radius in pixels
 };
 
 /**
- * Edge-connected light region.
+ * Splits an image into "page" (paper plus the ink on it, to be inverted) and
+ * "photo" (to be dimmed).
+ *
+ * 1. Paper: the light, near-neutral region connected to the border.
+ * 2. It only counts as paper when it is flat (most pixels at one lightness)
+ *    and carries dark ink. That rejects snow, clouds and blown-out sky, which
+ *    are light and touch the border but are textured or blank.
+ * 3. Every other connected component is ink unless it is a photo: ink is
+ *    small, or thin (a chart line, a stroke), or neutral without mid-tones
+ *    (black text, a grey logo). Photos are large, thick and colourful or
+ *    mid-toned.
+ *
  * @returns {{edge: Uint8Array, closed: Uint8Array, soft: Float32Array,
- *            edgeFrac: number, closedFrac: number, borderLightFrac: number}}
+ *            edgeFrac: number, closedFrac: number, borderLightFrac: number,
+ *            paperShare: number, inkFrac: number, isPage: boolean}}
  */
 export function pageRegion(p, lab, opts = {}) {
   const o = { ...DEFAULT_MASK, ...opts };
@@ -90,7 +108,13 @@ export function pageRegion(p, lab, opts = {}) {
     if (i < n - w) tryPush(i, i + w);
   }
 
-  const closed = fillInkHoles(edge, p, lab, o);
+  const { share: paperShare, mode: paperL } = flatShare(edge, L, o.paperBand);
+  const paperish = new Uint8Array(n);
+  for (let i = 0; i < n; i++)
+    paperish[i] = light[i] && Math.abs(L[i] - paperL) <= o.paperBand ? 1 : 0;
+  const { out: closed, inkFrac } = classifyHoles(edge, paperish, p, lab, o);
+  const isPage = tail > 0 && paperShare >= o.paperShare && inkFrac >= o.minInk;
+  if (!isPage) closed.fill(0);
   const soft = feather(closed, w, h, o.feather);
 
   let edgeCount = 0;
@@ -106,53 +130,88 @@ export function pageRegion(p, lab, opts = {}) {
     edgeFrac: edgeCount / n,
     closedFrac: closedCount / n,
     borderLightFrac: border ? borderLight / border : 0,
+    paperShare,
+    inkFrac,
+    isPage,
   };
 }
 
-/**
- * Everything enclosed by the page region that looks like ink joins it: text,
- * rules, icons, anti-aliased fringes. A hole is ink when it is small, or when
- * it is near-neutral and mostly dark or light rather than mid-tone (a
- * grey-scale photo is mid-tone). Large colourful holes (photos, avatars,
- * coloured chart bars) stay out and get the photo curve, and so does
- * anything large that reaches the image border.
- */
-function fillInkHoles(edge, p, lab, o) {
+/** Lightness mode of the masked pixels and the share within `band` of it. */
+function flatShare(mask, L, band) {
+  const bins = 200;
+  const hist = new Uint32Array(bins + 1);
+  let total = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    hist[Math.min(bins, Math.max(0, Math.round(L[i] * bins)))]++;
+    total++;
+  }
+  if (!total) return { share: 0, mode: 1 };
+  const r = Math.round(band * bins);
+  let peak = 0;
+  for (let c = 1; c <= bins; c++) if (hist[c] > hist[peak]) peak = c;
+  let best = 0;
+  for (let c = 0; c <= bins; c++) {
+    let s = 0;
+    for (let k = Math.max(0, c - r); k <= Math.min(bins, c + r); k++) s += hist[k];
+    if (s > best) best = s;
+  }
+  return { share: best / total, mode: peak / bins };
+}
+
+// Paper-coloured pixels enclosed by ink (a chart area boxed in by its lines,
+// the inside of an "o") take no part in a hole's statistics: the hole is
+// judged by what is drawn on the paper.
+function classifyHoles(edge, paperish, p, lab, o) {
   const { width: w, height: h } = p;
   const n = w * h;
   const out = Uint8Array.from(edge);
-  if (!edge.includes(1)) return out;
+  if (!edge.includes(1)) return { out, inkFrac: 0 };
+  const rest = new Uint8Array(n);
+  for (let i = 0; i < n; i++) rest[i] = edge[i] || paperish[i] ? 0 : 1;
+  const core = erode(rest, w, h, o.thinRadius);
   const seen = Uint8Array.from(edge);
   const stack = new Int32Array(n);
   const members = new Int32Array(n);
+  let darkInk = 0;
   for (let start = 0; start < n; start++) {
     if (seen[start]) continue;
     let top = 0;
     let count = 0;
     let chroma = 0;
     let mid = 0;
-    let border = false;
+    let dark = 0;
+    let thick = 0;
+    let drawn = 0;
     seen[start] = 1;
     stack[top++] = start;
     while (top) {
       const i = stack[--top];
       members[count++] = i;
-      chroma += Math.hypot(lab.A[i], lab.B[i]);
-      const l = lab.L[i];
-      if (l > 0.3 && l < 0.75) mid++;
+      if (!paperish[i]) {
+        drawn++;
+        chroma += Math.hypot(lab.A[i], lab.B[i]);
+        const l = lab.L[i];
+        if (l > 0.3 && l < 0.75) mid++;
+        if (l < 0.6) dark++;
+        thick += core[i];
+      }
       const x = i % w;
-      if (x === 0 || x === w - 1 || i < w || i >= n - w) border = true;
       if (x > 0 && !seen[i - 1]) (seen[i - 1] = 1), (stack[top++] = i - 1);
       if (x < w - 1 && !seen[i + 1]) (seen[i + 1] = 1), (stack[top++] = i + 1);
       if (i >= w && !seen[i - w]) (seen[i - w] = 1), (stack[top++] = i - w);
       if (i < n - w && !seen[i + w]) (seen[i + w] = 1), (stack[top++] = i + w);
     }
     const ink =
-      count <= o.smallHole * n ||
-      (!border && chroma / count <= o.inkChroma && mid / count <= o.inkMidtones);
-    if (ink) for (let k = 0; k < count; k++) out[members[k]] = 1;
+      drawn <= o.smallHole * n ||
+      thick < o.thinShare * drawn ||
+      (drawn <= o.maxInk * n && chroma / drawn <= o.inkChroma && mid / drawn <= o.inkMidtones);
+    if (ink) {
+      darkInk += dark;
+      for (let k = 0; k < count; k++) out[members[k]] = 1;
+    }
   }
-  return out;
+  return { out, inkFrac: darkInk / n };
 }
 
 // Square structuring element, separable. Outside the image counts as "set"

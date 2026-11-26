@@ -104,11 +104,13 @@ test("pageRegion covers a text screenshot and excludes a photo in a card", () =>
   const rt = pageRegion(pt, labPlanes(pt));
   assert.ok(rt.closedFrac > 0.95, `text closed ${rt.closedFrac}`);
 
-  // White card with a large colourful "photo" in the middle.
+  // White card with a line of text above a large colourful "photo".
   const card = image(120, 80, (x, y) =>
     x > 20 && x < 100 && y > 15 && y < 65
       ? [(x * 7) % 255, (y * 5) % 255, 120]
-      : [255, 255, 255],
+      : y >= 5 && y < 8 && x > 10 && x < 110 && x % 4 !== 0
+        ? [0, 0, 0]
+        : [255, 255, 255],
   );
   const pc = decode(card);
   const rc = pageRegion(pc, labPlanes(pc));
@@ -156,4 +158,57 @@ test("auto never inverts a dark-mode screenshot with bright text", () => {
   assert.equal(r.decision.label, "dark");
   assert.notEqual(r.results.auto.via, "invertRange");
   assert.ok(r.results.auto.metrics.meanY < 0.2);
+});
+
+test("pageRegion rejects textured light regions (snow) and blank white sky", () => {
+  let seed = 3;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 1000) / 1000;
+  // Light, neutral, textured "snow" on top, dark rock below.
+  const snow = image(120, 80, (x, y) => {
+    if (y < 40) { const v = 215 + Math.round(rand() * 40); return [v, v, v]; }
+    return [60 + (x % 30), 50, 40];
+  });
+  const ps = decode(snow);
+  assert.equal(pageRegion(ps, labPlanes(ps)).isPage, false, "snow");
+  // Flat white sky without any ink above a photo.
+  const sky = image(120, 80, (x, y) => (y < 30 ? [255, 255, 255] : [(x * 7) % 255, (y * 5) % 255, 120]));
+  const pk = decode(sky);
+  assert.equal(pageRegion(pk, labPlanes(pk)).isPage, false, "sky");
+});
+
+test("pageRegion treats thin coloured chart lines as ink", () => {
+  const chart = image(160, 100, (x, y) => {
+    if (Math.abs(y - (80 - x / 3)) < 1.2) return [220, 40, 40];
+    if (Math.abs(y - (60 - x / 5)) < 1.2) return [40, 90, 220];
+    if (y === 90 || x === 10) return [0, 0, 0];
+    return [255, 255, 255];
+  });
+  const pc = decode(chart);
+  const r = pageRegion(pc, labPlanes(pc));
+  assert.ok(r.isPage);
+  assert.ok(r.closedFrac > 0.99, `closed ${r.closedFrac}`);
+});
+
+test("night dims photos by the photo gain and inverts paper", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  // Mid-grey textured "photo": dimmed by the gain, not inverted.
+  let seed = 9;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 60);
+  const photo = image(80, 60, () => { const v = 90 + rand(); return [v, v - 20, v - 40]; });
+  const rp = processImage(photo, ctx, ["night", "none"], 0.3);
+  const yIn = rp.results.none.metrics.meanY;
+  const yOut = rp.results.night.metrics.meanY;
+  assert.ok(Math.abs(yOut / yIn - 0.32) < 0.03, `gain ${yOut / yIn}`);
+  // Text on white: inverted.
+  const text = image(200, 120, (x, y) => (y % 12 < 2 && x > 10 && x < 190 ? [15, 20, 25] : [255, 255, 255]));
+  const rt = processImage(text, ctx, ["night", "none"], 0.3);
+  const m = rt.results.night.metrics;
+  assert.ok(rt.features.isPage === 1 && m.t1 && m.t2);
+  assert.ok(m.meanY < rt.results.none.metrics.meanY / 5, `mean ${m.meanY}`);
+  // Dark coloured logo on transparency: dimmed, keeps its hue (not inverted to a light colour).
+  const logo = image(40, 40, (x, y) => (Math.hypot(x - 20, y - 20) < 10 ? [120, 20, 20, 255] : [0, 0, 0, 0]));
+  const rl = processImage(logo, ctx, ["night"], 0.3);
+  const d = rl.results.night.rgba.data;
+  const c = (20 * 40 + 20) * 4;
+  assert.ok(d[c] < 120 && d[c] > d[c + 1], `centre ${d[c]},${d[c + 1]},${d[c + 2]}`);
 });

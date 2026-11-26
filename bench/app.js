@@ -45,7 +45,7 @@ const state = {
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.feedTransform || "auto",
+  feedTransform: saved.feedTransform || "night",
   source: "",
   labelFilter: "",
   manifest: [],
@@ -117,6 +117,7 @@ function process(entry, ids, { priority = false, isStale } = {}) {
       ids,
       feedWidth: 400,
       viewport: [400, 800],
+      ref: state.labels[entry.id]?.best || undefined,
     };
     const item = { msg, resolve, reject, isStale };
     priority ? queue.unshift(item) : queue.push(item);
@@ -179,7 +180,7 @@ function initControls() {
       rerenderSoon();
     };
   }
-  for (const key of ["k", "knee"]) {
+  for (const key of ["k", "knee", "photoGain"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = Number(e.target.value);
       syncControls();
@@ -254,6 +255,8 @@ function syncControls() {
   $("#k-out").textContent = s.k;
   $("#knee").value = s.knee;
   $("#knee-out").textContent = s.knee;
+  $("#photoGain").value = s.photoGain;
+  $("#photoGain-out").textContent = s.photoGain;
   $("#lumMode").value = s.lumMode;
   $("#maxSide").value = String(state.maxSide);
   $("#night").checked = state.night;
@@ -517,7 +520,16 @@ function renderStats() {
   };
   const pct = (xs) => `${Math.round((100 * xs.filter(Boolean).length) / Math.max(1, xs.length))}%`;
 
-  const tbl = h("table", {}, h("tr", {}, ["transform", "T1", "T2", "both", "median jump", "p90 jump", "median hue err°", "median contrast", "median ms", "picked best"].map((c) => h("th", {}, c))));
+  // How close each transform gets to the user's pick, and how often it is
+  // the closest of all transforms (ties within 0.002 all count).
+  const picks = rows.filter((r) => r.label?.best && r.s.metrics[r.label.best]?.pickDist !== undefined);
+  const nearest = {};
+  for (const r of picks) {
+    const ds = Object.entries(r.s.metrics).filter(([, m]) => m.pickDist !== undefined);
+    const min = Math.min(...ds.filter(([id]) => id !== r.label.best).map(([, m]) => m.pickDist));
+    for (const [id, m] of ds) if (id !== r.label.best && m.pickDist <= min + 0.002) nearest[id] = (nearest[id] || 0) + 1;
+  }
+  const tbl = h("table", {}, h("tr", {}, ["transform", "T1", "T2", "both", "median jump", "p90 jump", "median hue err°", "median contrast", "median ms", "picked best", "mean dist to pick", "≤3% from pick", "closest to pick"].map((c) => h("th", {}, c))));
   for (const t of TRANSFORMS) {
     const ms = rows.map((r) => r.s.metrics[t.id]).filter(Boolean);
     if (!ms.length) continue;
@@ -528,6 +540,12 @@ function renderStats() {
       med(jumps).toFixed(1), jumps[Math.floor(jumps.length * 0.9)].toFixed(1),
       med(ms.map((m) => m.hueErrDeg)).toFixed(0), med(ms.map((m) => m.contrastKept)).toFixed(2),
       med(ms.map((m) => m.ms)).toFixed(0), best,
+      ...(() => {
+        const d = picks.map((r) => r.s.metrics[t.id]?.pickDist).filter((x) => x !== undefined);
+        return d.length
+          ? [(d.reduce((a, b) => a + b, 0) / d.length).toFixed(3), pct(d.map((x) => x <= 0.03)), nearest[t.id] || 0]
+          : ["", "", ""];
+      })(),
     ].map((c) => h("td", {}, String(c)))));
   }
 
@@ -550,7 +568,8 @@ function renderStats() {
 
   out.replaceChildren(
     h("p", { class: "note" }, `${rows.length}/${total} images with results · theme bg ${state.settings.bg} text ${state.settings.text} · k=${state.settings.k} · knee ${state.settings.knee} · glare Y=${state.settings.lumMode}. `,
-      "jump = image mean ÷ viewport mean (T2 passes at ≤ k). T1 = p99 ≤ page text luminance."),
+      "jump = image mean ÷ viewport mean (T2 passes at ≤ k). T1 = p99 ≤ page text luminance. ",
+      "dist to pick = mean |Δ| in 8-bit sRGB ÷ 255 between this transform's output and the output you picked (the pick itself scores 0); 'closest' excludes the pick itself."),
     tbl,
     h("h2", {}, `Labels: ${labelled.length} labelled, v0 class agrees on ${agree}`),
     h("pre", {}, Object.entries(conf).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${String(v).padStart(4)}  ${k}`).join("\n") || "label images in the grid"),

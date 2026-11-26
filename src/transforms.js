@@ -133,7 +133,7 @@ export function rolloff(p, ctx, _cache, opt = {}) {
  * inverted into the page range, everything else (photos, avatars) gets the
  * roll-off. The two are blended with a feathered mask.
  */
-export function matte(p, ctx, cache) {
+export function matte(p, ctx, cache, photo = rolloff) {
   const region = cache.region();
   const m = region.soft;
   const inv = invertRange(p, ctx, cache);
@@ -147,7 +147,7 @@ export function matte(p, ctx, cache) {
       m[i] * a * ctx.lum(inv.r[i], inv.g[i], inv.b[i]) + (1 - a) * ctx.yBg;
     weight[i] = (1 - m[i]) * a;
   }
-  const roll = rolloff(p, ctx, cache, { weight, fixedSum });
+  const roll = photo(p, ctx, cache, { weight, fixedSum });
   const out = emptyLike(p);
   for (let i = 0; i < n; i++) {
     const k = m[i];
@@ -159,6 +159,82 @@ export function matte(p, ctx, cache) {
   return out;
 }
 
+
+/**
+ * Photo dimming: one gain on linear light (like CSS brightness(), which keeps
+ * contrast and hue), lowered further if the image would break T2, then a
+ * shoulder so nothing exceeds the page's text luminance (T1).
+ * Options as for {@link rolloff}.
+ */
+export function dim(p, ctx, _cache, opt = {}) {
+  const n = p.width * p.height;
+  const Y = new Float32Array(n);
+  for (let i = 0; i < n; i++) Y[i] = ctx.lum(p.r[i], p.g[i], p.b[i]);
+  const f = curve(ctx.maxY, ctx.settings.knee);
+  const hist = new Float64Array(BINS);
+  let fixedSum = opt.fixedSum ?? 0;
+  for (let i = 0; i < n; i++) {
+    const a = p.a[i];
+    hist[Math.min(BINS - 1, Math.floor(Y[i] * BINS))] += opt.weight ? opt.weight[i] : a;
+    if (opt.fixedSum === undefined) fixedSum += (1 - a) * ctx.yBg;
+  }
+  const meanFor = (g) => {
+    let s = fixedSum;
+    for (let k = 0; k < BINS; k++) if (hist[k]) s += hist[k] * f(g * ((k + 0.5) / BINS));
+    return s / n;
+  };
+  let g = ctx.settings.photoGain;
+  if (meanFor(g) > ctx.maxMean) {
+    let lo = 0.02;
+    let hi = g;
+    for (let it = 0; it < 24; it++) {
+      const mid = (lo + hi) / 2;
+      if (meanFor(mid) <= ctx.maxMean) lo = mid;
+      else hi = mid;
+    }
+    g = lo;
+  }
+  const out = emptyLike(p);
+  for (let i = 0; i < n; i++) {
+    const y = Y[i];
+    const s = y > 0 ? f(g * y) / y : g;
+    out.r[i] = p.r[i] * s;
+    out.g[i] = p.g[i] * s;
+    out.b[i] = p.b[i] * s;
+  }
+  out.cap = ctx.maxY;
+  out.gain = g;
+  return out;
+}
+
+/**
+ * Algorithm v1, one rule for every image: paper and the ink on it are
+ * inverted into the page's range, photos are dimmed. Images without paper
+ * are dimmed whole, except dark neutral glyphs on transparency (black text,
+ * a black logo), which would vanish on a dark page and are inverted. Dark
+ * coloured logos keep their colour and are dimmed.
+ */
+export function night(p, ctx, cache) {
+  const n = p.width * p.height;
+  let transparent = 0;
+  let opaqueL = 0;
+  let opaqueC = 0;
+  const { L, A, B } = cache.lab;
+  for (let i = 0; i < n; i++) {
+    if (p.a[i] < 0.5) transparent++;
+    else {
+      opaqueL += L[i];
+      opaqueC += Math.hypot(A[i], B[i]);
+    }
+  }
+  const opaque = n - transparent;
+  if (transparent > 0.4 * n && opaque > 0) {
+    return opaqueL / opaque < 0.35 && opaqueC / opaque < 0.05
+      ? invertRange(p, ctx, cache)
+      : dim(p, ctx, cache);
+  }
+  return cache.region().isPage ? matte(p, ctx, cache, dim) : dim(p, ctx, cache);
+}
 
 /** f(y) = y below the knee, then a shoulder with slope 1 that tends to cap. */
 export function curve(cap, kneeFrac = 0.5) {
