@@ -41,11 +41,12 @@ const state = {
   settings: { ...DEFAULT_SETTINGS, ...saved.settings },
   theme: saved.theme || "x-lights-out",
   maxSide: saved.maxSide || 480,
-  enabled: saved.enabled || TRANSFORMS.map((t) => t.id),
+  // Saved as the transforms turned off, so new ones show up enabled.
+  disabled: saved.disabled || [],
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.feedTransform || "night",
+  feedTransform: saved.disabled ? saved.feedTransform || "night" : "night",
   source: "",
   labelFilter: "",
   manifest: [],
@@ -59,7 +60,7 @@ const persist = () =>
       settings: state.settings,
       theme: state.theme,
       maxSide: state.maxSide,
-      enabled: state.enabled,
+      disabled: state.disabled,
       night: state.night,
       dim: state.dim,
       view: state.view,
@@ -223,11 +224,11 @@ function initControls() {
   tbox.append("transforms: ");
   for (const t of TRANSFORMS) {
     const cb = h("input", { type: "checkbox" });
-    cb.checked = state.enabled.includes(t.id);
+    cb.checked = !state.disabled.includes(t.id);
     cb.onchange = () => {
-      state.enabled = TRANSFORMS.map((x) => x.id).filter((id) =>
-        id === t.id ? cb.checked : state.enabled.includes(id),
-      );
+      state.disabled = cb.checked
+        ? state.disabled.filter((id) => id !== t.id)
+        : [...state.disabled, t.id];
       rerender();
     };
     tbox.append(h("label", { class: t.kind }, cb, ` ${t.name}`));
@@ -341,7 +342,7 @@ function metricLine(m, extra) {
 function renderGrid() {
   const grid = $("#grid");
   grid.replaceChildren();
-  const ids = state.enabled;
+  const ids = TRANSFORMS.map((t) => t.id).filter((id) => !state.disabled.includes(id));
   const cols = ids.length;
   const head = h("div", { class: "row head", style: `--cols:${cols}` }, h("div", {}, "image"));
   for (const id of ids) head.append(h("div", {}, TRANSFORMS.find((t) => t.id === id).name));
