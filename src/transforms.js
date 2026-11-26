@@ -8,6 +8,8 @@ import {
   DECODE,
   oklabToLinearClipped,
   toeInv,
+  linearToSrgb,
+  srgbToLinear,
   clamp01,
 } from "./color.js";
 import { emptyLike } from "./image.js";
@@ -252,6 +254,55 @@ export function night(p, ctx, cache) {
   }
   return cache.region().isPage ? matte(p, ctx, cache, dim) : dim(p, ctx, cache);
 }
+
+/**
+ * Algorithm v2: no inversion. When an image has a big peak of white on top
+ * of darker content (a screenshot, a meme caption, a chart on white), only
+ * the whites are dimmed: lightness above the knee is pulled down so white
+ * lands where CSS brightness(white) puts it, and everything below the knee
+ * is unchanged. Without a white peak the image is a photo and gets
+ * {@link dim}. Works on luminance as a ratio, so hues are kept.
+ */
+export function whites(p, ctx, cache) {
+  const s = ctx.settings;
+  const n = p.width * p.height;
+  const { A, B } = cache.lab;
+  const E = new Float32Array(n);
+  let opaque = 0;
+  let white = 0;
+  let dark = 0;
+  for (let i = 0; i < n; i++) {
+    const e = linearToSrgb(Math.max(0, ctx.lum(p.r[i], p.g[i], p.b[i])));
+    E[i] = e;
+    if (p.a[i] < 0.5) continue;
+    opaque++;
+    if (e >= 0.9 && Math.hypot(A[i], B[i]) < 0.06) white++;
+    else if (e < 0.5) dark++;
+  }
+  const whiteShare = opaque ? white / opaque : 0;
+  const darkShare = opaque ? dark / opaque : 0;
+  if (whiteShare < s.whiteShare || darkShare < 0.02) {
+    const out = dim(p, ctx, cache);
+    out.note = `photo, white ${pct(whiteShare)}`;
+    return out;
+  }
+  const w = s.white;
+  const k = Math.min(s.whiteKnee, w * 0.9);
+  const slope = (w - k) / (1 - k);
+  const out = emptyLike(p);
+  for (let i = 0; i < n; i++) {
+    const e = E[i];
+    const y = srgbToLinear(e);
+    const ratio = e <= k || y <= 0 ? 1 : srgbToLinear(k + (e - k) * slope) / y;
+    out.r[i] = p.r[i] * ratio;
+    out.g[i] = p.g[i] * ratio;
+    out.b[i] = p.b[i] * ratio;
+  }
+  out.note = `white peak ${pct(whiteShare)}`;
+  return out;
+}
+
+const pct = (x) => `${Math.round(x * 100)}%`;
 
 /** f(y) = y below the knee, then a shoulder with slope 1 that tends to cap. */
 export function curve(cap, kneeFrac = 0.5) {

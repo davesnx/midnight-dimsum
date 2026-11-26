@@ -216,3 +216,18 @@ test("night dims photos by the photo gain and inverts paper", () => {
   const c = (20 * 40 + 20) * 4;
   assert.ok(d[c] < 120 && d[c] > d[c + 1], `centre ${d[c]},${d[c + 1]},${d[c + 2]}`);
 });
+
+test("whites dims only the white of a text screenshot, without inverting", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  const text = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
+  const r = processImage(text, ctx, ["whites"], 0.3);
+  const d = r.results.whites.rgba.data;
+  close(d[0], 153, 2, "white -> brightness(.6) of white"); // corner: paper
+  const ink = (0 * 200 + 50) * 4;
+  assert.equal(d[ink], 0, "black ink unchanged");
+  assert.match(r.results.whites.note, /white peak/);
+  // Mid-grey stays below the knee: unchanged.
+  const grey = image(100, 60, (x) => (x < 50 ? [255, 255, 255] : x < 60 ? [0, 0, 0] : [90, 90, 90]));
+  const rg = processImage(grey, ctx, ["whites"], 0.3);
+  assert.equal(rg.results.whites.rgba.data[(10 * 100 + 80) * 4], 90);
+});

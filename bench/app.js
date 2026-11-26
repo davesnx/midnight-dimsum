@@ -46,7 +46,7 @@ const state = {
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.disabled ? saved.feedTransform || "night" : "night",
+  feedTransform: saved.feedV2 ? saved.feedTransform || "whites" : "whites",
   source: "",
   labelFilter: "",
   manifest: [],
@@ -65,6 +65,7 @@ const persist = () =>
       dim: state.dim,
       view: state.view,
       feedTransform: state.feedTransform,
+      feedV2: true,
     }),
   );
 const settingsKey = () => JSON.stringify([state.settings, state.maxSide]);
@@ -181,7 +182,7 @@ function initControls() {
       rerenderSoon();
     };
   }
-  for (const key of ["k", "knee", "white", "darkMax"]) {
+  for (const key of ["k", "knee", "white", "darkMax", "whiteKnee"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = Number(e.target.value);
       syncControls();
@@ -256,7 +257,7 @@ function syncControls() {
   $("#k-out").textContent = s.k;
   $("#knee").value = s.knee;
   $("#knee-out").textContent = s.knee;
-  for (const key of ["white", "darkMax"]) {
+  for (const key of ["white", "darkMax", "whiteKnee"]) {
     $(`#${key}`).value = s[key];
     $(`#${key}-out`).textContent = s[key];
   }
@@ -429,7 +430,7 @@ function fillRow(row, entry, ids, r) {
       drawCanvas(res.rgba, `${TRANSFORMS.find((t) => t.id === id).name}: ${entry.title || entry.file}`),
       metricLine(
         { ...res.metrics, ms: res.ms },
-        [res.via ? `via ${res.via}` : "", res.gain !== undefined ? ` gain ${fmt(res.gain, 2)}` : res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
+        [res.via ? `via ${res.via}` : "", res.note ? `${res.note} ` : "", res.gain !== undefined ? ` gain ${fmt(res.gain, 2)}` : res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
       ),
     );
   }

@@ -17,6 +17,7 @@ export const TRANSFORMS = [
   { id: "matte", name: "Page matte", kind: "candidate", fn: T.matte },
   { id: "auto", name: "Auto (rules v0)", kind: "candidate", fn: null },
   { id: "night", name: "Night (algo v1)", kind: "candidate", fn: T.night },
+  { id: "whites", name: "Dim whites (v2)", kind: "candidate", fn: T.whites },
 ];
 
 const byId = Object.fromEntries(TRANSFORMS.map((t) => [t.id, t]));
@@ -50,6 +51,7 @@ export function processImage(img, settings, ids, areaFrac, refId) {
       ms,
       cap: out.cap,
       gain: out.gain,
+      note: out.note,
       via: id === "auto" ? realId : undefined,
       metrics: metrics(out, cache.lab, ctx, areaFrac),
     };
