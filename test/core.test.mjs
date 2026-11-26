@@ -222,12 +222,19 @@ test("whites dims only the white of a text screenshot, without inverting", () =>
   const text = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
   const r = processImage(text, ctx, ["whites"], 0.3);
   const d = r.results.whites.rgba.data;
-  close(d[0], 153, 2, "white -> brightness(.6) of white"); // corner: paper
+  // 75 % white: between brightness(.6) at 10 % and brightness(.4) at 90 %.
+  assert.ok(d[0] < 140 && d[0] > 102, `paper ${d[0]}`);
   const ink = (0 * 200 + 50) * 4;
   assert.equal(d[ink], 0, "black ink unchanged");
-  assert.match(r.results.whites.note, /white peak/);
-  // Mid-grey stays below the knee: unchanged.
-  const grey = image(100, 60, (x) => (x < 50 ? [255, 255, 255] : x < 60 ? [0, 0, 0] : [90, 90, 90]));
+  assert.match(r.results.whites.note, /white 7\d%/);
+  // Almost all white: plain brightness(.4), so white -> 102 and greys scale.
+  const page = image(200, 120, (x, y) => (y === 60 && x > 10 && x < 30 ? [0, 0, 0] : x === 100 && y < 4 ? [128, 128, 128] : [255, 255, 255]));
+  const rp = processImage(page, ctx, ["whites"], 0.3);
+  const dp = rp.results.whites.rgba.data;
+  close(dp[0], 102, 2, "mostly white -> brightness(.4)");
+  close(dp[100 * 4], Math.round(128 * 0.4), 3, "grey scales with it");
+  // A little white (12 %): mid-grey stays below the knee, unchanged.
+  const grey = image(100, 60, (x) => (x < 12 ? [255, 255, 255] : x < 22 ? [0, 0, 0] : [90, 90, 90]));
   const rg = processImage(grey, ctx, ["whites"], 0.3);
   assert.equal(rg.results.whites.rgba.data[(10 * 100 + 80) * 4], 90);
 });

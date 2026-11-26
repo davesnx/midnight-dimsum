@@ -182,7 +182,7 @@ function initControls() {
       rerenderSoon();
     };
   }
-  for (const key of ["k", "knee", "white", "darkMax", "whiteKnee"]) {
+  for (const key of ["k", "knee", "white", "darkMax", "whiteKnee", "whiteMostly"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = Number(e.target.value);
       syncControls();
@@ -257,7 +257,7 @@ function syncControls() {
   $("#k-out").textContent = s.k;
   $("#knee").value = s.knee;
   $("#knee-out").textContent = s.knee;
-  for (const key of ["white", "darkMax", "whiteKnee"]) {
+  for (const key of ["white", "darkMax", "whiteKnee", "whiteMostly"]) {
     $(`#${key}`).value = s[key];
     $(`#${key}-out`).textContent = s[key];
   }

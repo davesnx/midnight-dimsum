@@ -260,8 +260,11 @@ export function night(p, ctx, cache) {
  * of darker content (a screenshot, a meme caption, a chart on white), only
  * the whites are dimmed: lightness above the knee is pulled down so white
  * lands where CSS brightness(white) puts it, and everything below the knee
- * is unchanged. Without a white peak the image is a photo and gets
- * {@link dim}. Works on luminance as a ratio, so hues are kept.
+ * is unchanged. The more of the image is white, the harder it is dimmed:
+ * from `white` and `whiteKnee` at `whiteShare` white pixels, sliding to a
+ * plain brightness(`whiteMostly`) (knee at black) at 90 % white. Without a
+ * white peak the image is a photo and gets {@link dim}. Works on luminance as
+ * a ratio, so hues are kept.
  */
 export function whites(p, ctx, cache) {
   const s = ctx.settings;
@@ -281,13 +284,15 @@ export function whites(p, ctx, cache) {
   }
   const whiteShare = opaque ? white / opaque : 0;
   const darkShare = opaque ? dark / opaque : 0;
-  if (whiteShare < s.whiteShare || darkShare < 0.02) {
+  // A white peak needs something darker on it, unless white is most of the image.
+  if (whiteShare < s.whiteShare || (darkShare < 0.02 && whiteShare < 0.5)) {
     const out = dim(p, ctx, cache);
     out.note = `photo, white ${pct(whiteShare)}`;
     return out;
   }
-  const w = s.white;
-  const k = Math.min(s.whiteKnee, w * 0.9);
+  const t = smoothstep((whiteShare - s.whiteShare) / (0.9 - s.whiteShare));
+  const w = s.white + (s.whiteMostly - s.white) * t;
+  const k = Math.min(s.whiteKnee, w * 0.9) * (1 - t);
   const slope = (w - k) / (1 - k);
   const out = emptyLike(p);
   for (let i = 0; i < n; i++) {
@@ -298,11 +303,15 @@ export function whites(p, ctx, cache) {
     out.g[i] = p.g[i] * ratio;
     out.b[i] = p.b[i] * ratio;
   }
-  out.note = `white peak ${pct(whiteShare)}`;
+  out.note = `white ${pct(whiteShare)} → brightness(${w.toFixed(2)})`;
   return out;
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`;
+const smoothstep = (x) => {
+  const c = x < 0 ? 0 : x > 1 ? 1 : x;
+  return c * c * (3 - 2 * c);
+};
 
 /** f(y) = y below the knee, then a shoulder with slope 1 that tends to cap. */
 export function curve(cap, kneeFrac = 0.5) {

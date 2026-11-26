@@ -63,7 +63,7 @@ Judge quality by eye and by the labels.
 | `rolloff` | global highlight roll-off on luminance, applied as a ratio. Identity below the knee; the cap starts at T1 and drops until T2 holds |
 | `matte` | the light region connected to the image border, plus the ink it encloses, gets `invertRange`; the rest (photos, avatars, coloured bars) gets `rolloff`; the two are blended with a feathered mask |
 | `night` | **algorithm v1**, one rule for every image (below) |
-| `whites` | **algorithm v2**, no inversion: when at least `whiteShare` (10 %) of the image is near-white and some of it is dark, lightness above `whiteKnee` (0.4) is pulled down so white lands at CSS `brightness(white)` (0.6), and darker colours are unchanged; images without a white peak get v1's photo dimming |
+| `whites` | **algorithm v2**, no inversion: when at least `whiteShare` (10 %) of the image is near-white and some of it is dark, lightness above `whiteKnee` (0.4) is pulled down so white lands at CSS `brightness(white)` (0.6), and darker colours are unchanged. The more of the image is white, the harder it is dimmed: at 90 % white it becomes a plain `brightness(whiteMostly)` (0.4); images without a white peak get v1's photo dimming |
 | `auto` | rules v0 (`src/analyze.js` `classifyV0`): dark → none/rolloff, transparent → by glyph lightness, page region ≥ 15 % → matte, Chromium's tree says invert → invertRange, else rolloff |
 
 ### Algorithm v1 (`night`)

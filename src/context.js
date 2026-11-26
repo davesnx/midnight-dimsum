@@ -34,6 +34,7 @@ export const THEMES = {
  * @property {number} darkMax     the most a dark photo is kept, as a brightness() factor
  * @property {number} whiteShare  v2: share of near-white pixels that makes a "white peak"
  * @property {number} whiteKnee   v2: encoded lightness below which colours are left alone
+ * @property {number} whiteMostly v2: brightness() applied to an image that is (almost) all white
  */
 
 export const DEFAULT_SETTINGS = {
@@ -47,6 +48,7 @@ export const DEFAULT_SETTINGS = {
   darkMax: 0.8,
   whiteShare: 0.1,
   whiteKnee: 0.4,
+  whiteMostly: 0.4,
 };
 
 const linearOf = (hex) => parseHex(hex).map((c) => DECODE[c]);
