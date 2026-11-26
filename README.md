@@ -13,6 +13,7 @@ Background and sources: `.workplace/docs/image-darkening-research.md`.
 ```sh
 npm run fetch-corpus   # ~190 images from Reddit (via Arctic Shift) and HN og:images
 npm run serve          # http://127.0.0.1:4719/bench/
+node scripts/serve.mjs --host 0.0.0.0 --port 25000   # reachable from other machines
 npm test
 ```
 
