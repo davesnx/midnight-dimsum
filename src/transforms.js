@@ -1,0 +1,249 @@
+// Image transforms. Each takes linear planes and a context (see context.js)
+// and returns new linear planes; alpha is kept.
+//
+// Baselines reproduce what shipping software does; candidates are ours.
+
+import {
+  encode8,
+  DECODE,
+  oklabToLinearClipped,
+  toeInv,
+  clamp01,
+} from "./color.js";
+import { emptyLike } from "./image.js";
+import { labPlanes, pageRegion } from "./mask.js";
+
+/**
+ * Shared per-image work, computed on first use.
+ * @param {import("./image.js").Planes} p
+ */
+export function makeCache(p) {
+  const c = {};
+  return {
+    get lab() {
+      return (c.lab ??= labPlanes(p));
+    },
+    region(opts) {
+      return (c.region ??= pageRegion(p, this.lab, opts));
+    },
+  };
+}
+
+
+/** No change. */
+export function none(p) {
+  return { ...p, r: p.r.slice(), g: p.g.slice(), b: p.b.slice() };
+}
+
+/** CSS `filter: brightness(f)`: multiplies encoded sRGB values. */
+export function cssBrightness(p, _ctx, _cache, f = 0.6) {
+  return mapEncoded(p, (r, g, b) => [r * f, g * f, b * f]);
+}
+
+/**
+ * CSS `filter: invert(1) hue-rotate(180deg)`, the usual "smart invert" hack.
+ * Filter functions operate on encoded sRGB (Filter Effects 1, §6).
+ */
+export function cssInvertHue(p) {
+  return mapEncoded(p, (r, g, b) => {
+    r = 1 - r;
+    g = 1 - g;
+    b = 1 - b;
+    return [
+      -0.574 * r + 1.43 * g + 0.144 * b,
+      0.426 * r + 0.43 * g + 0.144 * b,
+      0.426 * r + 1.43 * g - 0.856 * b,
+    ];
+  });
+}
+
+/**
+ * Chromium Auto Dark Mode's image filter: Skia SkHighContrastFilter with
+ * kInvertLightness, i.e. HSL lightness inversion on linear-light values.
+ */
+export function chromiumHsl(p) {
+  const out = emptyLike(p);
+  const n = p.width * p.height;
+  for (let i = 0; i < n; i++) {
+    const [r, g, b] = invertHslLightness(p.r[i], p.g[i], p.b[i]);
+    out.r[i] = r;
+    out.g[i] = g;
+    out.b[i] = b;
+  }
+  return out;
+}
+
+
+/**
+ * Invert toe lightness into the page's own range: paper white becomes the
+ * page background, black ink becomes the page's text colour. Hue is kept;
+ * chroma is reduced only where the colour leaves the sRGB gamut. The page's
+ * own tint (e.g. X "dim" blue) is blended in so neutral pixels land exactly
+ * on the page colours.
+ */
+export function invertRange(p, ctx, cache) {
+  const out = emptyLike(p);
+  const { L, A, B } = cache.lab;
+  const [bgL, bgA, bgB] = ctx.bgLab;
+  const [txL, txA, txB] = ctx.textLab;
+  const n = p.width * p.height;
+  for (let i = 0; i < n; i++) {
+    const t = 1 - L[i]; // 0 = paper white, 1 = black ink
+    const lr = bgL + t * (txL - bgL);
+    const a = A[i] + (1 - t) * bgA + t * txA;
+    const b = B[i] + (1 - t) * bgB + t * txB;
+    const [r, g, bb] = oklabToLinearClipped(toeInv(clamp01(lr)), a, b);
+    out.r[i] = r;
+    out.g[i] = g;
+    out.b[i] = bb;
+  }
+  return out;
+}
+
+/**
+ * Global highlight roll-off on glare luminance, applied as a ratio so hue and
+ * saturation are kept. Identity below a knee, then an exponential shoulder
+ * that never exceeds the cap. The cap starts at T1 (the page's text
+ * luminance) and is lowered until the composited mean meets T2.
+ *
+ * @param {object} [opt]
+ * @param {Float32Array} [opt.weight] per-pixel share handled by this curve (matte)
+ * @param {number} [opt.fixedSum] luminance sum already contributed by other pixels
+ */
+export function rolloff(p, ctx, _cache, opt = {}) {
+  const n = p.width * p.height;
+  const Y = new Float32Array(n);
+  for (let i = 0; i < n; i++) Y[i] = ctx.lum(p.r[i], p.g[i], p.b[i]);
+  const cap = rolloffCap(Y, p.a, ctx, opt);
+  const f = curve(cap, ctx.settings.knee);
+  const out = emptyLike(p);
+  for (let i = 0; i < n; i++) {
+    const y = Y[i];
+    const s = y > 0 ? f(y) / y : 1;
+    out.r[i] = p.r[i] * s;
+    out.g[i] = p.g[i] * s;
+    out.b[i] = p.b[i] * s;
+  }
+  out.cap = cap;
+  return out;
+}
+
+/**
+ * Page-region matte: the edge-connected light region (and the text on it) is
+ * inverted into the page range, everything else (photos, avatars) gets the
+ * roll-off. The two are blended with a feathered mask.
+ */
+export function matte(p, ctx, cache) {
+  const region = cache.region();
+  const m = region.soft;
+  const inv = invertRange(p, ctx, cache);
+  const n = p.width * p.height;
+  // Luminance the inverted part contributes to the composited mean.
+  let fixedSum = 0;
+  const weight = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = p.a[i];
+    fixedSum +=
+      m[i] * a * ctx.lum(inv.r[i], inv.g[i], inv.b[i]) + (1 - a) * ctx.yBg;
+    weight[i] = (1 - m[i]) * a;
+  }
+  const roll = rolloff(p, ctx, cache, { weight, fixedSum });
+  const out = emptyLike(p);
+  for (let i = 0; i < n; i++) {
+    const k = m[i];
+    out.r[i] = k * inv.r[i] + (1 - k) * roll.r[i];
+    out.g[i] = k * inv.g[i] + (1 - k) * roll.g[i];
+    out.b[i] = k * inv.b[i] + (1 - k) * roll.b[i];
+  }
+  out.cap = roll.cap;
+  return out;
+}
+
+
+/** f(y) = y below the knee, then a shoulder with slope 1 that tends to cap. */
+export function curve(cap, kneeFrac = 0.5) {
+  const knee = kneeFrac * cap;
+  const span = cap - knee;
+  return (y) =>
+    y <= knee ? y : knee + span * (1 - Math.exp(-(y - knee) / span));
+}
+
+const BINS = 2048;
+
+/** Largest cap <= T1 whose composited mean meets T2 (floored at the viewport mean). */
+export function rolloffCap(Y, alpha, ctx, opt = {}) {
+  const n = Y.length;
+  const hist = new Float64Array(BINS);
+  let fixedSum = opt.fixedSum;
+  const computeFixed = fixedSum === undefined;
+  if (computeFixed) fixedSum = 0;
+  for (let i = 0; i < n; i++) {
+    const a = alpha[i];
+    const w = opt.weight ? opt.weight[i] : a;
+    hist[Math.min(BINS - 1, Math.floor(Y[i] * BINS))] += w;
+    if (computeFixed) fixedSum += (1 - a) * ctx.yBg;
+  }
+  const meanFor = (cap) => {
+    const f = curve(cap, ctx.settings.knee);
+    let s = fixedSum;
+    for (let k = 0; k < BINS; k++)
+      if (hist[k]) s += hist[k] * f((k + 0.5) / BINS);
+    return s / n;
+  };
+  const hiCap = ctx.maxY;
+  if (meanFor(hiCap) <= ctx.maxMean) return hiCap;
+  let lo = Math.min(ctx.yViewport, hiCap);
+  if (meanFor(lo) > ctx.maxMean) return lo;
+  let hi = hiCap;
+  for (let it = 0; it < 24; it++) {
+    const mid = (lo + hi) / 2;
+    if (meanFor(mid) <= ctx.maxMean) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function mapEncoded(p, fn) {
+  const out = emptyLike(p);
+  const n = p.width * p.height;
+  for (let i = 0; i < n; i++) {
+    const [r, g, b] = fn(
+      encode8(p.r[i]) / 255,
+      encode8(p.g[i]) / 255,
+      encode8(p.b[i]) / 255,
+    );
+    out.r[i] = DECODE[Math.round(clamp01(r) * 255)];
+    out.g[i] = DECODE[Math.round(clamp01(g) * 255)];
+    out.b[i] = DECODE[Math.round(clamp01(b) * 255)];
+  }
+  return out;
+}
+
+function invertHslLightness(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [1 - l, 1 - l, 1 - l];
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h /= 6;
+  return hslToRgb(h, s, 1 - l);
+}
+
+function hslToRgb(h, s, l) {
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue = (t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)];
+}

@@ -1,0 +1,11 @@
+{
+  "name": "white-img-on-dark",
+  "private": true,
+  "type": "module",
+  "description": "Bench for darkening bright images on dark pages",
+  "scripts": {
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test test/",
+    "fetch-corpus": "node scripts/fetch-corpus.mjs"
+  }
+}

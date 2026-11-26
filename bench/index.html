@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>white-img-on-dark bench</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- iOS-style red colour filter: all light goes to the red channel. -->
+  <filter id="ios-red" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
+
+<header>
+<div id="bar">
+  <h1>white-img-on-dark</h1>
+  <nav id="views">
+    <button data-view="grid" class="on">Grid</button>
+    <button data-view="feed">Feed</button>
+    <button data-view="stats">Stats</button>
+  </nav>
+  <label>Theme <select id="theme"></select></label>
+  <label title="Page background">bg <input id="bg" type="color"></label>
+  <label title="Page primary text">text <input id="text" type="color"></label>
+  <label title="T2: image mean may be at most k × viewport mean">k <input id="k" type="range" min="1" max="20" step="0.5"><output id="k-out"></output></label>
+  <label title="Roll-off knee as a fraction of the cap">knee <input id="knee" type="range" min="0.1" max="0.9" step="0.05"><output id="knee-out"></output></label>
+  <label title="Luminance used for targets and metrics">glare Y <select id="lumMode"><option value="y">luminance</option><option value="red">red channel</option></select></label>
+  <label title="Working resolution (long side)">px <select id="maxSide"><option>320</option><option selected>480</option><option>720</option><option>1080</option></select></label>
+  <span class="sep"></span>
+  <label title="Simulate the phone: iOS red filter + low brightness"><input id="night" type="checkbox"> night</label>
+  <label>dim <input id="dim" type="range" min="0.05" max="1" step="0.05"></label>
+  <span class="sep"></span>
+  <label>source <select id="source"><option value="">all</option></select></label>
+  <label>label <select id="labelFilter"><option value="">all</option><option value="__none">unlabelled</option></select></label>
+  <span id="status" role="status" aria-live="polite"></span>
+</div>
+
+<div id="transforms" role="group" aria-label="Transforms to compare"></div>
+</header>
+
+<main id="stage">
+  <section id="grid" class="view on"></section>
+  <section id="feed" class="view">
+    <div class="feed-bar"><label>show <select id="feedTransform"></select></label> · tap an image to flip to the original</div>
+    <div id="feed-col"></div>
+  </section>
+  <section id="stats" class="view">
+    <p>
+      <button id="runAll">Run all filtered images</button>
+      <button id="exportDataset" title="features + labels + per-transform metrics → corpus/dataset.json">Save dataset</button>
+      <span id="runStatus" role="status" aria-live="polite"></span>
+    </p>
+    <div id="statsOut"></div>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
