@@ -49,6 +49,7 @@ export function processImage(img, settings, ids, areaFrac, refId) {
       rgba: encode(out),
       ms,
       cap: out.cap,
+      gain: out.gain,
       via: id === "auto" ? realId : undefined,
       metrics: metrics(out, cache.lab, ctx, areaFrac),
     };

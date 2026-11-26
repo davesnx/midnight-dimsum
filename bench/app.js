@@ -181,7 +181,7 @@ function initControls() {
       rerenderSoon();
     };
   }
-  for (const key of ["k", "knee", "photoGain"]) {
+  for (const key of ["k", "knee", "white", "darkMax"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = Number(e.target.value);
       syncControls();
@@ -256,8 +256,10 @@ function syncControls() {
   $("#k-out").textContent = s.k;
   $("#knee").value = s.knee;
   $("#knee-out").textContent = s.knee;
-  $("#photoGain").value = s.photoGain;
-  $("#photoGain-out").textContent = s.photoGain;
+  for (const key of ["white", "darkMax"]) {
+    $(`#${key}`).value = s[key];
+    $(`#${key}-out`).textContent = s[key];
+  }
   $("#lumMode").value = s.lumMode;
   $("#maxSide").value = String(state.maxSide);
   $("#night").checked = state.night;
@@ -427,7 +429,7 @@ function fillRow(row, entry, ids, r) {
       drawCanvas(res.rgba, `${TRANSFORMS.find((t) => t.id === id).name}: ${entry.title || entry.file}`),
       metricLine(
         { ...res.metrics, ms: res.ms },
-        [res.via ? `via ${res.via}` : "", res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
+        [res.via ? `via ${res.via}` : "", res.gain !== undefined ? ` gain ${fmt(res.gain, 2)}` : res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
       ),
     );
   }

@@ -191,14 +191,18 @@ test("pageRegion treats thin coloured chart lines as ink", () => {
 
 test("night dims photos by the photo gain and inverts paper", () => {
   const ctx = { bg: "#000000", text: "#e7e9ea" };
-  // Mid-grey textured "photo": dimmed by the gain, not inverted.
+  // Bright textured photo: highlights land at the white level (brightness(.6)
+  // of white, Y ~ 0.32), so it is dimmed more than a dark photo, which is
+  // capped at darkMax (brightness(.8), gain ~ 0.6). Neither is inverted.
   let seed = 9;
   const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 60);
-  const photo = image(80, 60, () => { const v = 90 + rand(); return [v, v - 20, v - 40]; });
-  const rp = processImage(photo, ctx, ["night", "none"], 0.3);
-  const yIn = rp.results.none.metrics.meanY;
-  const yOut = rp.results.night.metrics.meanY;
-  assert.ok(Math.abs(yOut / yIn - 0.32) < 0.03, `gain ${yOut / yIn}`);
+  const bright = image(80, 60, () => { const v = 190 + rand(); return [v, v - 10, v - 20]; });
+  const rb = processImage(bright, ctx, ["night", "none"], 0.3);
+  close(rb.results.night.metrics.p99Y, 0.32, 0.03, "bright photo highlights");
+  const dark = image(80, 60, () => { const v = 30 + rand(); return [v, v - 10, v - 20]; });
+  const rd = processImage(dark, ctx, ["night", "none"], 0.3);
+  close(rd.results.night.gain, 0.6, 0.02, "dark photo gain");
+  assert.ok(rb.results.night.gain < rd.results.night.gain);
   // Text on white: inverted.
   const text = image(200, 120, (x, y) => (y % 12 < 2 && x > 10 && x < 190 ? [15, 20, 25] : [255, 255, 255]));
   const rt = processImage(text, ctx, ["night", "none"], 0.3);

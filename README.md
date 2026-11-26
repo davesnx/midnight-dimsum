@@ -31,7 +31,7 @@ Drop your own images into `corpus/images/`; they show up with source "local".
   aggregates the metrics, your labels and your picks. **Save dataset** writes
   features, labels and metrics to `corpus/dataset.json` for training.
 
-Settings: page theme (background and text colour), `k`, the roll-off knee, the photo gain,
+Settings: page theme (background and text colour), `k`, the roll-off knee, the photo white level and dark maximum,
 the luminance used for glare (luminance or red channel), and the working
 resolution.
 
@@ -81,9 +81,11 @@ charts.
    by its lines) are ignored when judging it. Ink is never one region larger
    than 20 % of the image. Everything else is photo.
 3. **Paper and ink** are inverted into the page's range (`invertRange`).
-4. **Photos** are dimmed by one gain in linear light (`photoGain`, default
-   0.32, the same as CSS `brightness(.6)`), lowered further if T2 fails, with
-   a shoulder that keeps highlights under T1.
+4. **Photos** are dimmed by one gain in linear light, chosen per image: the
+   photo's highlights (99th percentile) land where white lands under CSS
+   `brightness(.6)` (`white`). Bright photos are dimmed more than dark ones,
+   and a dark photo is kept at most at `brightness(.8)` (`darkMax`). The gain
+   drops further if T2 fails; a shoulder rounds off the top 1 %.
 5. **No paper**: the whole image is dimmed. On transparency, dark neutral
    glyphs are inverted so they stay visible, and coloured logos are dimmed.
 

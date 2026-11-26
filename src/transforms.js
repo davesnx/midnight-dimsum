@@ -156,21 +156,25 @@ export function matte(p, ctx, cache, photo = rolloff) {
     out.b[i] = k * inv.b[i] + (1 - k) * roll.b[i];
   }
   out.cap = roll.cap;
+  out.gain = roll.gain;
   return out;
 }
 
 
 /**
  * Photo dimming: one gain on linear light (like CSS brightness(), which keeps
- * contrast and hue), lowered further if the image would break T2, then a
- * shoulder so nothing exceeds the page's text luminance (T1).
+ * contrast and hue), chosen per image so its highlights (99th percentile)
+ * land at the white level. A bright photo is dimmed more than a dark one; a
+ * dark photo is still dimmed to at most `darkMax`. The gain is lowered
+ * further if the image would break T2, and a shoulder rounds off the top 1 %
+ * so nothing passes the white level by much (and never T1).
  * Options as for {@link rolloff}.
  */
 export function dim(p, ctx, _cache, opt = {}) {
   const n = p.width * p.height;
   const Y = new Float32Array(n);
   for (let i = 0; i < n; i++) Y[i] = ctx.lum(p.r[i], p.g[i], p.b[i]);
-  const f = curve(ctx.maxY, ctx.settings.knee);
+  const f = curve(Math.min(ctx.maxY, ctx.whiteY * 1.25), 0.6);
   const hist = new Float64Array(BINS);
   let fixedSum = opt.fixedSum ?? 0;
   for (let i = 0; i < n; i++) {
@@ -183,7 +187,19 @@ export function dim(p, ctx, _cache, opt = {}) {
     for (let k = 0; k < BINS; k++) if (hist[k]) s += hist[k] * f(g * ((k + 0.5) / BINS));
     return s / n;
   };
-  let g = ctx.settings.photoGain;
+  let total = 0;
+  for (let k = 0; k < BINS; k++) total += hist[k];
+  let acc = 0;
+  let k99 = BINS - 1;
+  for (let k = 0; k < BINS; k++) {
+    acc += hist[k];
+    if (acc >= 0.99 * total) {
+      k99 = k;
+      break;
+    }
+  }
+  const highlight = Math.max(1e-4, (k99 + 0.5) / BINS);
+  let g = Math.min(ctx.maxGain, ctx.whiteY / highlight);
   if (meanFor(g) > ctx.maxMean) {
     let lo = 0.02;
     let hi = g;
@@ -202,8 +218,9 @@ export function dim(p, ctx, _cache, opt = {}) {
     out.g[i] = p.g[i] * s;
     out.b[i] = p.b[i] * s;
   }
-  out.cap = ctx.maxY;
+  out.cap = ctx.whiteY;
   out.gain = g;
+  out.highlight = highlight;
   return out;
 }
 

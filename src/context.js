@@ -8,6 +8,7 @@ import {
   linearToOklab,
   parseHex,
   toe,
+  srgbToLinear,
 } from "./color.js";
 
 /** Dark themes of the apps we care about (background, primary text). */
@@ -28,7 +29,9 @@ export const THEMES = {
  * @property {number} textShare   share of the viewport covered by text (for the viewport mean)
  * @property {number} viewportFloor lower bound for the viewport mean (pure black themes)
  * @property {number} knee        roll-off knee as a fraction of the cap
- * @property {number} photoGain   linear gain for photos (0.32 ~ CSS brightness(.6))
+ * @property {number} white       where a photo's highlights land, as a CSS brightness()
+ *                                factor applied to white (0.6: white shows as brightness(.6))
+ * @property {number} darkMax     the most a dark photo is kept, as a brightness() factor
  */
 
 export const DEFAULT_SETTINGS = {
@@ -38,7 +41,8 @@ export const DEFAULT_SETTINGS = {
   textShare: 0.1,
   viewportFloor: 0.02,
   knee: 0.5,
-  photoGain: 0.32,
+  white: 0.6,
+  darkMax: 0.8,
 };
 
 const linearOf = (hex) => parseHex(hex).map((c) => DECODE[c]);
@@ -69,6 +73,10 @@ export function makeContext(settings = DEFAULT_SETTINGS) {
     maxY: yText,
     // T2: bounded adaptation load.
     maxMean: s.k * yViewport,
+    // Linear luminance a photo's highlights are mapped to, and the largest
+    // linear gain a photo gets (brightness(f) on encoded sRGB ~ f^2.2 linear).
+    whiteY: srgbToLinear(s.white),
+    maxGain: srgbToLinear(s.darkMax),
     bgLab: [toe(bgLab[0]), bgLab[1], bgLab[2]],
     textLab: [toe(textLab[0]), textLab[1], textLab[2]],
   };
