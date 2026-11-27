@@ -326,3 +326,25 @@ test("pageRegion keeps white letters on a flat cartoon with the picture", () => 
   assert.equal(r.closed[67 * 200 + 45], 0, "white letter stays picture");
   assert.equal(r.closed[2 * 200 + 5], 1, "outer page is page");
 });
+
+test("textInvert leaves no light seam between page and photo", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  let seed = 3;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 60);
+  // White page with a text line, a textured photo, and a 1px off-white
+  // column (anti-aliasing) at the photo's right edge.
+  const img = image(200, 120, (x, y) => {
+    if (y >= 5 && y < 8 && x > 10 && x < 190 && x % 4) return [0, 0, 0];
+    if (x >= 20 && x < 100 && y > 20 && y < 110) { const v = 60 + rand(); return [v + 30, v, v - 20]; }
+    if (x === 100 && y > 20 && y < 110) return [205, 205, 208];
+    return [255, 255, 255];
+  });
+  const r = processImage(img, ctx, ["textInvert"], 0.3);
+  const d = r.results.textInvert.rgba.data;
+  const at = (x, y) => d[(y * 200 + x) * 4 + 1];
+  for (let y = 30; y < 100; y += 10) {
+    const seam = Math.max(at(100, y), at(101, y));
+    const right = at(110, y);
+    assert.ok(seam <= right + 40, `seam ${seam} vs page ${right} at y=${y}`);
+  }
+});

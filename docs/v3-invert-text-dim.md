@@ -107,6 +107,30 @@ graphic, so all its white pixels became page. Enclosed white is now page
 only as one area covering at least 1 % of the image. A ring's inside is
 one large area; letters are many small ones and stay with the picture.
 
+## Seams between page and photo (`matte`)
+
+A thin light line showed wherever an inverted page met a dimmed photo.
+Debugging at 6× zoom found three causes, all light pixels at the boundary
+getting the photo treatment:
+
+- **Light edge pixels:** anti-aliasing and JPEG ringing at a photo's edge
+  are slightly too grey to be paper, so they join the photo. Dimming keeps
+  them light next to a page that turned black. In the Pooh meme, `[210]`
+  came out 104 between black and the dimmed photo.
+- **Thin lines touching a photo region:** a light gridline touching the
+  chart bars joins their region and is dimmed (54) instead of inverted
+  (about 13).
+- **The 1 px feather:** paper at the mask's edge was a 50/50 blend of
+  inverted (black) and dimmed (light grey) paper.
+
+Fix: within 2 px of every page/photo boundary, each pixel takes whichever
+treatment is darker. A seam can no longer be brighter than both sides. A
+checker for "brighter than both sides, on a mask edge" went from 366 to 30
+pixels on the bar chart and from 2,441 to 21 on the Thanksgiving tweet. The
+Pooh seam went from 103 to 19. The Pooh count itself rose because its grey
+divider is now a crisp, correctly inverted line (79 → 43) that the checker
+still flags.
+
 ## Known limits
 
 - **Few colours in an image become one tone:** a colour that sits between

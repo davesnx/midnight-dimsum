@@ -14,7 +14,7 @@ import {
   clamp01,
 } from "./color.js";
 import { emptyLike } from "./image.js";
-import { labPlanes, pageRegion } from "./mask.js";
+import { labPlanes, pageRegion, dilate, erode } from "./mask.js";
 
 /**
  * Shared per-image work, computed on first use.
@@ -157,6 +157,8 @@ export function rolloff(p, ctx, _cache, opt = {}) {
  * inverted into the page range, everything else (photos, avatars) gets the
  * roll-off. The two are blended with a feathered mask.
  */
+const SEAM = 2;
+
 export function matte(p, ctx, cache, photo = rolloff) {
   const region = cache.region();
   const m = region.soft;
@@ -172,8 +174,24 @@ export function matte(p, ctx, cache, photo = rolloff) {
     weight[i] = (1 - m[i]) * a;
   }
   const roll = photo(p, ctx, cache, { weight, fixedSum });
+  // Seam band: pixels within SEAM px of a page/photo boundary. There the
+  // darker of the two treatments wins. Boundary pixels are often light
+  // (anti-aliasing, JPEG ringing, a gridline touching a chart bar) and get
+  // attached to the photo; dimming keeps them light next to a page that
+  // turned black, which showed as a thin bright line.
+  const { width: w, height: h } = p;
+  const grown = dilate(region.closed, w, h, SEAM);
+  const shrunk = erode(region.closed, w, h, SEAM);
   const out = emptyLike(p);
   for (let i = 0; i < n; i++) {
+    if (grown[i] && !shrunk[i]) {
+      const src =
+        ctx.lum(inv.r[i], inv.g[i], inv.b[i]) <= ctx.lum(roll.r[i], roll.g[i], roll.b[i]) ? inv : roll;
+      out.r[i] = src.r[i];
+      out.g[i] = src.g[i];
+      out.b[i] = src.b[i];
+      continue;
+    }
     const k = m[i];
     out.r[i] = k * inv.r[i] + (1 - k) * roll.r[i];
     out.g[i] = k * inv.g[i] + (1 - k) * roll.g[i];
