@@ -1,5 +1,6 @@
 {
   "name": "white-img-on-dark",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Bench for darkening bright images on dark pages",

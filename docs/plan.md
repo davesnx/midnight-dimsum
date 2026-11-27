@@ -38,7 +38,7 @@ reading apps (such as Shiori) and a browser extension can adopt.
 | Research | done |
 | Bench, corpus of 192 images, 119 picks | done |
 | v1, v2 | done, kept for comparison |
-| v3 | done, chosen direction |
+| v3 | done, released as 0.0.3, then 0.1.0 with fixes |
 | Chrome extension | next |
 | Shiori integration | later |
 
