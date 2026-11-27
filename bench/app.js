@@ -46,7 +46,7 @@ const state = {
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.feedV2 ? saved.feedTransform || "whites" : "whites",
+  feedTransform: saved.feedV3 ? saved.feedTransform || "textInvert" : "textInvert",
   source: "",
   labelFilter: "",
   manifest: [],
@@ -65,7 +65,7 @@ const persist = () =>
       dim: state.dim,
       view: state.view,
       feedTransform: state.feedTransform,
-      feedV2: true,
+      feedV3: true,
     }),
   );
 const settingsKey = () => JSON.stringify([state.settings, state.maxSide]);

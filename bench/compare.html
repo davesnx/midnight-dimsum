@@ -23,7 +23,7 @@
 </head>
 <body>
 <header>
-  <h1>Original → dim whites (v2)</h1>
+  <h1 id="title">Original → dim whites (v2)</h1>
   <p>Default settings, X "lights out" page. <code>?ids=a,b,c</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
 </header>
 <main id="list"></main>
@@ -31,7 +31,9 @@
   import { processImage } from "../src/pipeline.js";
   import { THEMES } from "../src/context.js";
   const q = new URLSearchParams(location.search);
-  const transform = q.get("transform") || "whites";
+  const transform = q.get("transform") || "textInvert";
+  const { TRANSFORMS } = await import("../src/pipeline.js");
+  document.getElementById("title").textContent = `Original → ${TRANSFORMS.find((t) => t.id === transform)?.name ?? transform}`;
   const theme = THEMES[q.get("theme") || "x-lights-out"];
   document.body.style.setProperty("--bg", theme.bg);
   const manifest = await (await fetch("/api/manifest")).json();

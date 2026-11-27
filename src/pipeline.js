@@ -18,6 +18,7 @@ export const TRANSFORMS = [
   { id: "auto", name: "Auto (rules v0)", kind: "candidate", fn: null },
   { id: "night", name: "Night (algo v1)", kind: "candidate", fn: T.night },
   { id: "whites", name: "Dim whites (v2)", kind: "candidate", fn: T.whites },
+  { id: "textInvert", name: "Invert text + dim (v3)", kind: "candidate", fn: T.textInvert },
 ];
 
 const byId = Object.fromEntries(TRANSFORMS.map((t) => [t.id, t]));

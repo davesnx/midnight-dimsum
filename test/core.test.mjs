@@ -238,3 +238,19 @@ test("whites dims only the white of a text screenshot, without inverting", () =>
   const rg = processImage(grey, ctx, ["whites"], 0.3);
   assert.equal(rg.results.whites.rgba.data[(10 * 100 + 80) * 4], 90);
 });
+
+test("textInvert inverts a text screenshot with text no brighter than #999, and dims pale photos hard", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  const text = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
+  const r = processImage(text, ctx, ["textInvert"], 0.3);
+  const d = r.results.textInvert.rgba.data;
+  assert.ok(d[0] < 10, `paper -> page bg, got ${d[0]}`);
+  const ink = (0 * 200 + 50) * 4;
+  assert.ok(d[ink] > 120 && d[ink] <= 155, `ink -> light grey <= #999, got ${d[ink]}`);
+  // Pale textured photo, no page: highlights well below brightness(.6) of white.
+  let seed = 5;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 40);
+  const pale = image(80, 60, () => { const v = 200 + rand(); return [v - 10, v - 5, v]; });
+  const rp = processImage(pale, ctx, ["textInvert"], 0.3);
+  assert.ok(rp.results.textInvert.metrics.p99Y < 0.2, `p99 ${rp.results.textInvert.metrics.p99Y}`);
+});

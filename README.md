@@ -27,7 +27,7 @@ Drop your own images into `corpus/images/`; they show up with source "local".
 - **Feed**: a single column like X, showing one transform. Tap an image to
   flip to the original. Turn on **night** (iOS red filter plus dimming) and
   scroll it in a dark room.
-- **Compare** (`/bench/compare.html`): original → `whites` side by side for every image; `?ids=a,b` picks images, `?transform=night` compares another transform.
+- **Compare** (`/bench/compare.html`): original → `textInvert` side by side for every image; `?ids=a,b` picks images, `?transform=night` compares another transform.
 - **Stats**: runs every filtered image through every transform and
   aggregates the metrics, your labels and your picks. **Save dataset** writes
   features, labels and metrics to `corpus/dataset.json` for training.
@@ -63,6 +63,7 @@ Judge quality by eye and by the labels.
 | `rolloff` | global highlight roll-off on luminance, applied as a ratio. Identity below the knee; the cap starts at T1 and drops until T2 holds |
 | `matte` | the light region connected to the image border, plus the ink it encloses, gets `invertRange`; the rest (photos, avatars, coloured bars) gets `rolloff`; the two are blended with a feathered mask |
 | `night` | **algorithm v1**, one rule for every image (below) |
+| `textInvert` | **algorithm v3**: text zones (v1's page mask: flat light page on the border plus the ink on it) are inverted, with inverted text capped at `brightness(white)` (#999); photos and images without a page are dimmed so highlights land at a white level that drops from `white` to `whiteMostly` as the share of light pixels goes from 30 % to 90 % |
 | `whites` | **algorithm v2**, no inversion: when at least `whiteShare` (10 %) of the image is near-white and some of it is dark, lightness above `whiteKnee` (0.4) is pulled down so white lands at CSS `brightness(white)` (0.6), and darker colours are unchanged. The more of the image is white, the harder it is dimmed: at 90 % white it becomes a plain `brightness(whiteMostly)` (0.4); images without a white peak get v1's photo dimming |
 | `auto` | rules v0 (`src/analyze.js` `classifyV0`): dark → none/rolloff, transparent → by glyph lightness, page region ≥ 15 % → matte, Chromium's tree says invert → invertRange, else rolloff |
 

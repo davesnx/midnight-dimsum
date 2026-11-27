@@ -7,6 +7,7 @@ import {
   encode8,
   DECODE,
   oklabToLinearClipped,
+  toe,
   toeInv,
   linearToSrgb,
   srgbToLinear,
@@ -176,7 +177,8 @@ export function dim(p, ctx, _cache, opt = {}) {
   const n = p.width * p.height;
   const Y = new Float32Array(n);
   for (let i = 0; i < n; i++) Y[i] = ctx.lum(p.r[i], p.g[i], p.b[i]);
-  const f = curve(Math.min(ctx.maxY, ctx.whiteY * 1.25), 0.6);
+  const whiteY = opt.whiteY ?? ctx.whiteY;
+  const f = curve(Math.min(ctx.maxY, whiteY * 1.25), 0.6);
   const hist = new Float64Array(BINS);
   let fixedSum = opt.fixedSum ?? 0;
   for (let i = 0; i < n; i++) {
@@ -201,7 +203,7 @@ export function dim(p, ctx, _cache, opt = {}) {
     }
   }
   const highlight = Math.max(1e-4, (k99 + 0.5) / BINS);
-  let g = Math.min(ctx.maxGain, ctx.whiteY / highlight);
+  let g = Math.min(ctx.maxGain, whiteY / highlight);
   if (meanFor(g) > ctx.maxMean) {
     let lo = 0.02;
     let hi = g;
@@ -220,7 +222,7 @@ export function dim(p, ctx, _cache, opt = {}) {
     out.g[i] = p.g[i] * s;
     out.b[i] = p.b[i] * s;
   }
-  out.cap = ctx.whiteY;
+  out.cap = whiteY;
   out.gain = g;
   out.highlight = highlight;
   return out;
@@ -253,6 +255,46 @@ export function night(p, ctx, cache) {
       : dim(p, ctx, cache);
   }
   return cache.region().isPage ? matte(p, ctx, cache, dim) : dim(p, ctx, cache);
+}
+
+/**
+ * Algorithm v3: invert the text zones, dim everything on top.
+ *
+ * 1. Text zones: the flat light page touching the border plus the ink on it
+ *    (src/mask.js, as in v1).
+ * 2. Those zones are inverted into the page's range, but the inverted text is
+ *    capped at brightness(`white`) (#999 by default): readable, and never
+ *    brighter than the UI's own text.
+ * 3. The rest (photos, logos, or the whole image when it has no page) is
+ *    dimmed so its highlights land at the white level. The lighter the image
+ *    overall, the lower that level: from `white` to `whiteMostly` as the share
+ *    of light pixels goes from 30 % to 90 % (a pale photo is one big bright
+ *    area even without pure white).
+ */
+export function textInvert(p, ctx, cache) {
+  const s = ctx.settings;
+  const n = p.width * p.height;
+  let opaque = 0;
+  let light = 0;
+  for (let i = 0; i < n; i++) {
+    if (p.a[i] < 0.5) continue;
+    opaque++;
+    if (linearToSrgb(Math.max(0, ctx.lum(p.r[i], p.g[i], p.b[i]))) >= 0.7) light++;
+  }
+  const lightShare = opaque ? light / opaque : 0;
+  const t = smoothstep((lightShare - 0.3) / 0.6);
+  const level = s.white + (s.whiteMostly - s.white) * t;
+  const whiteY = srgbToLinear(level);
+  // Inverted ink takes the page's text colour, but no brighter than white
+  // under brightness(white): readable, never the brightest thing on screen.
+  // (OKLab L of a grey is the cube root of its luminance.)
+  const textL = Math.min(ctx.textLab[0], toe(Math.cbrt(ctx.whiteY)));
+  const ctx3 = { ...ctx, whiteY, textLab: [textL, ctx.textLab[1], ctx.textLab[2]] };
+  const photo = (pp, c, cc, opt = {}) => dim(pp, c, cc, { ...opt, whiteY });
+  const region = cache.region();
+  const out = region.isPage ? matte(p, ctx3, cache, photo) : photo(p, ctx3, cache);
+  out.note = `${region.isPage ? `text zone ${pct(region.closedFrac)}, ` : ""}light ${pct(lightShare)} → white ${level.toFixed(2)}`;
+  return out;
 }
 
 /**
