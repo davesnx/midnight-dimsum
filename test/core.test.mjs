@@ -254,3 +254,14 @@ test("textInvert inverts a text screenshot with text no brighter than #999, and 
   const rp = processImage(pale, ctx, ["textInvert"], 0.3);
   assert.ok(rp.results.textInvert.metrics.p99Y < 0.2, `p99 ${rp.results.textInvert.metrics.p99Y}`);
 });
+
+test("textInvert keeps the lightness of coloured text instead of inverting it", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  // Light-blue "link" text and black text on white.
+  const img = image(200, 120, (x, y) =>
+    y % 12 < 3 && x > 10 && x < 100 ? [0, 0, 0] : y % 12 < 3 && x >= 100 && x < 190 ? [80, 150, 220] : [255, 255, 255]);
+  const r = processImage(img, ctx, ["textInvert"], 0.3);
+  const d = r.results.textInvert.rgba.data;
+  const blue = (0 * 200 + 150) * 4;
+  assert.ok(d[blue + 2] > 150 && d[blue + 2] > d[blue], `blue stays light blue, got ${d[blue]},${d[blue + 1]},${d[blue + 2]}`);
+});

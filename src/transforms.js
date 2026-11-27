@@ -92,7 +92,14 @@ export function invertRange(p, ctx, cache) {
   const n = p.width * p.height;
   for (let i = 0; i < n; i++) {
     const t = 1 - L[i]; // 0 = paper white, 1 = black ink
-    const lr = bgL + t * (txL - bgL);
+    let lr = bgL + t * (txL - bgL);
+    if (ctx.keepColor) {
+      // Colourful pixels keep their own lightness (capped at the text level):
+      // inverting a mid-tone colour only makes it darker and muddier.
+      const c = Math.hypot(A[i], B[i]);
+      const w = smoothstep((c - 0.03) / 0.07);
+      lr = (1 - w) * lr + w * Math.min(L[i], txL);
+    }
     const a = A[i] + (1 - t) * bgA + t * txA;
     const b = B[i] + (1 - t) * bgB + t * txB;
     const [r, g, bb] = oklabToLinearClipped(toeInv(clamp01(lr)), a, b);
@@ -264,7 +271,8 @@ export function night(p, ctx, cache) {
  *    (src/mask.js, as in v1).
  * 2. Those zones are inverted into the page's range, but the inverted text is
  *    capped at brightness(`white`) (#999 by default): readable, and never
- *    brighter than the UI's own text.
+ *    brighter than the UI's own text. Colourful pixels in the zone (links,
+ *    highlights, coloured marks) keep their lightness, capped the same way.
  * 3. The rest (photos, logos, or the whole image when it has no page) is
  *    dimmed so its highlights land at the white level. The lighter the image
  *    overall, the lower that level: from `white` to `whiteMostly` as the share
@@ -289,7 +297,7 @@ export function textInvert(p, ctx, cache) {
   // under brightness(white): readable, never the brightest thing on screen.
   // (OKLab L of a grey is the cube root of its luminance.)
   const textL = Math.min(ctx.textLab[0], toe(Math.cbrt(ctx.whiteY)));
-  const ctx3 = { ...ctx, whiteY, textLab: [textL, ctx.textLab[1], ctx.textLab[2]] };
+  const ctx3 = { ...ctx, whiteY, keepColor: true, textLab: [textL, ctx.textLab[1], ctx.textLab[2]] };
   const photo = (pp, c, cc, opt = {}) => dim(pp, c, cc, { ...opt, whiteY });
   const region = cache.region();
   const out = region.isPage ? matte(p, ctx3, cache, photo) : photo(p, ctx3, cache);
