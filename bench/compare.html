@@ -24,7 +24,7 @@
 <body>
 <header>
   <h1 id="title">Original → dim whites (v2)</h1>
-  <p>Default settings, X "lights out" page. <code>?ids=a,b,c</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
+  <p>Default settings, X "lights out" page. <code>?ids=a,b,c</code> or <code>?source=…</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
 </header>
 <main id="list"></main>
 <script type="module">
@@ -38,7 +38,9 @@
   document.body.style.setProperty("--bg", theme.bg);
   const manifest = await (await fetch("/api/manifest")).json();
   const want = q.get("ids")?.split(",");
-  const list = want ? want.map((id) => manifest.find((e) => e.id === id)).filter(Boolean) : manifest;
+  const source = q.get("source");
+  const list = (want ? want.map((id) => manifest.find((e) => e.id === id)).filter(Boolean) : manifest)
+    .filter((e) => !source || e.source === source);
   const canvas = (rgba, label) => {
     const c = document.createElement("canvas");
     c.width = rgba.width; c.height = rgba.height;
