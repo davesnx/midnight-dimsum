@@ -6,7 +6,7 @@ on real feed images, scores them, and collects labels for training a
 classifier. The code in `src/` is plain ES modules with no dependencies,
 meant to move into a browser extension or a reading app unchanged.
 
-Background and sources: `.workplace/docs/image-darkening-research.md`.
+Background and sources: `.workplace/docs/image-darkening-research.md`. The algorithm history, with before/after images, is in [`docs/`](docs/README.md).
 
 ## Run
 

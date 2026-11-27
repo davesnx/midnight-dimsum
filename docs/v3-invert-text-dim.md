@@ -1,0 +1,54 @@
+# v3: invert text zones, dim everything on top
+
+Commits `7075aab` and `b5bd0a4` (keep coloured pixels). Transform id
+`textInvert`. **Current direction.**
+
+## Why
+
+v2 left page-like screenshots as large grey blocks. The user asked to
+detect which parts are text, invert those, and apply the dimming on top.
+
+## Design
+
+1. **Text zones:** v1's mask (`src/mask.js`), unchanged. That is the flat
+   light page connected to the border plus the ink on it, with photos
+   inside excluded.
+2. **Invert the text zones** into the page's range (`invertRange`):
+   - Paper becomes the page background.
+   - Neutral ink becomes light grey, capped at `brightness(white)` (#999 by
+     default). Capping text at the mostly-white level (0.4) was tried and
+     made small text unreadable.
+   - Colourful pixels in the zone (links, coloured headings, highlights,
+     red marks) keep their own lightness, capped at the same level,
+     instead of being inverted. Inverting a mid-tone colour only made it
+     darker and muddier. The blend goes by OKLab chroma, from 0.03 to
+     0.10.
+3. **Dim on top:** the rest (photos inside the page, or the whole image
+   when there is no page) gets one gain per image. The gain maps the
+   99th-percentile luminance to a white level, which falls from `white`
+   (0.6) to `whiteMostly` (0.4) as the share of light pixels (encoded
+   luminance ≥ 0.7) goes from 30 % to 90 %. Pale photos with no pure white
+   are therefore dimmed hard too.
+
+## Result
+
+The four hard cases from v2:
+
+| Image | v3 |
+|---|---|
+| GitHub card | text zone 93 %: black card, grey text, the logo and colour bar dimmed |
+| LoRA article header | text zone 100 %: dark background, grey title, figure dimmed |
+| Glass photo | no text, 82 % light: dimmed with gain 0.15 instead of 0.33 |
+| AT&T email | text zone 99 %: black, grey body text, blue links and red marks kept |
+
+![v3 on screenshots and memes](images/v3-screenshots.png)
+![v3 on charts and photos](images/v3-charts-photos.png)
+
+## Known limits
+
+- **Few colours in an image become one tone:** a colour that sits between
+  light and dark keeps its lightness, so a coloured caption on a coloured
+  block can lose contrast.
+- **Text zones need a flat page on the border.** Text on a gradient or on
+  a photo is dimmed as photo, not inverted.
+- **Dark photos are dimmed little** (gain up to 0.6), by design.
