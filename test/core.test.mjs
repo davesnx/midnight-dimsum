@@ -295,3 +295,16 @@ test("pageRegion counts the white inside a flat ring diagram as page, not a phot
   const rc = pageRegion(pc, labPlanes(pc));
   assert.equal(rc.closed[65 * 160 + 80], 0, "white patch inside a photo stays photo");
 });
+
+test("textInvert caps every channel of a kept colour at the text level", () => {
+  const ctx = { bg: "#000000", text: "#e7e9ea" };
+  // Vivid red dots and black text on white.
+  const img = image(200, 120, (x, y) =>
+    y % 12 < 3 && x > 10 && x < 100 ? [0, 0, 0] : y % 12 < 3 && x >= 100 && x < 190 ? [234, 28, 45] : [255, 255, 255]);
+  const r = processImage(img, ctx, ["textInvert"], 0.3);
+  const d = r.results.textInvert.rgba.data;
+  const ink = (0 * 200 + 50) * 4;
+  const red = (0 * 200 + 150) * 4;
+  assert.ok(d[red] <= d[ink] + 2, `red channel ${d[red]} <= text ${d[ink]}`);
+  assert.ok(d[red] > 3 * d[red + 1], `still red: ${d[red]},${d[red + 1]},${d[red + 2]}`);
+});

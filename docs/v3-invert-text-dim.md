@@ -63,6 +63,22 @@ Photos are textured, so a white patch inside a photo stays photo.
 
 ![v3 on the P = NP article illustrations](images/v3-rings-danhollick.png)
 
+## Bright colours in text zones (`invertRange`)
+
+The three dots in the "Set Daily" header stayed vivid after inversion. A
+kept colour was capped by lightness only, and this red (`[234, 28, 45]`,
+OKLab lightness 0.53) was already under the text cap, so it passed through
+unchanged. Its luminance (0.19) is below the text's (0.25), but:
+
+- with an iOS red colour filter, only the red channel reaches the eye: 0.82
+  linear against 0.24 for the text, **3.4× brighter**;
+- saturated colours look brighter than greys of equal luminance
+  (Helmholtz–Kohlrausch effect), more so on black.
+
+Now no channel of a kept colour may exceed the inverted text's level: the
+pixel is scaled down, keeping hue and saturation. The red becomes
+`[153, 15, 27]`.
+
 ## Known limits
 
 - **Few colours in an image become one tone:** a colour that sits between
@@ -71,3 +87,6 @@ Photos are textured, so a white patch inside a photo stays photo.
 - **Text zones need a flat page on the border.** Text on a gradient or on
   a photo is dimmed as photo, not inverted.
 - **Dark photos are dimmed little** (gain up to 0.6), by design.
+- **Photo regions are still measured by luminance**, not by the brightest
+  channel, so a saturated red in a photo can still be bright through a red
+  filter.
