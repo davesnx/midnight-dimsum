@@ -35,7 +35,16 @@
   const { TRANSFORMS } = await import("../src/pipeline.js");
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;
   document.getElementById("title").textContent = `Original → ${transforms.map(nameOf).join(" | ")}`;
-  document.body.style.setProperty("--cols", transforms.length);
+  // ?before=<dir> adds a column from an older copy of src/ kept under
+  // .workplace/<dir>/src (e.g. extracted with `git archive <commit> src`).
+  const beforeDir = q.get("before");
+  const before = beforeDir && /^[\w.-]+$/.test(beforeDir)
+    ? await import(`/.workplace/${beforeDir}/src/pipeline.js`)
+    : null;
+  const beforeId = q.get("beforeTransform") || transforms[0];
+  if (before) document.getElementById("title").textContent =
+    `Original → before (${beforeDir}) | ${transforms.map(nameOf).join(" | ")}`;
+  document.body.style.setProperty("--cols", transforms.length + (before ? 1 : 0));
   const theme = THEMES[q.get("theme") || "x-lights-out"];
   document.body.style.setProperty("--bg", theme.bg);
   const manifest = await (await fetch("/api/manifest")).json();
@@ -70,6 +79,10 @@
     const arrow = document.createElement("span");
     arrow.className = "arrow"; arrow.textContent = "→"; arrow.setAttribute("aria-hidden", "true");
     pair.append(canvas(r.results.none.rgba, `${entry.title} (original)`), arrow);
+    if (before) {
+      const rb = before.processImage({ width: d.width, height: d.height, data: new Uint8ClampedArray(d.data) }, theme, [beforeId], 0.3);
+      pair.append(canvas(rb.results[beforeId].rgba, `${entry.title} (before)`));
+    }
     for (const id of transforms) pair.append(canvas(r.results[id].rgba, `${entry.title} (${nameOf(id)})`));
     const t = r.results[transforms[transforms.length - 1]];
     const cap = document.createElement("figcaption");
