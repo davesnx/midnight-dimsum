@@ -79,6 +79,34 @@ Now no channel of a kept colour may exceed the inverted text's level: the
 pixel is scaled down, keeping hue and saturation. The red becomes
 `[153, 15, 27]`.
 
+## Bright colours in photos (`dim`, channel cap)
+
+The photo gain is set by luminance, so a vivid red could stay far brighter
+in its red channel. After the gain, a second soft shoulder now caps the
+brightest channel at the image's white level. Hue and saturation are kept,
+and pixels under the shoulder do not change. Measured on the 114 images
+without a text zone:
+
+| | before | after |
+|---|---|---|
+| red-channel p99, median photo | 0.30 | 0.29 |
+| red-channel p99, p90 | 0.37 | 0.33 |
+| red-channel p99, max | 0.51 | 0.37 |
+| photos with red p99 > 0.40 | 7 | 0 |
+| mean luminance, median photo | 0.046 | 0.045 |
+
+The median photo has 2.4 % of its pixels changed. Most photos look the
+same; solid vivid colours (a red logo background) get visibly darker.
+`textInvertNoCap` keeps the old behaviour for comparison.
+
+## Letters on a flat picture
+
+The enclosed-white rule above first turned the white meme text on a flat
+cartoon ("Socks & slides") into dark letters: the cartoon counted as a flat
+graphic, so all its white pixels became page. Enclosed white is now page
+only as one area covering at least 1 % of the image. A ring's inside is
+one large area; letters are many small ones and stay with the picture.
+
 ## Known limits
 
 - **Few colours in an image become one tone:** a colour that sits between
@@ -87,6 +115,3 @@ pixel is scaled down, keeping hue and saturation. The red becomes
 - **Text zones need a flat page on the border.** Text on a gradient or on
   a photo is dimmed as photo, not inverted.
 - **Dark photos are dimmed little** (gain up to 0.6), by design.
-- **Photo regions are still measured by luminance**, not by the brightest
-  channel, so a saturated red in a photo can still be bright through a red
-  filter.

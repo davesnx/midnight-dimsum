@@ -308,3 +308,21 @@ test("textInvert caps every channel of a kept colour at the text level", () => {
   assert.ok(d[red] <= d[ink] + 2, `red channel ${d[red]} <= text ${d[ink]}`);
   assert.ok(d[red] > 3 * d[red + 1], `still red: ${d[red]},${d[red + 1]},${d[red + 2]}`);
 });
+
+test("pageRegion keeps white letters on a flat cartoon with the picture", () => {
+  // Flat two-tone "cartoon" panel inside a white page with a text line,
+  // with small white letter blocks on the panel.
+  const img = image(200, 160, (x, y) => {
+    if (y >= 5 && y < 8 && x > 10 && x < 190 && x % 4) return [0, 0, 0];
+    if (x > 20 && x < 180 && y > 20 && y < 150) {
+      const letter = y > 60 && y < 75 && x > 40 && x < 160 && x % 20 < 10;
+      if (letter) return [255, 255, 255];
+      return x < 100 ? [60, 60, 90] : [150, 160, 170];
+    }
+    return [255, 255, 255];
+  });
+  const p = decode(img);
+  const r = pageRegion(p, labPlanes(p));
+  assert.equal(r.closed[67 * 200 + 45], 0, "white letter stays picture");
+  assert.equal(r.closed[2 * 200 + 5], 1, "outer page is page");
+});

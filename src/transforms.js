@@ -308,9 +308,11 @@ export function night(p, ctx, cache) {
  *    dimmed so its highlights land at the white level. The lighter the image
  *    overall, the lower that level: from `white` to `whiteMostly` as the share
  *    of light pixels goes from 30 % to 90 % (a pale photo is one big bright
- *    area even without pure white).
+ *    area even without pure white). A second soft shoulder caps the
+ *    brightest channel at the same level, so a vivid red is not brighter
+ *    than the white level through a red screen filter.
  */
-export function textInvert(p, ctx, cache, { channelCap = false } = {}) {
+export function textInvert(p, ctx, cache, { channelCap = true } = {}) {
   const s = ctx.settings;
   const n = p.width * p.height;
   let opaque = 0;
@@ -339,8 +341,8 @@ export function textInvert(p, ctx, cache, { channelCap = false } = {}) {
   return out;
 }
 
-/** v3 with the per-channel cap applied to photo regions too. */
-export const textInvertCap = (p, ctx, cache) => textInvert(p, ctx, cache, { channelCap: true });
+/** v3 before the per-channel cap on photos, kept for comparison. */
+export const textInvertNoCap = (p, ctx, cache) => textInvert(p, ctx, cache, { channelCap: false });
 
 /**
  * Algorithm v2: no inversion. When an image has a big peak of white on top

@@ -19,7 +19,7 @@ export const TRANSFORMS = [
   { id: "night", name: "Night (algo v1)", kind: "candidate", fn: T.night },
   { id: "whites", name: "Dim whites (v2)", kind: "candidate", fn: T.whites },
   { id: "textInvert", name: "Invert text + dim (v3)", kind: "candidate", fn: T.textInvert },
-  { id: "textInvertCap", name: "v3 + channel cap on photos", kind: "candidate", fn: T.textInvertCap },
+  { id: "textInvertNoCap", name: "v3 without photo channel cap", kind: "candidate", fn: T.textInvertNoCap },
 ];
 
 const byId = Object.fromEntries(TRANSFORMS.map((t) => [t.id, t]));
