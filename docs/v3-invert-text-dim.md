@@ -44,6 +44,25 @@ The four hard cases from v2:
 ![v3 on screenshots and memes](images/v3-screenshots.png)
 ![v3 on charts and photos](images/v3-charts-photos.png)
 
+## Enclosed white (`mask.js`, ring diagrams)
+
+Dan Hollick's "What happens if P = NP?" illustrations showed that the
+white inside a ring diagram is not connected to the border. That white was
+lumped together with the ring, judged as a photo and dimmed, which left a
+grey disk on a black image.
+
+A region enclosed by the page that is not ink but is a **flat graphic**
+(at least half of its drawn pixels equal their neighbours: solid fills,
+not photo texture) now gets a second pass:
+
+- its paper-coloured pixels count as page;
+- its drawn pixels are split into their own regions and judged again, so
+  text inside the ring is still ink.
+
+Photos are textured, so a white patch inside a photo stays photo.
+
+![v3 on the P = NP article illustrations](images/v3-rings-danhollick.png)
+
 ## Known limits
 
 - **Few colours in an image become one tone:** a colour that sits between

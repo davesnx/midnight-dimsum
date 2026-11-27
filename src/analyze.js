@@ -4,10 +4,10 @@
 //   DarkModeImageClassifier (dark_mode_image_classifier.cc and the tfNative
 //   net in darkmode/darkmode_classifier.cc, Chromium main 2026-11-26), used as
 //   a baseline: "would Chrome invert this if it were an icon?".
-// - features: everything we export for training (Chromium's, Athitsos 1997's,
-//   ours).
-// - classifyV0: hand-written rules that pick a transform. The ML step replaces
-//   this with a model trained on the bench labels.
+// - features: everything the bench exports to corpus/dataset.json (Chromium's,
+//   Athitsos 1997's, ours).
+// - classifyV0: hand-written rules that pick one transform per image, kept as
+//   the `auto` baseline. The algorithm (v1-v3) decides per pixel instead.
 
 import { quantile } from "./color.js";
 

@@ -32,6 +32,7 @@ export const DEFAULT_MASK = {
   thinShare: 0.35, // ... "mostly": less than this share survives
   inkChroma: 0.05, // a neutral hole (mean chroma below this) ...
   inkMidtones: 0.4, // ... with fewer mid-tone pixels than this is ink
+  graphicFlat: 0.5, // a non-ink hole this flat (share of pixels equal to their neighbours) is a graphic
   feather: 1, // matte blur radius in pixels
 };
 
@@ -162,6 +163,12 @@ function flatShare(mask, L, band) {
 // Paper-coloured pixels enclosed by ink (a chart area boxed in by its lines,
 // the inside of an "o") take no part in a hole's statistics: the hole is
 // judged by what is drawn on the paper.
+//
+// A hole that is not ink but is a flat graphic (solid fills, not photo
+// texture), such as a ring diagram, gets a second pass: its paper-coloured
+// pixels are page (the white inside the ring), and its drawn pixels are
+// split into their own components and judged again, so text inside the
+// ring is still ink. Photos are textured and never get this pass.
 function classifyHoles(edge, paperish, p, lab, o) {
   const { width: w, height: h } = p;
   const n = w * h;
@@ -170,46 +177,74 @@ function classifyHoles(edge, paperish, p, lab, o) {
   const rest = new Uint8Array(n);
   for (let i = 0; i < n; i++) rest[i] = edge[i] || paperish[i] ? 0 : 1;
   const core = erode(rest, w, h, o.thinRadius);
-  const seen = Uint8Array.from(edge);
+  const { L, A, B } = lab;
+  const isFlat = (i) => {
+    const x = i % w;
+    const same = (j) =>
+      Math.abs(L[i] - L[j]) < 0.01 && Math.abs(A[i] - A[j]) < 0.01 && Math.abs(B[i] - B[j]) < 0.01;
+    return (x === w - 1 || same(i + 1)) && (i >= n - w || same(i + w));
+  };
   const stack = new Int32Array(n);
   const members = new Int32Array(n);
   let darkInk = 0;
-  for (let start = 0; start < n; start++) {
-    if (seen[start]) continue;
-    let top = 0;
-    let count = 0;
-    let chroma = 0;
-    let mid = 0;
-    let dark = 0;
-    let thick = 0;
-    let drawn = 0;
-    seen[start] = 1;
-    stack[top++] = start;
-    while (top) {
-      const i = stack[--top];
-      members[count++] = i;
-      if (!paperish[i]) {
-        drawn++;
-        chroma += Math.hypot(lab.A[i], lab.B[i]);
-        const l = lab.L[i];
-        if (l > 0.3 && l < 0.75) mid++;
-        if (l < 0.6) dark++;
-        thick += core[i];
+  const graphics = [];
+
+  // Label the components of pixels not yet `seen`; `split` keeps paper-
+  // coloured pixels out (second pass).
+  const scan = (seen, split) => {
+    for (let start = 0; start < n; start++) {
+      if (seen[start]) continue;
+      let top = 0;
+      let count = 0;
+      let chroma = 0;
+      let mid = 0;
+      let dark = 0;
+      let thick = 0;
+      let drawn = 0;
+      let flat = 0;
+      seen[start] = 1;
+      stack[top++] = start;
+      while (top) {
+        const i = stack[--top];
+        members[count++] = i;
+        if (!paperish[i]) {
+          drawn++;
+          chroma += Math.hypot(A[i], B[i]);
+          const l = L[i];
+          if (l > 0.3 && l < 0.75) mid++;
+          if (l < 0.6) dark++;
+          thick += core[i];
+          if (isFlat(i)) flat++;
+        }
+        const x = i % w;
+        if (x > 0 && !seen[i - 1]) (seen[i - 1] = 1), (stack[top++] = i - 1);
+        if (x < w - 1 && !seen[i + 1]) (seen[i + 1] = 1), (stack[top++] = i + 1);
+        if (i >= w && !seen[i - w]) (seen[i - w] = 1), (stack[top++] = i - w);
+        if (i < n - w && !seen[i + w]) (seen[i + w] = 1), (stack[top++] = i + w);
       }
-      const x = i % w;
-      if (x > 0 && !seen[i - 1]) (seen[i - 1] = 1), (stack[top++] = i - 1);
-      if (x < w - 1 && !seen[i + 1]) (seen[i + 1] = 1), (stack[top++] = i + 1);
-      if (i >= w && !seen[i - w]) (seen[i - w] = 1), (stack[top++] = i - w);
-      if (i < n - w && !seen[i + w]) (seen[i + w] = 1), (stack[top++] = i + w);
+      const ink =
+        drawn <= o.smallHole * n ||
+        thick < o.thinShare * drawn ||
+        (drawn <= o.maxInk * n && chroma / drawn <= o.inkChroma && mid / drawn <= o.inkMidtones);
+      if (ink) {
+        darkInk += dark;
+        for (let k = 0; k < count; k++) out[members[k]] = 1;
+      } else if (!split && count > drawn && flat >= o.graphicFlat * drawn) {
+        graphics.push(members.slice(0, count));
+      }
     }
-    const ink =
-      drawn <= o.smallHole * n ||
-      thick < o.thinShare * drawn ||
-      (drawn <= o.maxInk * n && chroma / drawn <= o.inkChroma && mid / drawn <= o.inkMidtones);
-    if (ink) {
-      darkInk += dark;
-      for (let k = 0; k < count; k++) out[members[k]] = 1;
+  };
+
+  scan(Uint8Array.from(edge), false);
+  if (graphics.length) {
+    const seen = new Uint8Array(n).fill(1);
+    for (const hole of graphics) {
+      for (const i of hole) {
+        if (paperish[i]) out[i] = 1;
+        else seen[i] = 0;
+      }
     }
+    scan(seen, true);
   }
   return { out, inkFrac: darkInk / n };
 }

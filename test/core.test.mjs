@@ -265,3 +265,33 @@ test("textInvert keeps the lightness of coloured text instead of inverting it", 
   const blue = (0 * 200 + 150) * 4;
   assert.ok(d[blue + 2] > 150 && d[blue + 2] > d[blue], `blue stays light blue, got ${d[blue]},${d[blue + 1]},${d[blue + 2]}`);
 });
+
+test("pageRegion counts the white inside a flat ring diagram as page, not a photo in a card", () => {
+  // Thick flat teal ring on white with a small black "0" inside it.
+  const ring = image(160, 120, (x, y) => {
+    const r = Math.hypot(x - 80, y - 60);
+    if (r > 30 && r < 45) return [120, 210, 200];
+    if (Math.abs(x - 80) < 3 && Math.abs(y - 60) < 5) return [0, 0, 0];
+    return [255, 255, 255];
+  });
+  const pr = decode(ring);
+  const rr = pageRegion(pr, labPlanes(pr));
+  const at = (x, y) => rr.closed[y * 160 + x];
+  assert.equal(at(80, 45), 1, "white inside the ring is page");
+  assert.equal(at(80, 60), 1, "text inside the ring is ink");
+  assert.equal(at(80 + 37, 60), 0, "the thick ring itself is not page");
+  // A textured photo with a white patch inside a white card: the patch stays photo.
+  let seed = 11;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 80);
+  const card = image(160, 120, (x, y) => {
+    if (y >= 5 && y < 8 && x > 10 && x < 150 && x % 4) return [0, 0, 0];
+    if (x > 30 && x < 130 && y > 20 && y < 110) {
+      if (x > 60 && x < 100 && y > 50 && y < 80) return [255, 255, 255];
+      const v = 60 + rand(); return [v + 40, v, v - 30];
+    }
+    return [255, 255, 255];
+  });
+  const pc = decode(card);
+  const rc = pageRegion(pc, labPlanes(pc));
+  assert.equal(rc.closed[65 * 160 + 80], 0, "white patch inside a photo stays photo");
+});
