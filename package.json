@@ -5,8 +5,7 @@
   "type": "module",
   "description": "Bench for darkening bright images on dark pages",
   "scripts": {
-    "serve": "node scripts/serve.mjs",
-    "test": "node --test test/",
+    "serve": "make wasm && node scripts/serve.mjs",
     "fetch-corpus": "node scripts/fetch-corpus.mjs"
   }
 }

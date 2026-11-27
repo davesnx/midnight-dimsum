@@ -1,0 +1,292 @@
+//! Colour maths shared by every transform. Ported from `src/color.js` (tag 0.1.0).
+//!
+//! Spaces: "encoded" sRGB 0..1, "linear" light 0..1 (luminance lives here),
+//! and OKLab with Ottosson's toe lightness L_r.
+//!
+//! The JS computes in f64 (`Math`) and stores in `Float32Array`. Do the same
+//! here: f64 maths, f32 storage, or parity drifts.
+
+use std::sync::LazyLock;
+
+pub fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub fn linear_to_srgb(c: f64) -> f64 {
+    if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Linear value for each 8-bit encoded value (`DECODE`, a `Float32Array`).
+pub static DECODE: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f64 / 255.0) as f32));
+
+/// Linear value to 0..=255, clamped (`encode8`).
+pub fn encode8(c: f64) -> u8 {
+    if c.is_nan() || c <= 0.0 {
+        0
+    } else if c >= 1.0 {
+        255
+    } else {
+        (linear_to_srgb(c) * 255.0).round() as u8
+    }
+}
+
+/// Smallest f32 that encodes to each code: `THRESHOLDS[k]` is the least
+/// `c` with `encode8(c) >= k` (index 0 unused). Found by bisection on the
+/// f32 bit pattern, which orders like the value for non-negative floats.
+static THRESHOLDS: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let mut t = [0f32; 256];
+    for (k, slot) in t.iter_mut().enumerate().skip(1) {
+        let (mut lo, mut hi) = (0u32, 1f32.to_bits());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if (encode8(f32::from_bits(mid) as f64) as usize) < k {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        *slot = f32::from_bits(lo);
+    }
+    t
+});
+
+const BUCKETS: usize = 4096;
+
+/// For each of `BUCKETS` equal slices of 0..1, the code of its lower end.
+/// The steepest part of the sRGB curve spans under one code per bucket, so
+/// `encode8_f32` walks at most a step or two from here.
+static BUCKET_START: LazyLock<[u8; BUCKETS]> =
+    LazyLock::new(|| std::array::from_fn(|b| encode8_f32_slow((b as f64 / BUCKETS as f64) as f32)));
+
+fn encode8_f32_slow(c: f32) -> u8 {
+    let t = &*THRESHOLDS;
+    (t[1..].partition_point(|&th| th <= c)) as u8
+}
+
+/// `encode8` for f32 inputs (all planes are f32) by table lookup instead of
+/// a `powf`. Exactly equal to `encode8(c as f64)` for every f32
+/// (`encode8_f32_matches_encode8_for_every_f32`).
+#[inline]
+pub fn encode8_f32(c: f32) -> u8 {
+    if c.is_nan() || c <= 0.0 {
+        return 0;
+    }
+    if c >= 1.0 {
+        return 255;
+    }
+    let t = &*THRESHOLDS;
+    let mut k = BUCKET_START[(c * BUCKETS as f32) as usize];
+    while k < 255 && c >= t[k as usize + 1] {
+        k += 1;
+    }
+    k
+}
+
+/// Rec. 709 relative luminance of linear RGB.
+pub fn luminance(r: f64, g: f64, b: f64) -> f64 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+pub fn linear_to_oklab(r: f64, g: f64, b: f64) -> [f64; 3] {
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ]
+}
+
+pub fn oklab_to_linear(l: f64, a: f64, b: f64) -> [f64; 3] {
+    let l_ = (l + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+    let m_ = (l - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+    let s_ = (l - 0.0894841775 * a - 1.291485548 * b).powi(3);
+    [
+        4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+    ]
+}
+
+const K1: f64 = 0.206;
+const K2: f64 = 0.03;
+const K3: f64 = (1.0 + K1) / (1.0 + K2);
+
+/// Ottosson's toe: OKLab L to L_r, close to CIELAB L* / 100.
+pub fn toe(x: f64) -> f64 {
+    let u = K3 * x - K1;
+    0.5 * (u + (u * u + 4.0 * K2 * K3 * x).sqrt())
+}
+
+pub fn toe_inv(x: f64) -> f64 {
+    (x * x + K1 * x) / (K3 * (x + K2))
+}
+
+fn in_gamut(rgb: [f64; 3]) -> bool {
+    const EPS: f64 = 1e-4;
+    rgb.iter().all(|&c| (-EPS..=1.0 + EPS).contains(&c))
+}
+
+/// OKLab to linear sRGB, reducing chroma at constant L and hue until the
+/// colour fits the gamut (bisection, 12 steps, as in the JS).
+pub fn oklab_to_linear_clipped(l: f64, a: f64, b: f64) -> [f64; 3] {
+    let rgb = oklab_to_linear(l, a, b);
+    if in_gamut(rgb) {
+        return rgb;
+    }
+    if l >= 1.0 {
+        return [1.0; 3];
+    }
+    if l <= 0.0 {
+        return [0.0; 3];
+    }
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.0;
+        if in_gamut(oklab_to_linear(l, a * mid, b * mid)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    oklab_to_linear(l, a * lo, b * lo).map(clamp01)
+}
+
+/// JS `clamp01`: NaN passes through, like `x < 0 ? 0 : x > 1 ? 1 : x`.
+#[allow(clippy::manual_clamp)] // f64::clamp would keep the same NaN, but this reads like the JS
+pub fn clamp01(x: f64) -> f64 {
+    if x < 0.0 {
+        0.0
+    } else if x > 1.0 {
+        1.0
+    } else {
+        x
+    }
+}
+
+/// JS `Math.round`: nearest integer, ties toward +infinity.
+#[inline]
+pub fn js_round(x: f64) -> f64 {
+    let f = x.floor();
+    if x - f >= 0.5 { f + 1.0 } else { f }
+}
+
+/// `quantile` without weights: the value at rank `floor(q * n)` in
+/// ascending order (`Float32Array.sort` order). Reorders `values`; selects
+/// instead of sorting, so linear time.
+pub fn quantile_in_place(values: &mut [f32], q: f64) -> f32 {
+    let n = values.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let k = (n - 1).min((q * n as f64).floor() as usize);
+    *values.select_nth_unstable_by(k, f32::total_cmp).1
+}
+
+/// JS `pct`: `${Math.round(x * 100)}%`.
+pub fn pct(x: f64) -> String {
+    format!("{}%", js_round(x * 100.0))
+}
+
+/// JS `x.toFixed(digits)` for finite x of moderate size (ties away from
+/// zero on the exact binary value, which is what the JS does for positives).
+pub fn to_fixed(x: f64, digits: usize) -> String {
+    if !x.is_finite() {
+        return format!("{x}");
+    }
+    let scale = 10f64.powi(digits as i32);
+    let r = js_round(x.abs() * scale) / scale;
+    let s = format!("{:.*}", digits, r);
+    if x < 0.0 && r != 0.0 {
+        format!("-{s}")
+    } else {
+        s
+    }
+}
+
+pub fn smoothstep(x: f64) -> f64 {
+    let c = clamp01(x);
+    c * c * (3.0 - 2.0 * c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f64, b: f64, eps: f64) {
+        assert!((a - b).abs() <= eps, "{a} vs {b} (eps {eps})");
+    }
+
+    #[test]
+    fn oklab_round_trips_and_white_is_l1() {
+        let [l, a, b] = linear_to_oklab(1.0, 1.0, 1.0);
+        close(l, 1.0, 1e-6);
+        close(a, 0.0, 1e-6);
+        close(b, 0.0, 1e-6);
+        let [l, a, b] = linear_to_oklab(0.2, 0.5, 0.9);
+        let rgb = oklab_to_linear(l, a, b);
+        for (got, want) in rgb.into_iter().zip([0.2, 0.5, 0.9]) {
+            close(got, want, 1e-6);
+        }
+    }
+
+    #[test]
+    fn toe_inverts() {
+        for x in [0.0, 0.1, 0.5, 0.9, 1.0] {
+            close(toe_inv(toe(x)), x, 1e-9);
+        }
+    }
+
+    /// About a billion f32 values: run with
+    /// `cargo test --release -p wiod -- --ignored encode8_f32`.
+    #[test]
+    #[ignore = "exhaustive, ~10 s in release"]
+    fn encode8_f32_matches_encode8_for_every_f32() {
+        let one = 1f32.to_bits();
+        for bits in 0..=one + 1000 {
+            let c = f32::from_bits(bits);
+            assert_eq!(encode8_f32(c), encode8(c as f64), "{c:e}");
+        }
+        for c in [
+            -0.0f32,
+            -1.0,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            2.0,
+        ] {
+            assert_eq!(encode8_f32(c), encode8(c as f64), "{c:e}");
+        }
+    }
+
+    #[test]
+    fn encode8_f32_matches_at_code_boundaries() {
+        for k in 1..256 {
+            let t = THRESHOLDS[k];
+            for c in [
+                t,
+                f32::from_bits(t.to_bits() - 1),
+                f32::from_bits(t.to_bits() + 1),
+            ] {
+                assert_eq!(encode8_f32(c), encode8(c as f64), "{c:e}");
+            }
+        }
+    }
+
+    #[test]
+    fn encode8_round_trips_decode() {
+        for i in 0..=255u8 {
+            assert_eq!(encode8(DECODE[i as usize] as f64), i);
+        }
+    }
+}

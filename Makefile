@@ -1,0 +1,85 @@
+# The algorithm is Rust (crates/wiod); the bench is a web page running it as
+# wasm (crates/wiod-wasm -> bench/pkg/). `make help` lists targets.
+
+SHELL := bash
+export PATH := $(HOME)/.cargo/bin:$(PATH)
+
+PAM_DIR    := corpus/pam
+WASM       := target/wasm32-unknown-unknown/wasm/wiod_wasm.wasm
+PKG        := bench/pkg
+# The JS reference: src/ as released in 0.1.0, before the port to Rust.
+REF        := 0.1.0
+REF_DIR    := target/js-ref
+GOLDEN_JS  := target/golden-js
+GOLDEN_RS  := target/golden-rust
+ITERS      ?= 5
+MAX_SIDE   ?= 480
+
+.DEFAULT_GOAL := help
+.PHONY: help setup build test lint fmt fmt-check wasm corpus fetch-corpus serve \
+        bench golden parity check clean
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+setup: ## Install the Rust toolchain and wasm-bindgen; check node and ffmpeg
+	rustup show active-toolchain || rustup toolchain install
+	@v=$$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p'); \
+	  wasm-bindgen --version 2>/dev/null | grep -q "$$v" || cargo install wasm-bindgen-cli --version "$$v" --locked
+	@command -v node >/dev/null || { echo "node missing"; exit 1; }
+	@command -v ffmpeg >/dev/null || { echo "ffmpeg missing (needed by make corpus)"; exit 1; }
+
+build: ## Build the Rust workspace (release)
+	cargo build --release
+
+test: ## Rust tests
+	cargo test
+
+lint: fmt-check ## rustfmt check and clippy with warnings as errors
+	cargo clippy --all-targets -- -D warnings
+
+fmt: ## Format Rust code
+	cargo fmt
+
+fmt-check:
+	cargo fmt --check
+
+wasm: ## Build the wasm module and its JS glue into bench/pkg/
+	cargo build -p wiod-wasm --target wasm32-unknown-unknown --profile wasm
+	wasm-bindgen --target web --no-typescript --out-dir $(PKG) $(WASM)
+	@ls -l $(PKG)/*.wasm
+
+fetch-corpus: ## Download the corpus images
+	npm run fetch-corpus
+
+corpus: ## Decode the corpus to RGBA PAM for bench and parity (MAX_SIDE=480)
+	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
+
+$(PAM_DIR):
+	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
+
+serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:4719/bench/
+	npm run serve
+
+bench: | $(PAM_DIR) ## Time the v3 pixel stages in Rust (ITERS=5)
+	cargo bench -p wiod --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
+
+$(REF_DIR)/src:
+	mkdir -p $(REF_DIR)
+	git archive $(REF) src | tar -x -C $(REF_DIR)
+
+$(GOLDEN_JS): | $(REF_DIR)/src $(PAM_DIR)
+	node scripts/golden.mjs $(REF_DIR)/src $(PAM_DIR) $(GOLDEN_JS)
+
+golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
+
+parity: $(GOLDEN_JS) ## Rust against the JS reference on the corpus: pixels ±1, features, decisions, metrics
+	rm -rf $(GOLDEN_RS)
+	cargo run --release -q -p wiod-wasm --bin corpus -- $(PAM_DIR) $(GOLDEN_RS)
+	node scripts/compare-golden.mjs $(GOLDEN_JS) $(GOLDEN_RS)
+
+check: lint test wasm parity ## Everything CI would run
+
+clean: ## Remove Rust builds, bench/pkg and corpus runs (keeps corpus/pam)
+	cargo clean
+	rm -rf $(PKG)

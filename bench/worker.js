@@ -1,5 +1,5 @@
 // Decodes, downsizes and processes one image off the main thread.
-import { processImage } from "../src/pipeline.js";
+import { processImage } from "./wiod.js";
 
 const bitmaps = new Map(); // url@maxSide -> ImageData, reused across settings
 

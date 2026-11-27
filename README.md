@@ -2,22 +2,42 @@
 
 A bench for darkening bright images on dark pages, so that a white
 screenshot in a night-time feed stops waking you up. It compares transforms
-on real feed images, scores them, and collects labels for training a
-classifier. The code in `src/` is plain ES modules with no dependencies,
-meant to move into a browser extension or a reading app unchanged.
+on real feed images, scores them, and records which result you pick as best,
+so each version of the algorithm can be checked against your picks. The
+algorithm is a Rust crate with no dependencies (`crates/wiod`), meant to embed
+in a browser extension (as wasm) or a reading app; the bench runs it as wasm.
 
 Background and sources: `.workplace/docs/image-darkening-research.md`. The algorithm history, with before/after images, is in [`docs/`](docs/README.md).
 
 ## Run
 
+Needs Rust (`rust-toolchain.toml`), node and ffmpeg; `make setup` installs the
+toolchain and wasm-bindgen.
+
 ```sh
-npm run fetch-corpus   # ~190 images from Reddit (via Arctic Shift) and HN og:images
-npm run serve          # http://127.0.0.1:4719/bench/
+make fetch-corpus      # ~190 images from Reddit (via Arctic Shift) and HN og:images
+make serve             # builds the wasm, then http://127.0.0.1:4719/bench/
 node scripts/serve.mjs --host 0.0.0.0 --port 25000   # reachable from other machines
-npm test
+make test              # Rust tests
+make check             # lint, tests, wasm build, parity with the JS reference
+make help              # every target
 ```
 
 Drop your own images into `corpus/images/`; they show up with source "local".
+
+## Reference
+
+Up to 0.1.0 the algorithm was JavaScript (`src/` at tag `0.1.0`). The Rust
+port reproduces it exactly: on the 204-image corpus every output of all 12
+transforms is identical to the JS, and every feature, decision and metric
+matches to 1e-12. `make parity` re-checks this: it runs `src/` from the tag
+(`git archive 0.1.0 src`) and the Rust code on `corpus/pam/` and compares.
+Once the algorithm changes in Rust, parity holds only for the unchanged
+transforms; update the reference tag when a change is accepted.
+
+`make bench` times the v3 pixel stages (decode, OKLab, invertRange, dim,
+encode) in Rust. On the corpus the Rust port runs the whole bench pipeline
+about 3.6x faster than the JS did (69 s against 251 s, native, one thread).
 
 ## The bench
 
@@ -30,7 +50,7 @@ Drop your own images into `corpus/images/`; they show up with source "local".
 - **Compare** (`/bench/compare.html`): original → `textInvert` side by side for every image; `?ids=a,b` picks images, `?transform=night` compares another transform.
 - **Stats**: runs every filtered image through every transform and
   aggregates the metrics, your labels and your picks. **Save dataset** writes
-  features, labels and metrics to `corpus/dataset.json` for training.
+  features, labels and metrics to `corpus/dataset.json` for analysis.
 
 Settings: page theme (background and text colour), `k`, the roll-off knee, the photo white level and dark maximum,
 the luminance used for glare (luminance or red channel), and the working
@@ -65,7 +85,7 @@ Judge quality by eye and by the labels.
 | `night` | **algorithm v1**, one rule for every image (below) |
 | `textInvert` | **algorithm v3**: text zones (v1's page mask: flat light page on the border plus the ink on it) are inverted, with inverted text capped at `brightness(white)` (#999); photos and images without a page are dimmed so highlights land at a white level that drops from `white` to `whiteMostly` as the share of light pixels goes from 30 % to 90 % |
 | `whites` | **algorithm v2**, no inversion: when at least `whiteShare` (10 %) of the image is near-white and some of it is dark, lightness above `whiteKnee` (0.4) is pulled down so white lands at CSS `brightness(white)` (0.6), and darker colours are unchanged. The more of the image is white, the harder it is dimmed: at 90 % white it becomes a plain `brightness(whiteMostly)` (0.4); images without a white peak get v1's photo dimming |
-| `auto` | rules v0 (`src/analyze.js` `classifyV0`): dark → none/rolloff, transparent → by glyph lightness, page region ≥ 15 % → matte, Chromium's tree says invert → invertRange, else rolloff |
+| `auto` | rules v0 (`analyze.rs` `classify_v0`): dark → none/rolloff, transparent → by glyph lightness, page region ≥ 15 % → matte, Chromium's tree says invert → invertRange, else rolloff |
 
 ### Algorithm v1 (`night`)
 
@@ -74,7 +94,7 @@ them (every photo, even dark ones), and an inversion for text, maps and
 charts.
 
 1. **Paper**: the light, near-neutral region connected to the image border
-   (`src/mask.js`). It only counts as paper when most of it sits at one
+   (`mask.rs`). It only counts as paper when most of it sits at one
    lightness and it carries dark ink. Snow, clouds and blown-out sky are
    light and touch the border, but they are textured or blank, so they are
    not paper.
@@ -107,14 +127,17 @@ from `darkmode_classifier.cc`.
 ## Layout
 
 ```
-src/color.js      sRGB, OKLab, toe lightness, gamut clipping
-src/context.js    page themes and the T1/T2 targets
-src/image.js      RGBA <-> linear planes
-src/mask.js       page region: border flood fill + ink-hole filling + feather
-src/transforms.js baselines and candidates
-src/analyze.js    features, Chromium classifier port, rules v0
-src/metrics.js    T1/T2, jump, glare proxy, hue error, contrast kept
-src/pipeline.js   analyse + run + score one image
-bench/            the web UI (module worker pool, no build step)
-scripts/          corpus fetcher, server
+crates/wiod/src/color.rs       sRGB, OKLab, toe lightness, gamut clipping
+crates/wiod/src/context.rs     settings, page themes and the T1/T2 targets
+crates/wiod/src/image.rs       RGBA <-> linear planes
+crates/wiod/src/mask.rs        page region: border flood fill + ink-hole filling + feather
+crates/wiod/src/transforms.rs  baselines and candidates
+crates/wiod/src/analyze.rs     features, Chromium classifier port, rules v0
+crates/wiod/src/metrics.rs     T1/T2, jump, glare proxy, hue error, contrast kept
+crates/wiod/src/lib.rs         Job: analyse + process + metrics for one image
+crates/wiod/tests/             behaviour tests (ported from the JS tests)
+crates/wiod/benches/kernel.rs  per-stage timing
+crates/wiod-wasm/              wasm bindings for the bench (JSON), native corpus runner
+bench/                         the web UI (module worker pool; bench/wiod.js loads bench/pkg)
+scripts/                       corpus fetcher, server, PAM corpus, JS reference runner, compare
 ```

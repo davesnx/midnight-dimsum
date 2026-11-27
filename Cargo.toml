@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/wiod", "crates/wiod-wasm"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+float_cmp = "allow"
+# Planar image code indexes several planes with one i.
+needless_range_loop = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+
+# wasm size matters for the extension; build with --profile wasm.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+panic = "abort"

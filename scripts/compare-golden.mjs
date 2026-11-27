@@ -1,0 +1,58 @@
+// Compares two corpus runs (scripts/golden.mjs, or the Rust corpus runner):
+// pixels within ±1 per channel, numbers within a relative 1e-9 (absolute
+// 1e-12), strings and booleans equal. Timings (ms, analyseMs) are ignored.
+// Exit 1 on any difference.
+//
+//   node scripts/compare-golden.mjs target/golden-js target/golden-rust
+
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { readPam } from "./pam.mjs";
+
+const [a, b] = process.argv.slice(2);
+const IGNORED = new Set(["ms", "analyseMs"]);
+let bad = 0;
+let worstPx = 0;
+let worstRel = 0;
+const report = (msg) => {
+  if (bad++ < 40) console.log(msg);
+};
+
+function diff(x, y, path) {
+  if (typeof x === "number" && typeof y === "number") {
+    const d = Math.abs(x - y);
+    const rel = d / Math.max(Math.abs(x), Math.abs(y), 1e-300);
+    if (d > 1e-12) worstRel = Math.max(worstRel, rel);
+    if (d > 1e-12 && rel > 1e-9) report(`${path}: ${x} vs ${y}`);
+    return;
+  }
+  if (x && y && typeof x === "object" && typeof y === "object") {
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    for (const k of keys) if (!IGNORED.has(k)) diff(x[k], y[k], `${path}.${k}`);
+    return;
+  }
+  if (x !== y) report(`${path}: ${JSON.stringify(x)} vs ${JSON.stringify(y)}`);
+}
+
+let images = 0;
+let pams = 0;
+for (const f of readdirSync(a).sort()) {
+  if (!existsSync(join(b, f))) {
+    report(`missing in ${b}: ${f}`);
+    continue;
+  }
+  if (f.endsWith(".json")) {
+    images++;
+    diff(JSON.parse(readFileSync(join(a, f))), JSON.parse(readFileSync(join(b, f))), f);
+  } else if (f.endsWith(".pam")) {
+    pams++;
+    const x = readPam(join(a, f));
+    const y = readPam(join(b, f));
+    let max = 0;
+    for (let i = 0; i < x.data.length; i++) max = Math.max(max, Math.abs(x.data[i] - y.data[i]));
+    worstPx = Math.max(worstPx, max);
+    if (max > 1) report(`${f}: channel difference ${max}`);
+  }
+}
+console.log(`${images} images, ${pams} outputs; worst channel difference ${worstPx}, worst relative number difference ${worstRel.toExponential(1)}; ${bad} problems`);
+process.exit(bad ? 1 : 0);

@@ -1,0 +1,701 @@
+//! Behaviour tests on small synthetic images. Port of the JS
+//! `test/core.test.mjs`: same inputs, same thresholds.
+
+use wiod::analyze::{chromium_decision, chromium_features};
+use wiod::color::{DECODE, encode8, linear_to_oklab, luminance, oklab_to_linear, toe, toe_inv};
+use wiod::context::Context;
+use wiod::image::{Planes, decode};
+use wiod::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
+use wiod::transforms::{self, Curve, RollOpts};
+use wiod::{Analysis, Class, Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
+
+#[track_caller]
+fn close(a: f64, b: f64, eps: f64, msg: &str) {
+    assert!((a - b).abs() <= eps, "{msg} {a} vs {b} (eps {eps})");
+}
+
+/// A pixel: `[r, g, b, a]` in 0..255, clamped like a `Uint8ClampedArray`.
+type Px = [i32; 4];
+
+fn rgb(r: i32, g: i32, b: i32) -> Px {
+    [r, g, b, 255]
+}
+
+struct Img {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+}
+
+impl Img {
+    fn rgba(&self) -> Rgba<'_> {
+        Rgba::new(self.w, self.h, &self.data).expect("valid image")
+    }
+}
+
+/// w x h RGBA image filled by f(x, y), row by row.
+fn image(w: u32, h: u32, mut f: impl FnMut(u32, u32) -> Px) -> Img {
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let px = f(x, y);
+            let i = ((y * w + x) * 4) as usize;
+            for c in 0..4 {
+                data[i + c] = px[c].clamp(0, 255) as u8;
+            }
+        }
+    }
+    Img { w, h, data }
+}
+
+/// The JS seeded generator `s = (s * 1103515245 + 12345) & 0x7fffffff`,
+/// with the JS double-precision product and ToInt32 wrap.
+struct Lcg(u32);
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        let v = self.0 as f64 * 1103515245.0 + 12345.0;
+        let wrapped = v.rem_euclid(4294967296.0) as u64 as u32;
+        self.0 = wrapped & 0x7fff_ffff;
+        self.0
+    }
+}
+
+fn settings(bg: [u8; 3], text: [u8; 3]) -> Settings {
+    Settings {
+        bg: Rgb8(bg),
+        text: Rgb8(text),
+        ..Settings::default()
+    }
+}
+
+fn x_lights_out() -> Settings {
+    settings([0x00, 0x00, 0x00], [0xe7, 0xe9, 0xea])
+}
+
+fn planes(img: &Img) -> Planes {
+    let mut p = Planes::default();
+    decode(img.rgba(), &mut p);
+    p
+}
+
+fn lab(p: &Planes) -> Lab {
+    let mut l = Lab::default();
+    lab_planes(p, &mut l);
+    l
+}
+
+fn region(img: &Img) -> Region {
+    let p = planes(img);
+    page_region(&p, &lab(&p), &MaskOptions::default())
+}
+
+/// JS `processImage` for one transform.
+struct Run {
+    analysis: Analysis,
+    outcome: Outcome,
+    metrics: Metrics,
+    rgba: Vec<u8>,
+}
+
+fn process(img: &Img, settings: &Settings, t: Transform, area_frac: f64) -> Run {
+    let mut s = Scratch::new();
+    let mut job = wiod::Job::new(img.rgba(), settings, &mut s);
+    let analysis = job.analyse();
+    let mut rgba = vec![0u8; img.data.len()];
+    let outcome = job.process(t, &mut rgba).expect("process");
+    let metrics = job.metrics(area_frac);
+    Run {
+        analysis,
+        outcome,
+        metrics,
+        rgba,
+    }
+}
+
+/// OKLab round-trips and white is L=1
+#[test]
+fn oklab_round_trips_and_white_is_l_1() {
+    let [l, a, b] = linear_to_oklab(1.0, 1.0, 1.0);
+    close(l, 1.0, 1e-6, "");
+    close(a, 0.0, 1e-6, "");
+    close(b, 0.0, 1e-6, "");
+    let [l, a, b] = linear_to_oklab(0.2, 0.5, 0.9);
+    let rgb = oklab_to_linear(l, a, b);
+    for (i, v) in [0.2, 0.5, 0.9].into_iter().enumerate() {
+        close(rgb[i], v, 1e-6, "");
+    }
+}
+
+/// toe lightness puts Y 0.184 at 0.5 and inverts mid-grey to itself
+#[test]
+fn toe_lightness_puts_y_0_184_at_0_5_and_inverts_mid_grey_to_itself() {
+    for x in [0.0, 0.1, 0.5, 0.9, 1.0] {
+        close(toe_inv(toe(x)), x, 1e-9, "");
+    }
+    close(
+        toe(linear_to_oklab(0.18419, 0.18419, 0.18419)[0]),
+        0.5,
+        1e-3,
+        "",
+    );
+    // Research doc §3.4: L_r inversion maps grey Y=0.18 to Y≈0.188.
+    let lr = toe(linear_to_oklab(0.18, 0.18, 0.18)[0]);
+    let back = oklab_to_linear(toe_inv(1.0 - lr), 0.0, 0.0)[0];
+    close(back, 0.188, 0.002, "");
+}
+
+/// invertRange maps paper to the page background and ink to the text colour
+#[test]
+fn invert_range_maps_paper_to_the_page_background_and_ink_to_the_text_colour() {
+    let ctx = Context::new(&settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]));
+    let img = image(2, 1, |x, _| {
+        if x == 0 {
+            rgb(255, 255, 255)
+        } else {
+            rgb(0, 0, 0)
+        }
+    });
+    let p = planes(&img);
+    let mut out = Planes::default();
+    transforms::invert_range(&p, &lab(&p), &ctx, &mut out);
+    let px = |i: usize| [out.r[i], out.g[i], out.b[i]].map(|c| encode8(c as f64));
+    for (i, v) in px(0).into_iter().enumerate() {
+        close(v as f64, [0x15, 0x20, 0x2b][i] as f64, 1.0, "white->bg");
+    }
+    for (i, v) in px(1).into_iter().enumerate() {
+        close(v as f64, [0xf7, 0xf9, 0xf9][i] as f64, 1.0, "black->text");
+    }
+}
+
+/// invertRange keeps hue of a saturated colour
+#[test]
+fn invert_range_keeps_hue_of_a_saturated_colour() {
+    let ctx = Context::new(&settings([0, 0, 0], [0xff, 0xff, 0xff]));
+    let img = image(1, 1, |_, _| rgb(200, 30, 30));
+    let p = planes(&img);
+    let mut out = Planes::default();
+    transforms::invert_range(&p, &lab(&p), &ctx, &mut out);
+    let [_, a0, b0] = linear_to_oklab(p.r[0] as f64, p.g[0] as f64, p.b[0] as f64);
+    let [_, a1, b1] = linear_to_oklab(out.r[0] as f64, out.g[0] as f64, out.b[0] as f64);
+    let hue = |a: f64, b: f64| b.atan2(a).to_degrees();
+    close(hue(a1, b1), hue(a0, b0), 3.0, "hue");
+}
+
+/// rolloff caps a white image at T2 and leaves dark tones alone
+#[test]
+fn rolloff_caps_a_white_image_at_t2_and_leaves_dark_tones_alone() {
+    let ctx = Context::new(&Settings {
+        k: 3.0,
+        ..x_lights_out()
+    });
+    let white = planes(&image(10, 10, |_, _| rgb(255, 255, 255)));
+    let out = transforms::rolloff(&white, &ctx, RollOpts::default()).planes;
+    let y = luminance(out.r[0] as f64, out.g[0] as f64, out.b[0] as f64);
+    assert!(
+        y <= ctx.max_mean * 1.01,
+        "white -> {y}, T2 {}",
+        ctx.max_mean
+    );
+    assert!(y < ctx.max_y);
+
+    let dark = planes(&image(10, 10, |_, _| rgb(20, 20, 20)));
+    let out_dark = transforms::rolloff(&dark, &ctx, RollOpts::default()).planes;
+    close(
+        out_dark.r[0] as f64,
+        dark.r[0] as f64,
+        1e-6,
+        "dark grey unchanged",
+    );
+}
+
+/// curve is identity below the knee, monotone, and below the cap
+#[test]
+fn curve_is_identity_below_the_knee_monotone_and_below_the_cap() {
+    let f = Curve::new(0.4, 0.5);
+    close(f.apply(0.1), 0.1, 1e-12, "");
+    let mut prev = 0.0;
+    let mut y = 0.0;
+    while y <= 1.0 {
+        let v = f.apply(y);
+        assert!(v >= prev && v <= 0.4);
+        prev = v;
+        y += 0.01;
+    }
+}
+
+/// pageRegion covers a text screenshot and excludes a photo in a card
+#[test]
+fn page_region_covers_a_text_screenshot_and_excludes_a_photo_in_a_card() {
+    // White page with thin black "text" strokes.
+    let text = image(120, 80, |x, y| {
+        if y % 10 < 2 && x > 10 && x < 110 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let rt = region(&text);
+    assert!(
+        rt.stats.closed_frac > 0.95,
+        "text closed {}",
+        rt.stats.closed_frac
+    );
+
+    // White card with a line of text above a large colourful "photo".
+    let card = image(120, 80, |x, y| {
+        let (x, y) = (x as i32, y as i32);
+        if x > 20 && x < 100 && y > 15 && y < 65 {
+            rgb((x * 7) % 255, (y * 5) % 255, 120)
+        } else if (5..8).contains(&y) && x > 10 && x < 110 && x % 4 != 0 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let rc = region(&card);
+    let photo_share = (79.0 * 49.0) / (120.0 * 80.0);
+    close(rc.stats.closed_frac, 1.0 - photo_share, 0.06, "card region");
+}
+
+/// Chromium tree inverts a two-colour image and keeps a photo
+#[test]
+fn chromium_tree_inverts_a_two_colour_image_and_keeps_a_photo() {
+    let two_tone = image(64, 64, |x, _| {
+        if x % 8 < 2 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    assert!(chromium_decision(chromium_features(two_tone.rgba()).as_ref()).invert);
+    let mut s = Lcg(7);
+    let mut rand = || (s.next() % 256) as i32;
+    let noise = image(64, 64, |_, _| rgb(rand(), rand(), rand()));
+    assert!(!chromium_decision(chromium_features(noise.rgba()).as_ref()).invert);
+}
+
+/// auto sends a text screenshot to the matte and meets T1 and T2
+#[test]
+fn auto_sends_a_text_screenshot_to_the_matte_and_meets_t1_and_t2() {
+    let text = image(200, 120, |x, y| {
+        if y % 12 < 2 && x > 10 && x < 190 {
+            rgb(15, 20, 25)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&text, &x_lights_out(), Transform::Auto, 0.3);
+    assert_eq!(r.analysis.decision.class, Class::Text);
+    assert_eq!(r.outcome.applied, Transform::Matte);
+    assert!(r.metrics.t1 && r.metrics.t2, "{:?}", r.metrics);
+}
+
+/// DECODE and encode8 agree
+#[test]
+fn decode_and_encode8_agree() {
+    for i in 0..256 {
+        assert_eq!(encode8(DECODE[i] as f64) as usize, i);
+    }
+}
+
+/// pageRegion fills bold ink but not a dark photo without a light border
+#[test]
+fn page_region_fills_bold_ink_but_not_a_dark_photo_without_a_light_border() {
+    // Bold 12px-thick black bar on white: a hole the old closing missed.
+    let bold = image(120, 80, |x, y| {
+        if y > 30 && y < 42 && x > 10 && x < 110 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    assert!(region(&bold).stats.closed_frac > 0.99);
+    // Dark grey-scale image with no light border: nothing is page.
+    let dark = image(60, 40, |x, _| {
+        let v = x as i32 * 2;
+        rgb(v, v, v)
+    });
+    assert_eq!(region(&dark).stats.closed_frac, 0.0);
+}
+
+/// auto never inverts a dark-mode screenshot with bright text
+#[test]
+fn auto_never_inverts_a_dark_mode_screenshot_with_bright_text() {
+    let dark = image(200, 120, |x, y| {
+        if y % 12 < 2 && x > 10 && x < 190 {
+            rgb(255, 255, 255)
+        } else {
+            rgb(3, 3, 3)
+        }
+    });
+    let r = process(&dark, &x_lights_out(), Transform::Auto, 0.3);
+    assert_eq!(r.analysis.decision.class.id(), "dark");
+    assert_ne!(r.outcome.applied, Transform::InvertRange);
+    assert!(r.metrics.mean_y < 0.2);
+}
+
+/// pageRegion rejects textured light regions (snow) and blank white sky
+#[test]
+fn page_region_rejects_textured_light_regions_snow_and_blank_white_sky() {
+    let mut seed = Lcg(3);
+    let mut rand = || (seed.next() % 1000) as f64 / 1000.0;
+    // Light, neutral, textured "snow" on top, dark rock below.
+    let snow = image(120, 80, |x, y| {
+        if y < 40 {
+            let v = 215 + (rand() * 40.0).round() as i32;
+            return rgb(v, v, v);
+        }
+        rgb(60 + (x as i32 % 30), 50, 40)
+    });
+    assert!(!region(&snow).stats.is_page, "snow");
+    // Flat white sky without any ink above a photo.
+    let sky = image(120, 80, |x, y| {
+        let (x, y) = (x as i32, y as i32);
+        if y < 30 {
+            rgb(255, 255, 255)
+        } else {
+            rgb((x * 7) % 255, (y * 5) % 255, 120)
+        }
+    });
+    assert!(!region(&sky).stats.is_page, "sky");
+}
+
+/// pageRegion treats thin coloured chart lines as ink
+#[test]
+fn page_region_treats_thin_coloured_chart_lines_as_ink() {
+    let chart = image(160, 100, |x, y| {
+        let (xf, yf) = (x as f64, y as f64);
+        if (yf - (80.0 - xf / 3.0)).abs() < 1.2 {
+            return rgb(220, 40, 40);
+        }
+        if (yf - (60.0 - xf / 5.0)).abs() < 1.2 {
+            return rgb(40, 90, 220);
+        }
+        if y == 90 || x == 10 {
+            return rgb(0, 0, 0);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = region(&chart);
+    assert!(r.stats.is_page);
+    assert!(r.stats.closed_frac > 0.99, "closed {}", r.stats.closed_frac);
+}
+
+/// night dims photos by the photo gain and inverts paper
+#[test]
+fn night_dims_photos_by_the_photo_gain_and_inverts_paper() {
+    let ctx = x_lights_out();
+    // Bright textured photo: highlights land at the white level (brightness(.6)
+    // of white, Y ~ 0.32), so it is dimmed more than a dark photo, which is
+    // capped at darkMax (brightness(.8), gain ~ 0.6). Neither is inverted.
+    let mut seed = Lcg(9);
+    let mut rand = || (seed.next() % 60) as i32;
+    let bright = image(80, 60, |_, _| {
+        let v = 190 + rand();
+        rgb(v, v - 10, v - 20)
+    });
+    let rb = process(&bright, &ctx, Transform::Night, 0.3);
+    close(rb.metrics.p99_y, 0.32, 0.03, "bright photo highlights");
+    let dark = image(80, 60, |_, _| {
+        let v = 30 + rand();
+        rgb(v, v - 10, v - 20)
+    });
+    let rd = process(&dark, &ctx, Transform::Night, 0.3);
+    let gain_b = rb.outcome.gain.expect("bright gain");
+    let gain_d = rd.outcome.gain.expect("dark gain");
+    close(gain_d, 0.6, 0.02, "dark photo gain");
+    assert!(gain_b < gain_d);
+    // Text on white: inverted.
+    let text = image(200, 120, |x, y| {
+        if y % 12 < 2 && x > 10 && x < 190 {
+            rgb(15, 20, 25)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let rt = process(&text, &ctx, Transform::Night, 0.3);
+    let none = process(&text, &ctx, Transform::None, 0.3);
+    let m = rt.metrics;
+    assert!(rt.analysis.features.is_page && m.t1 && m.t2);
+    assert!(m.mean_y < none.metrics.mean_y / 5.0, "mean {}", m.mean_y);
+    // Dark coloured logo on transparency: dimmed, keeps its hue (not inverted to a light colour).
+    let logo = image(40, 40, |x, y| {
+        if (x as f64 - 20.0).hypot(y as f64 - 20.0) < 10.0 {
+            [120, 20, 20, 255]
+        } else {
+            [0, 0, 0, 0]
+        }
+    });
+    let rl = process(&logo, &ctx, Transform::Night, 0.3);
+    let d = &rl.rgba;
+    let c = (20 * 40 + 20) * 4;
+    assert!(
+        d[c] < 120 && d[c] > d[c + 1],
+        "centre {},{},{}",
+        d[c],
+        d[c + 1],
+        d[c + 2]
+    );
+}
+
+/// JS `/white 7\d%/`.
+fn has_white_7x(note: &str) -> bool {
+    let b = note.as_bytes();
+    let pat = b"white 7";
+    (0..b.len()).any(|i| {
+        b[i..].starts_with(pat)
+            && b.get(i + pat.len()).is_some_and(u8::is_ascii_digit)
+            && b.get(i + pat.len() + 1) == Some(&b'%')
+    })
+}
+
+/// whites dims only the white of a text screenshot, without inverting
+#[test]
+fn whites_dims_only_the_white_of_a_text_screenshot_without_inverting() {
+    let ctx = x_lights_out();
+    let text = image(200, 120, |x, y| {
+        if y % 12 < 3 && x > 10 && x < 190 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&text, &ctx, Transform::Whites, 0.3);
+    let d = &r.rgba;
+    // 75 % white: between brightness(.6) at 10 % and brightness(.4) at 90 %.
+    assert!(d[0] < 140 && d[0] > 102, "paper {}", d[0]);
+    let ink = 50 * 4;
+    assert_eq!(d[ink], 0, "black ink unchanged");
+    let note = r
+        .outcome
+        .note
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(has_white_7x(&note), "note {note:?}");
+    // Almost all white: plain brightness(.4), so white -> 102 and greys scale.
+    let page = image(200, 120, |x, y| {
+        if y == 60 && x > 10 && x < 30 {
+            rgb(0, 0, 0)
+        } else if x == 100 && y < 4 {
+            rgb(128, 128, 128)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let rp = process(&page, &ctx, Transform::Whites, 0.3);
+    let dp = &rp.rgba;
+    close(dp[0] as f64, 102.0, 2.0, "mostly white -> brightness(.4)");
+    close(
+        dp[100 * 4] as f64,
+        (128.0f64 * 0.4).round(),
+        3.0,
+        "grey scales with it",
+    );
+    // A little white (12 %): mid-grey stays below the knee, unchanged.
+    let grey = image(100, 60, |x, _| {
+        if x < 12 {
+            rgb(255, 255, 255)
+        } else if x < 22 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(90, 90, 90)
+        }
+    });
+    let rg = process(&grey, &ctx, Transform::Whites, 0.3);
+    assert_eq!(rg.rgba[(10 * 100 + 80) * 4], 90);
+}
+
+/// textInvert inverts a text screenshot with text no brighter than #999, and dims pale photos hard
+#[test]
+fn text_invert_inverts_a_text_screenshot_with_text_no_brighter_than_999_and_dims_pale_photos_hard()
+{
+    let ctx = x_lights_out();
+    let text = image(200, 120, |x, y| {
+        if y % 12 < 3 && x > 10 && x < 190 {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&text, &ctx, Transform::TextInvert, 0.3);
+    let d = &r.rgba;
+    assert!(d[0] < 10, "paper -> page bg, got {}", d[0]);
+    let ink = 50 * 4;
+    assert!(
+        d[ink] > 120 && d[ink] <= 155,
+        "ink -> light grey <= #999, got {}",
+        d[ink]
+    );
+    // Pale textured photo, no page: highlights well below brightness(.6) of white.
+    let mut seed = Lcg(5);
+    let mut rand = || (seed.next() % 40) as i32;
+    let pale = image(80, 60, |_, _| {
+        let v = 200 + rand();
+        rgb(v - 10, v - 5, v)
+    });
+    let rp = process(&pale, &ctx, Transform::TextInvert, 0.3);
+    assert!(rp.metrics.p99_y < 0.2, "p99 {}", rp.metrics.p99_y);
+}
+
+/// textInvert keeps the lightness of coloured text instead of inverting it
+#[test]
+fn text_invert_keeps_the_lightness_of_coloured_text_instead_of_inverting_it() {
+    let ctx = x_lights_out();
+    // Light-blue "link" text and black text on white.
+    let img = image(200, 120, |x, y| {
+        if y % 12 < 3 && x > 10 && x < 100 {
+            rgb(0, 0, 0)
+        } else if y % 12 < 3 && (100..190).contains(&x) {
+            rgb(80, 150, 220)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&img, &ctx, Transform::TextInvert, 0.3);
+    let d = &r.rgba;
+    let blue = 150 * 4;
+    assert!(
+        d[blue + 2] > 150 && d[blue + 2] > d[blue],
+        "blue stays light blue, got {},{},{}",
+        d[blue],
+        d[blue + 1],
+        d[blue + 2]
+    );
+}
+
+/// pageRegion counts the white inside a flat ring diagram as page, not a photo in a card
+#[test]
+fn page_region_counts_the_white_inside_a_flat_ring_diagram_as_page_not_a_photo_in_a_card() {
+    // Thick flat teal ring on white with a small black "0" inside it.
+    let ring = image(160, 120, |x, y| {
+        let (dx, dy) = (x as f64 - 80.0, y as f64 - 60.0);
+        let r = dx.hypot(dy);
+        if r > 30.0 && r < 45.0 {
+            return rgb(120, 210, 200);
+        }
+        if dx.abs() < 3.0 && dy.abs() < 5.0 {
+            return rgb(0, 0, 0);
+        }
+        rgb(255, 255, 255)
+    });
+    let rr = region(&ring);
+    let at = |x: usize, y: usize| rr.closed[y * 160 + x];
+    assert_eq!(at(80, 45), 1, "white inside the ring is page");
+    assert_eq!(at(80, 60), 1, "text inside the ring is ink");
+    assert_eq!(at(80 + 37, 60), 0, "the thick ring itself is not page");
+    // A textured photo with a white patch inside a white card: the patch stays photo.
+    let mut seed = Lcg(11);
+    let mut rand = || (seed.next() % 80) as i32;
+    let card = image(160, 120, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 150 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if x > 30 && x < 130 && y > 20 && y < 110 {
+            if x > 60 && x < 100 && y > 50 && y < 80 {
+                return rgb(255, 255, 255);
+            }
+            let v = 60 + rand();
+            return rgb(v + 40, v, v - 30);
+        }
+        rgb(255, 255, 255)
+    });
+    let rc = region(&card);
+    assert_eq!(
+        rc.closed[65 * 160 + 80],
+        0,
+        "white patch inside a photo stays photo"
+    );
+}
+
+/// textInvert caps every channel of a kept colour at the text level
+#[test]
+fn text_invert_caps_every_channel_of_a_kept_colour_at_the_text_level() {
+    let ctx = x_lights_out();
+    // Vivid red dots and black text on white.
+    let img = image(200, 120, |x, y| {
+        if y % 12 < 3 && x > 10 && x < 100 {
+            rgb(0, 0, 0)
+        } else if y % 12 < 3 && (100..190).contains(&x) {
+            rgb(234, 28, 45)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&img, &ctx, Transform::TextInvert, 0.3);
+    let d = &r.rgba;
+    let ink = 50 * 4;
+    let red = 150 * 4;
+    assert!(
+        d[red] as i32 <= d[ink] as i32 + 2,
+        "red channel {} <= text {}",
+        d[red],
+        d[ink]
+    );
+    assert!(
+        d[red] as i32 > 3 * d[red + 1] as i32,
+        "still red: {},{},{}",
+        d[red],
+        d[red + 1],
+        d[red + 2]
+    );
+}
+
+/// pageRegion keeps white letters on a flat cartoon with the picture
+#[test]
+fn page_region_keeps_white_letters_on_a_flat_cartoon_with_the_picture() {
+    // Flat two-tone "cartoon" panel inside a white page with a text line,
+    // with small white letter blocks on the panel.
+    let img = image(200, 160, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if x > 20 && x < 180 && y > 20 && y < 150 {
+            let letter = y > 60 && y < 75 && x > 40 && x < 160 && x % 20 < 10;
+            if letter {
+                return rgb(255, 255, 255);
+            }
+            return if x < 100 {
+                rgb(60, 60, 90)
+            } else {
+                rgb(150, 160, 170)
+            };
+        }
+        rgb(255, 255, 255)
+    });
+    let r = region(&img);
+    assert_eq!(r.closed[67 * 200 + 45], 0, "white letter stays picture");
+    assert_eq!(r.closed[2 * 200 + 5], 1, "outer page is page");
+}
+
+/// textInvert leaves no light seam between page and photo
+#[test]
+fn text_invert_leaves_no_light_seam_between_page_and_photo() {
+    let ctx = x_lights_out();
+    let mut seed = Lcg(3);
+    let mut rand = || (seed.next() % 60) as i32;
+    // White page with a text line, a textured photo, and a 1px off-white
+    // column (anti-aliasing) at the photo's right edge.
+    let img = image(200, 120, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (20..100).contains(&x) && y > 20 && y < 110 {
+            let v = 60 + rand();
+            return rgb(v + 30, v, v - 20);
+        }
+        if x == 100 && y > 20 && y < 110 {
+            return rgb(205, 205, 208);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &ctx, Transform::TextInvert, 0.3);
+    let d = &r.rgba;
+    let at = |x: usize, y: usize| d[(y * 200 + x) * 4 + 1] as i32;
+    for y in (30..100).step_by(10) {
+        let seam = at(100, y).max(at(101, y));
+        let right = at(110, y);
+        assert!(seam <= right + 40, "seam {seam} vs page {right} at y={y}");
+    }
+}

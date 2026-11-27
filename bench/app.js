@@ -1,6 +1,4 @@
-import { TRANSFORMS } from "../src/pipeline.js";
-import { THEMES, DEFAULT_SETTINGS } from "../src/context.js";
-import { CLASSES } from "../src/analyze.js";
+import { TRANSFORMS, THEMES, DEFAULT_SETTINGS, CLASSES } from "./wiod.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
