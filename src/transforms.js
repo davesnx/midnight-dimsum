@@ -181,6 +181,7 @@ export function matte(p, ctx, cache, photo = rolloff) {
   }
   out.cap = roll.cap;
   out.gain = roll.gain;
+  out.capped = roll.capped;
   return out;
 }
 
@@ -236,13 +237,27 @@ export function dim(p, ctx, _cache, opt = {}) {
     g = lo;
   }
   const out = emptyLike(p);
+  // Optional second shoulder on the brightest channel: a vivid red can sit
+  // under the luminance cap while its red channel (all that passes a red
+  // screen filter) is far above it.
+  const fc = opt.channelCap ? curve(Math.min(ctx.maxY, whiteY * 1.25), 0.6) : null;
+  let capped = 0;
   for (let i = 0; i < n; i++) {
     const y = Y[i];
-    const s = y > 0 ? f(g * y) / y : g;
+    let s = y > 0 ? f(g * y) / y : g;
+    if (fc) {
+      const m = Math.max(p.r[i], p.g[i], p.b[i]) * s;
+      if (m > 0) {
+        const c = fc(m) / m;
+        if (c < 0.999) capped += p.a[i];
+        s *= c;
+      }
+    }
     out.r[i] = p.r[i] * s;
     out.g[i] = p.g[i] * s;
     out.b[i] = p.b[i] * s;
   }
+  out.capped = capped / n;
   out.cap = whiteY;
   out.gain = g;
   out.highlight = highlight;
@@ -295,7 +310,7 @@ export function night(p, ctx, cache) {
  *    of light pixels goes from 30 % to 90 % (a pale photo is one big bright
  *    area even without pure white).
  */
-export function textInvert(p, ctx, cache) {
+export function textInvert(p, ctx, cache, { channelCap = false } = {}) {
   const s = ctx.settings;
   const n = p.width * p.height;
   let opaque = 0;
@@ -317,12 +332,15 @@ export function textInvert(p, ctx, cache) {
   // of its linear value).
   const maxChannel = toeInv(textL) ** 3;
   const ctx3 = { ...ctx, whiteY, keepColor: true, maxChannel, textLab: [textL, ctx.textLab[1], ctx.textLab[2]] };
-  const photo = (pp, c, cc, opt = {}) => dim(pp, c, cc, { ...opt, whiteY });
+  const photo = (pp, c, cc, opt = {}) => dim(pp, c, cc, { ...opt, whiteY, channelCap });
   const region = cache.region();
   const out = region.isPage ? matte(p, ctx3, cache, photo) : photo(p, ctx3, cache);
-  out.note = `${region.isPage ? `text zone ${pct(region.closedFrac)}, ` : ""}light ${pct(lightShare)} → white ${level.toFixed(2)}`;
+  out.note = `${region.isPage ? `text zone ${pct(region.closedFrac)}, ` : ""}light ${pct(lightShare)} → white ${level.toFixed(2)}${channelCap ? `, channel-capped ${pct(out.capped ?? 0)}` : ""}`;
   return out;
 }
+
+/** v3 with the per-channel cap applied to photo regions too. */
+export const textInvertCap = (p, ctx, cache) => textInvert(p, ctx, cache, { channelCap: true });
 
 /**
  * Algorithm v2: no inversion. When an image has a big peak of white on top
