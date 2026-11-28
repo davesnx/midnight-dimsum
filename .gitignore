@@ -5,3 +5,4 @@ node_modules/
 /target/
 corpus/pam/
 bench/pkg/
+packages/midnight-dimsum/wasm/

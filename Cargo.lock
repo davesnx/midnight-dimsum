@@ -205,6 +205,14 @@ name = "wiod"
 version = "0.0.0"
 
 [[package]]
+name = "wiod-js"
+version = "0.0.0"
+dependencies = [
+ "wasm-bindgen",
+ "wiod",
+]
+
+[[package]]
 name = "wiod-wasm"
 version = "0.0.0"
 dependencies = [

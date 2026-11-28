@@ -17,7 +17,7 @@ MAX_SIDE   ?= 480
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build test lint fmt fmt-check wasm corpus fetch-corpus serve \
-        bench golden parity check clean
+        bench golden parity check clean pkg pkg-test
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -82,4 +82,16 @@ check: lint test wasm parity ## Everything CI would run
 
 clean: ## Remove Rust builds, bench/pkg and corpus runs (keeps corpus/pam)
 	cargo clean
-	rm -rf $(PKG)
+	rm -rf $(PKG) packages/midnight-dimsum/wasm
+
+PKG_JS     := packages/midnight-dimsum
+WASM_JS    := target/wasm32-unknown-unknown/wasm/wiod_js.wasm
+
+pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsum/wasm/
+	cargo build -p wiod-js --target wasm32-unknown-unknown --profile wasm
+	wasm-bindgen --target web --no-typescript --out-dir $(PKG_JS)/wasm $(WASM_JS)
+	@ls -l $(PKG_JS)/wasm/*.wasm
+
+pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
+	cd $(PKG_JS) && node --test test/
+	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test test/; fi
