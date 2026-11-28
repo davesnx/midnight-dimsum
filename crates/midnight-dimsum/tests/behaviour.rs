@@ -1,13 +1,17 @@
 //! Behaviour tests on small synthetic images. Port of the JS
 //! `test/core.test.mjs`: same inputs, same thresholds.
 
-use wiod::analyze::{chromium_decision, chromium_features};
-use wiod::color::{DECODE, encode8, linear_to_oklab, luminance, oklab_to_linear, toe, toe_inv};
-use wiod::context::Context;
-use wiod::image::{Planes, decode};
-use wiod::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
-use wiod::transforms::{self, Curve, RollOpts};
-use wiod::{Analysis, Class, Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::analyze::{chromium_decision, chromium_features};
+use midnight_dimsum::color::{
+    DECODE, encode8, linear_to_oklab, luminance, oklab_to_linear, toe, toe_inv,
+};
+use midnight_dimsum::context::Context;
+use midnight_dimsum::image::{Planes, decode};
+use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
+use midnight_dimsum::transforms::{self, Curve, RollOpts};
+use midnight_dimsum::{
+    Analysis, Class, Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform,
+};
 
 #[track_caller]
 fn close(a: f64, b: f64, eps: f64, msg: &str) {
@@ -100,7 +104,7 @@ struct Run {
 
 fn process(img: &Img, settings: &Settings, t: Transform, area_frac: f64) -> Run {
     let mut s = Scratch::new();
-    let mut job = wiod::Job::new(img.rgba(), settings, &mut s);
+    let mut job = midnight_dimsum::Job::new(img.rgba(), settings, &mut s);
     let analysis = job.analyse();
     let mut rgba = vec![0u8; img.data.len()];
     let outcome = job.process(t, &mut rgba).expect("process");

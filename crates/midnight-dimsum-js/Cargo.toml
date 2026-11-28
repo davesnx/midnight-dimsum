@@ -1,6 +1,6 @@
 [package]
-name = "wiod-js"
-description = "wasm bindings of wiod for the `midnight-dimsum` JS package (packages/midnight-dimsum)"
+name = "midnight-dimsum-js"
+description = "wasm bindings of midnight-dimsum for the `midnight-dimsum` JS package (packages/midnight-dimsum)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-wiod = { path = "../wiod" }
+midnight-dimsum = { path = "../midnight-dimsum" }
 wasm-bindgen = "0.2"
 
 [lints]

@@ -1,5 +1,5 @@
 // Decodes, downsizes and processes one image off the main thread.
-import { processImage } from "./wiod.js";
+import { processImage } from "./dimsum.js";
 
 const bitmaps = new Map(); // url@maxSide -> ImageData, reused across settings
 

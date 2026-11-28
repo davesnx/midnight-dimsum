@@ -1,10 +1,10 @@
-# white-img-on-dark
+# Midnight Dimsum
 
 A bench for darkening bright images on dark pages, so that a white
 screenshot in a night-time feed stops waking you up. It compares transforms
 on real feed images, scores them, and records which result you pick as best,
 so each version of the algorithm can be checked against your picks. The
-algorithm is a Rust crate with no dependencies (`crates/wiod`), meant to embed
+algorithm is a Rust crate with no dependencies (`crates/midnight-dimsum`), meant to embed
 in a browser extension (as wasm) or a reading app; the bench runs it as wasm.
 
 Background and sources: `.workplace/docs/image-darkening-research.md`. The algorithm history, with before/after images, is in [`docs/`](docs/README.md).
@@ -127,17 +127,18 @@ from `darkmode_classifier.cc`.
 ## Layout
 
 ```
-crates/wiod/src/color.rs       sRGB, OKLab, toe lightness, gamut clipping
-crates/wiod/src/context.rs     settings, page themes and the T1/T2 targets
-crates/wiod/src/image.rs       RGBA <-> linear planes
-crates/wiod/src/mask.rs        page region: border flood fill + ink-hole filling + feather
-crates/wiod/src/transforms.rs  baselines and candidates
-crates/wiod/src/analyze.rs     features, Chromium classifier port, rules v0
-crates/wiod/src/metrics.rs     T1/T2, jump, glare proxy, hue error, contrast kept
-crates/wiod/src/lib.rs         Job: analyse + process + metrics for one image
-crates/wiod/tests/             behaviour tests (ported from the JS tests)
-crates/wiod/benches/kernel.rs  per-stage timing
-crates/wiod-wasm/              wasm bindings for the bench (JSON), native corpus runner
-bench/                         the web UI (module worker pool; bench/wiod.js loads bench/pkg)
-scripts/                       corpus fetcher, server, PAM corpus, JS reference runner, compare
+crates/midnight-dimsum/src/color.rs       sRGB, OKLab, toe lightness, gamut clipping
+crates/midnight-dimsum/src/context.rs     settings, page themes and the T1/T2 targets
+crates/midnight-dimsum/src/image.rs       RGBA <-> linear planes
+crates/midnight-dimsum/src/mask.rs        page region: border flood fill + ink-hole filling + feather
+crates/midnight-dimsum/src/transforms.rs  baselines and candidates
+crates/midnight-dimsum/src/analyze.rs     features, Chromium classifier port, rules v0
+crates/midnight-dimsum/src/metrics.rs     T1/T2, jump, glare proxy, hue error, contrast kept
+crates/midnight-dimsum/src/lib.rs         Job: analyse + process + metrics for one image
+crates/midnight-dimsum/tests/             behaviour tests (ported from the JS tests)
+crates/midnight-dimsum/benches/kernel.rs  per-stage timing
+crates/midnight-dimsum-bench/             wasm bindings for the bench (JSON), native corpus runner
+crates/midnight-dimsum-js/                wasm bindings for the npm package (packages/midnight-dimsum)
+bench/                                    the web UI (module worker pool; bench/dimsum.js loads bench/pkg)
+scripts/                                  corpus fetcher, server, PAM corpus, JS reference runner, compare
 ```

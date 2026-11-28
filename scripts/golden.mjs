@@ -1,5 +1,5 @@
 // Runs the JS reference pipeline on every PAM image, like the Rust corpus
-// runner (crates/wiod-wasm/src/bin/corpus.rs), writing <name>.json and
+// runner (crates/midnight-dimsum-bench/src/bin/corpus.rs), writing <name>.json and
 // <name>.<transform>.pam per image. The reference is src/ at tag 0.1.0:
 //
 //   git archive 0.1.0 src | tar -x -C target/js-ref

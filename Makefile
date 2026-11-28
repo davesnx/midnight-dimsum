@@ -1,11 +1,11 @@
-# The algorithm is Rust (crates/wiod); the bench is a web page running it as
-# wasm (crates/wiod-wasm -> bench/pkg/). `make help` lists targets.
+# The algorithm is Rust (crates/midnight-dimsum); the bench is a web page running it as
+# wasm (crates/midnight-dimsum-bench -> bench/pkg/). `make help` lists targets.
 
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
 PAM_DIR    := corpus/pam
-WASM       := target/wasm32-unknown-unknown/wasm/wiod_wasm.wasm
+WASM       := target/wasm32-unknown-unknown/wasm/midnight_dimsum_bench.wasm
 PKG        := bench/pkg
 # The JS reference: src/ as released in 0.1.0, before the port to Rust.
 REF        := 0.1.0
@@ -45,7 +45,7 @@ fmt-check:
 	cargo fmt --check
 
 wasm: ## Build the wasm module and its JS glue into bench/pkg/
-	cargo build -p wiod-wasm --target wasm32-unknown-unknown --profile wasm
+	cargo build -p midnight-dimsum-bench --target wasm32-unknown-unknown --profile wasm
 	wasm-bindgen --target web --no-typescript --out-dir $(PKG) $(WASM)
 	@ls -l $(PKG)/*.wasm
 
@@ -62,7 +62,7 @@ serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:4719/bench/
 	npm run serve
 
 bench: | $(PAM_DIR) ## Time the v3 pixel stages in Rust (ITERS=5)
-	cargo bench -p wiod --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
+	cargo bench -p midnight-dimsum --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
 
 $(REF_DIR)/src:
 	mkdir -p $(REF_DIR)
@@ -75,7 +75,7 @@ golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
 
 parity: $(GOLDEN_JS) ## Rust against the JS reference on the corpus: pixels ±1, features, decisions, metrics
 	rm -rf $(GOLDEN_RS)
-	cargo run --release -q -p wiod-wasm --bin corpus -- $(PAM_DIR) $(GOLDEN_RS)
+	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(GOLDEN_RS)
 	node scripts/compare-golden.mjs $(GOLDEN_JS) $(GOLDEN_RS)
 
 check: lint test wasm parity ## Everything CI would run
@@ -85,13 +85,13 @@ clean: ## Remove Rust builds, bench/pkg and corpus runs (keeps corpus/pam)
 	rm -rf $(PKG) packages/midnight-dimsum/wasm
 
 PKG_JS     := packages/midnight-dimsum
-WASM_JS    := target/wasm32-unknown-unknown/wasm/wiod_js.wasm
+WASM_JS    := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
 
 pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsum/wasm/
-	cargo build -p wiod-js --target wasm32-unknown-unknown --profile wasm
+	cargo build -p midnight-dimsum-js --target wasm32-unknown-unknown --profile wasm
 	wasm-bindgen --target web --no-typescript --out-dir $(PKG_JS)/wasm $(WASM_JS)
 	@ls -l $(PKG_JS)/wasm/*.wasm
 
 pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
-	cd $(PKG_JS) && node --test test/
+	cd $(PKG_JS) && node --test 'test/*.test.js'
 	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi

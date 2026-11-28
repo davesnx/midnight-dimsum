@@ -2,14 +2,14 @@
 //! transform, like `scripts/golden.mjs` does with the JS reference, and
 //! writes `<name>.json` plus `<name>.<transform>.pam` per image.
 //!
-//!   cargo run --release -p wiod-wasm --bin corpus -- IN_DIR OUT_DIR
+//!   cargo run --release -p midnight-dimsum-bench --bin corpus -- IN_DIR OUT_DIR
 
 use std::path::Path;
 use std::time::Instant;
 use std::{env, fs};
 
-use wiod::{Rgba, Scratch, Settings, Transform};
-use wiod_wasm::bench::process_image;
+use midnight_dimsum::{Rgba, Scratch, Settings, Transform};
+use midnight_dimsum_bench::bench::process_image;
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();

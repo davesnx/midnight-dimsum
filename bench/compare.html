@@ -28,7 +28,7 @@
 </header>
 <main id="list"></main>
 <script type="module">
-  import { processImage, THEMES, TRANSFORMS } from "./wiod.js";
+  import { processImage, THEMES, TRANSFORMS } from "./dimsum.js";
   const q = new URLSearchParams(location.search);
   const transforms = (q.get("transform") || "textInvert").split(",");
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;

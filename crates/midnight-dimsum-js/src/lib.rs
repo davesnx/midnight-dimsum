@@ -1,11 +1,11 @@
 //! wasm bindings for the `midnight-dimsum` JS package.
 //!
-//! Unlike `wiod-wasm` (the bench: JSON in and out, every transform,
+//! Unlike `midnight-dimsum-bench` (the bench: JSON in and out, every transform,
 //! metrics), this is the small API a host needs: set the page, set a few
 //! settings, process RGBA8 in place. `packages/midnight-dimsum/` wraps it.
 
+use midnight_dimsum::{Note, Rgb8, Rgba, Scratch, Settings, THEMES, Transform};
 use wasm_bindgen::prelude::*;
-use wiod::{Note, Rgb8, Rgba, Scratch, Settings, THEMES, Transform};
 
 /// One per thread or worker. Keeps its scratch buffers between images.
 #[wasm_bindgen]
@@ -108,9 +108,9 @@ impl Engine {
     #[wasm_bindgen(js_name = setRedFilter)]
     pub fn set_red_filter(&mut self, on: bool) {
         self.settings.lum_mode = if on {
-            wiod::LumMode::Red
+            midnight_dimsum::LumMode::Red
         } else {
-            wiod::LumMode::Y
+            midnight_dimsum::LumMode::Y
         };
     }
 
@@ -129,7 +129,7 @@ impl Engine {
         self.input.extend_from_slice(data);
         let img =
             Rgba::new(width, height, &self.input).map_err(|e| JsError::new(&e.to_string()))?;
-        let mut job = wiod::Job::new(img, &self.settings, &mut self.scratch);
+        let mut job = midnight_dimsum::Job::new(img, &self.settings, &mut self.scratch);
         let o = job
             .process(t, data)
             .map_err(|e| JsError::new(&e.to_string()))?;

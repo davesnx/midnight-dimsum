@@ -1,4 +1,4 @@
-import { TRANSFORMS, THEMES, DEFAULT_SETTINGS, CLASSES } from "./wiod.js";
+import { TRANSFORMS, THEMES, DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {

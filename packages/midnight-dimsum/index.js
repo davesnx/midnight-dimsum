@@ -1,9 +1,9 @@
-// Node only. Loads the wasm (crates/wiod-js) synchronously at import time, so
+// Node only. Loads the wasm (crates/midnight-dimsum-js) synchronously at import time, so
 // there is no init step; one engine is reused by every call.
 import { readFileSync } from "node:fs";
-import { initSync, Engine } from "./wasm/wiod_js.js";
+import { initSync, Engine } from "./wasm/midnight_dimsum_js.js";
 
-initSync({ module: readFileSync(new URL("./wasm/wiod_js_bg.wasm", import.meta.url)) });
+initSync({ module: readFileSync(new URL("./wasm/midnight_dimsum_js_bg.wasm", import.meta.url)) });
 
 export const version = "0.1.0";
 

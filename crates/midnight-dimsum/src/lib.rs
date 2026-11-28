@@ -6,9 +6,9 @@
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
 //!
 //! ```ignore
-//! let mut scratch = wiod::Scratch::new();          // once per thread, reused
-//! let img = wiod::Rgba::new(w, h, &pixels)?;
-//! let mut job = wiod::Job::new(img, &settings, &mut scratch);
+//! let mut scratch = midnight_dimsum::Scratch::new();          // once per thread, reused
+//! let img = midnight_dimsum::Rgba::new(w, h, &pixels)?;
+//! let mut job = midnight_dimsum::Job::new(img, &settings, &mut scratch);
 //! let analysis = job.analyse();                    // optional
 //! let outcome = job.process(Transform::TextInvert, &mut out)?;
 //! ```

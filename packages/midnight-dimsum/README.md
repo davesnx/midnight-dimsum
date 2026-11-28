@@ -1,8 +1,8 @@
 # midnight-dimsum
 
 Dims some images, so your feed doesn't wake you up at midnight. Node ≥ 22
-and Bun ≥ 1.4 (both tested: byte-identical on the corpus). The algorithm is Rust (`crates/wiod`)
-compiled to wasm (`crates/wiod-js`), loaded synchronously at import. Not
+and Bun ≥ 1.4 (both tested: byte-identical on the corpus). The algorithm is Rust (`crates/midnight-dimsum`)
+compiled to wasm (`crates/midnight-dimsum-js`), loaded synchronously at import. Not
 published yet (decision 15): `"private": true`.
 
 ```js

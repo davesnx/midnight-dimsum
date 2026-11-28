@@ -1,12 +1,12 @@
-//! Bindings for the browser bench (`bench/wiod.js` wraps them) and the
+//! Bindings for the browser bench (`bench/dimsum.js` wraps them) and the
 //! JSON layer shared with the native corpus runner (`src/bin/corpus.rs`).
 //!
 //! Build: `make wasm` (cargo + wasm-bindgen --target web into bench/pkg/).
 
 pub mod bench;
 
+use midnight_dimsum::{Rgba, Scratch};
 use wasm_bindgen::prelude::*;
-use wiod::{Rgba, Scratch};
 
 /// One per worker; keeps its scratch between images.
 #[wasm_bindgen]

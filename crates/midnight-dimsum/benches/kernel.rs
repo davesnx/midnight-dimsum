@@ -2,7 +2,7 @@
 //! dim, encode) on the PAM corpus.
 //!
 //!   make corpus                       # once: corpus -> corpus/pam/
-//!   cargo bench -p wiod --bench kernel -- [--iters 5] [--out DIR] [DIR]
+//!   cargo bench -p midnight-dimsum --bench kernel -- [--iters 5] [--out DIR] [DIR]
 //!
 //! Single thread. Timings exclude file reading. With `--out`, writes the
 //! invertRange and dim outputs as PAM.
@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{env, fs, hint::black_box};
 
-use wiod::color::srgb_to_linear;
-use wiod::context::Context;
-use wiod::image::{Planes, decode, encode};
-use wiod::mask::{Lab, lab_planes};
-use wiod::transforms::{DimOpts, DimScratch, dim, invert_range, text_invert_context};
-use wiod::{Rgba, Settings};
+use midnight_dimsum::color::srgb_to_linear;
+use midnight_dimsum::context::Context;
+use midnight_dimsum::image::{Planes, decode, encode};
+use midnight_dimsum::mask::{Lab, lab_planes};
+use midnight_dimsum::transforms::{DimOpts, DimScratch, dim, invert_range, text_invert_context};
+use midnight_dimsum::{Rgba, Settings};
 
 const STAGES: [&str; 5] = ["decode", "lab", "invertRange", "dim", "encode"];
 

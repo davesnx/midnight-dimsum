@@ -2,10 +2,10 @@
 //! transforms, score them. The JSON has the shape the bench UI and
 //! `corpus/dataset.json` use (JS field names).
 
-use serde_json::{Map, Value, json};
-use wiod::{
+use midnight_dimsum::{
     ChromiumDecision, Features, Job, LumMode, Metrics, Rgb8, Rgba, Scratch, Settings, Transform,
 };
+use serde_json::{Map, Value, json};
 
 /// Everything `processImage` returns except the pixels, plus the pixels of
 /// each result in `ids` order.
@@ -154,7 +154,7 @@ pub fn settings_from_json(v: &Value) -> Result<Settings, String> {
 pub fn catalog() -> Value {
     let hex = |c: Rgb8| format!("#{:02x}{:02x}{:02x}", c.0[0], c.0[1], c.0[2]);
     let s = Settings::default();
-    let themes: Map<String, Value> = wiod::THEMES
+    let themes: Map<String, Value> = midnight_dimsum::THEMES
         .iter()
         .map(|t| {
             (
@@ -166,7 +166,7 @@ pub fn catalog() -> Value {
     json!({
         "themes": themes,
         "defaultSettings": {
-            "name": wiod::THEMES[0].name, "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
+            "name": midnight_dimsum::THEMES[0].name, "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
             "lumMode": match s.lum_mode { LumMode::Y => "y", LumMode::Red => "red" },
             "textShare": s.text_share, "viewportFloor": s.viewport_floor, "knee": s.knee,
             "white": s.white, "darkMax": s.dark_max, "whiteShare": s.white_share,
@@ -179,7 +179,7 @@ pub fn catalog() -> Value {
                 json!({ "id": t.id(), "name": name, "kind": kind })
             })
             .collect::<Vec<_>>(),
-        "classes": wiod::Class::ALL.iter().map(|c| c.id()).collect::<Vec<_>>(),
+        "classes": midnight_dimsum::Class::ALL.iter().map(|c| c.id()).collect::<Vec<_>>(),
     })
 }
 

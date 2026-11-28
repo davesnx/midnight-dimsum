@@ -248,7 +248,7 @@ mod tests {
     }
 
     /// About a billion f32 values: run with
-    /// `cargo test --release -p wiod -- --ignored encode8_f32`.
+    /// `cargo test --release -p midnight-dimsum -- --ignored encode8_f32`.
     #[test]
     #[ignore = "exhaustive, ~10 s in release"]
     fn encode8_f32_matches_encode8_for_every_f32() {
