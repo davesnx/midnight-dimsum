@@ -1,36 +1,25 @@
 # midnight-dimsum
 
-Dims some images, so your feed doesn't wake you up at midnight. The
-algorithm is Rust (`crates/wiod`) compiled to wasm (`crates/wiod-js`); this
-package is a small ES-module wrapper. One build runs in Node ≥ 22, Bun and
-browsers. Not published yet (decision 15): `"private": true`.
-
-```sh
-make pkg        # builds wasm/ (cargo + wasm-bindgen)
-make pkg-test   # node --test, plus bun test if bun is installed
-```
+Dims some images, so your feed doesn't wake you up at midnight. Node ≥ 22
+(Bun should work too, untested). The algorithm is Rust (`crates/wiod`)
+compiled to wasm (`crates/wiod-js`), loaded synchronously at import. Not
+published yet (decision 15): `"private": true`.
 
 ```js
-import { init, dim, Dimmer } from "midnight-dimsum";
-
-await init(); // Node reads the .wasm from disk; browsers fetch it next to the module
+import { dim } from "midnight-dimsum";
 
 const out = dim({ width, height, data }, { bg: "#141414", text: "#b1b0b0" });
-// out.data: RGBA8; out.info: { applied, textZone, lightShare, level, gain }
-
-const d = new Dimmer({ theme: "x-lights-out" }); // reuse for many images
-d.processInPlace(image);
-d.free();
+// out.data: RGBA8 (Uint8Array); out.info: { textZone, lightShare, level, gain }
 ```
 
-Decoding and encoding are the host's job, for example with sharp:
+Options: `bg`, `text` (the page the image sits on) or `theme`;
+`redFilter`; `inPlace` (overwrite `data`, no copy). Decoding and encoding
+are yours, for example with sharp:
 
 ```js
 const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-new Dimmer(page).processInPlace({ width: info.width, height: info.height, data });
-await sharp(data, { raw: { ...info, channels: 4 } }).webp().toFile(out);
+dim({ width: info.width, height: info.height, data }, { ...page, inPlace: true });
+await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp().toFile(out);
 ```
 
-Options: `theme`, `bg`, `text`, `white` (0.6), `whiteMostly` (0.4),
-`darkMax` (0.8), `redFilter`, `transform` (`"textInvert"`). Types in
-`index.d.ts`.
+`make pkg` builds `wasm/`; `make pkg-test` runs the tests.

@@ -5,11 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { init, dim, Dimmer, version } from "midnight-dimsum";
+import { dim, version } from "midnight-dimsum";
 import { readPam } from "../../../scripts/pam.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-await init();
 
 function image(w, h, fn) {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -23,7 +22,6 @@ test("version", () => assert.equal(version, "0.1.0"));
 test("a text screenshot turns dark with light text", () => {
   const img = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
   const r = dim(img);
-  assert.equal(r.info.applied, "textInvert");
   assert.ok(r.data[0] < 10, `paper ${r.data[0]}`);
   const ink = 50 * 4;
   assert.ok(r.data[ink] > 120 && r.data[ink] <= 155, `ink ${r.data[ink]}`);
@@ -31,35 +29,31 @@ test("a text screenshot turns dark with light text", () => {
   assert.equal(img.data[0], 255, "input untouched");
 });
 
-test("processInPlace, Uint8Array input, theme and options", () => {
+test("inPlace, Buffer input, theme", () => {
   const img = image(64, 64, () => [240, 240, 240]);
-  const data = new Uint8Array(img.data.buffer);
-  const d = new Dimmer({ theme: "x-dim", white: 0.5, transform: "whites" });
-  const info = d.processInPlace({ width: 64, height: 64, data });
-  d.free();
-  assert.equal(info.applied, "whites");
+  const data = Buffer.from(img.data.buffer);
+  const r = dim({ width: 64, height: 64, data }, { theme: "x-dim", inPlace: true });
+  assert.equal(r.data.buffer, data.buffer, "no copy");
   assert.ok(data[0] < 240);
+  assert.throws(() => dim(img, { theme: "nope" }), /unknown theme/);
 });
 
 test("bad input throws", () => {
   assert.throws(() => dim({ width: 10, height: 10, data: new Uint8Array(3) }), /buffer must be/);
   assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { bg: "red" }), /bad colour/);
-  assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { transform: "nope" }), /unknown transform/);
 });
 
 const pam = `${root}corpus/pam`;
 const golden = `${root}target/golden-js`;
 test("matches the 0.1.0 reference on the corpus", { skip: !existsSync(pam) || !existsSync(golden) }, () => {
-  const d = new Dimmer();
   let n = 0;
   for (const f of readdirSync(pam).filter((f) => f.endsWith(".pam"))) {
     const ref = `${golden}/${f.replace(/\.pam$/, ".textInvert.pam")}`;
     if (!existsSync(ref)) continue;
-    const out = d.process(readPam(`${pam}/${f}`));
+    const out = dim(readPam(`${pam}/${f}`));
     const want = readPam(ref);
     assert.equal(Buffer.compare(Buffer.from(out.data), Buffer.from(want.data)), 0, `${f} differs`);
     n++;
   }
-  d.free();
   assert.ok(n > 100, `compared ${n}`);
 });

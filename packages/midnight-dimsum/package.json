@@ -2,18 +2,23 @@
   "name": "midnight-dimsum",
   "version": "0.1.0",
   "private": true,
-  "description": "Dims some images, so your feed doesn't wake you up at midnight.",
+  "description": "Dims some images, so your feed doesn't wake you up at midnight. Node only.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "node": "./node.js",
-      "default": "./browser.js"
+      "default": "./index.js"
     }
   },
-  "files": ["core.js", "node.js", "browser.js", "index.d.ts", "wasm/"],
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "wasm/"
+  ],
   "sideEffects": false,
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "make -C ../.. pkg",
     "test": "node --test test/"
