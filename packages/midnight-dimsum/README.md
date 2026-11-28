@@ -1,7 +1,7 @@
 # midnight-dimsum
 
 Dims some images, so your feed doesn't wake you up at midnight. Node ≥ 22
-(Bun should work too, untested). The algorithm is Rust (`crates/wiod`)
+and Bun ≥ 1.4 (both tested: byte-identical on the corpus). The algorithm is Rust (`crates/wiod`)
 compiled to wasm (`crates/wiod-js`), loaded synchronously at import. Not
 published yet (decision 15): `"private": true`.
 
@@ -22,4 +22,5 @@ dim({ width: info.width, height: info.height, data }, { ...page, inPlace: true }
 await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp().toFile(out);
 ```
 
-`make pkg` builds `wasm/`; `make pkg-test` runs the tests.
+`make pkg` builds `wasm/`; `make pkg-test` runs the tests on Node, and on
+Bun when `bun` is on the PATH (`npm run test:bun`).

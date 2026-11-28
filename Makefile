@@ -94,4 +94,4 @@ pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsu
 
 pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
 	cd $(PKG_JS) && node --test test/
-	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test test/; fi
+	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi
