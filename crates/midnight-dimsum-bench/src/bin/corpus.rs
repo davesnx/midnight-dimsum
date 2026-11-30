@@ -2,7 +2,10 @@
 //! transform, like `scripts/golden.mjs` does with the JS reference, and
 //! writes `<name>.json` plus `<name>.<transform>.pam` per image.
 //!
-//!   cargo run --release -p midnight-dimsum-bench --bin corpus -- IN_DIR OUT_DIR
+//!   cargo run --release -p midnight-dimsum-bench --bin corpus -- [--0.1.0] IN_DIR OUT_DIR
+//!
+//! `--0.1.0` turns off what changed since the JS reference (flat marks, the
+//! colour vote, edge unmixing), for `make parity`.
 
 use std::path::Path;
 use std::time::Instant;
@@ -12,9 +15,13 @@ use midnight_dimsum::{Rgba, Scratch, Settings, Transform};
 use midnight_dimsum_bench::bench::process_image;
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    let reference = args.first().is_some_and(|a| a == "--0.1.0");
+    if reference {
+        args.remove(0);
+    }
     let [input, output] = &args[..] else {
-        eprintln!("usage: corpus IN_DIR OUT_DIR");
+        eprintln!("usage: corpus [--0.1.0] IN_DIR OUT_DIR");
         std::process::exit(2);
     };
     fs::create_dir_all(output).unwrap();
@@ -27,7 +34,10 @@ fn main() {
     let start = Instant::now();
     let now = || start.elapsed().as_secs_f64() * 1e3;
     let mut scratch = Scratch::new();
-    let settings = Settings::default();
+    let settings = Settings {
+        legacy_0_1_0: reference,
+        ..Settings::default()
+    };
     for path in &paths {
         let (w, h, data) = read_pam(path);
         let img = Rgba::new(w, h, &data).unwrap();

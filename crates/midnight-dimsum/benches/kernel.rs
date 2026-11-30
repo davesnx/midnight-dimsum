@@ -119,7 +119,7 @@ fn main() {
             tick(0, &mut t);
             lab_planes(&p, &mut lab);
             tick(1, &mut t);
-            invert_range(&p, &lab, &ctx3, &mut inv);
+            invert_range(&p, &lab, &ctx3, None, &mut inv);
             tick(2, &mut t);
             black_box(dim(&p, &ctx3, opts, &mut ds, &mut dimmed));
             tick(3, &mut t);

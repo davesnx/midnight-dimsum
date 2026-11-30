@@ -162,7 +162,7 @@ fn invert_range_maps_paper_to_the_page_background_and_ink_to_the_text_colour() {
     });
     let p = planes(&img);
     let mut out = Planes::default();
-    transforms::invert_range(&p, &lab(&p), &ctx, &mut out);
+    transforms::invert_range(&p, &lab(&p), &ctx, None, &mut out);
     let px = |i: usize| [out.r[i], out.g[i], out.b[i]].map(|c| encode8(c as f64));
     for (i, v) in px(0).into_iter().enumerate() {
         close(v as f64, [0x15, 0x20, 0x2b][i] as f64, 1.0, "white->bg");
@@ -179,7 +179,7 @@ fn invert_range_keeps_hue_of_a_saturated_colour() {
     let img = image(1, 1, |_, _| rgb(200, 30, 30));
     let p = planes(&img);
     let mut out = Planes::default();
-    transforms::invert_range(&p, &lab(&p), &ctx, &mut out);
+    transforms::invert_range(&p, &lab(&p), &ctx, None, &mut out);
     let [_, a0, b0] = linear_to_oklab(p.r[0] as f64, p.g[0] as f64, p.b[0] as f64);
     let [_, a1, b1] = linear_to_oklab(out.r[0] as f64, out.g[0] as f64, out.b[0] as f64);
     let hue = |a: f64, b: f64| b.atan2(a).to_degrees();
@@ -588,7 +588,9 @@ fn page_region_counts_the_white_inside_a_flat_ring_diagram_as_page_not_a_photo_i
     let at = |x: usize, y: usize| rr.closed[y * 160 + x];
     assert_eq!(at(80, 45), 1, "white inside the ring is page");
     assert_eq!(at(80, 60), 1, "text inside the ring is ink");
-    assert_eq!(at(80 + 37, 60), 0, "the thick ring itself is not page");
+    // The ring is one flat colour with no paper of its own: a flat mark, like
+    // a chart bar.
+    assert_eq!(at(80 + 37, 60), 1, "the flat ring is a mark");
     // A textured photo with a white patch inside a white card: the patch stays photo.
     let mut seed = Lcg(11);
     let mut rand = || (seed.next() % 80) as i32;
@@ -701,5 +703,135 @@ fn text_invert_leaves_no_light_seam_between_page_and_photo() {
         let seam = at(100, y).max(at(101, y));
         let right = at(110, y);
         assert!(seam <= right + 40, "seam {seam} vs page {right} at y={y}");
+    }
+}
+
+/// textInvert gives every bar of one colour the same treatment, whatever its size
+#[test]
+fn text_invert_treats_flat_chart_bars_of_one_colour_alike() {
+    let ctx = x_lights_out();
+    // A text line and blue bars from 140 px (ink by size) to 1680 px (well
+    // above `small_hole`), all one flat colour, on white.
+    let heights = [10, 30, 60, 90, 120];
+    let img = image(300, 200, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 290 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        let (k, dx) = (
+            (x as usize).saturating_sub(40) / 40,
+            (x as usize).saturating_sub(40) % 40,
+        );
+        if x >= 40 && k < heights.len() && dx < 14 && y < 180 && y >= 180 - heights[k] {
+            return rgb(29, 155, 240);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = region(&img);
+    let p = process(&img, &ctx, Transform::TextInvert, 0.3);
+    let at = |x: usize, y: usize| {
+        let i = y * 300 + x;
+        (
+            r.closed[i],
+            [p.rgba[4 * i], p.rgba[4 * i + 1], p.rgba[4 * i + 2]],
+        )
+    };
+    let first = at(40, 179);
+    assert_eq!(first.0, 1, "bars are ink");
+    // `legacy_0_1_0` brings back 0.1.0's split: tall bars dimmed as photo.
+    let legacy = Settings {
+        legacy_0_1_0: true,
+        ..ctx
+    };
+    let old = process(&img, &legacy, Transform::TextInvert, 0.3);
+    let px = |x: usize, y: usize| &old.rgba[(y * 300 + x) * 4..(y * 300 + x) * 4 + 3];
+    assert_ne!(
+        px(47, 175),
+        px(207, 175),
+        "0.1.0 splits the short and the tall bar"
+    );
+    // Every pixel of every bar, edges included, comes out the same.
+    for (k, &bar) in heights.iter().enumerate() {
+        for y in 180 - bar..180 {
+            for x in 40 + k * 40..40 + k * 40 + 14 {
+                assert_eq!(
+                    at(x, y as usize),
+                    first,
+                    "bar {k} ({bar} px tall) at {x},{y}"
+                );
+            }
+        }
+    }
+}
+
+/// pageRegion gives holes of one dominant colour one treatment
+#[test]
+fn page_region_votes_one_treatment_per_dominant_colour() {
+    // A text line and two bars of one blue, striped every third column with a
+    // close blue so they are not flat: the small bar is ink by size, the large
+    // one is not. The vote puts them together.
+    let img = image(300, 200, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 290 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        let bar = ((40..52).contains(&x) && (100..115).contains(&y))
+            || ((100..160).contains(&x) && (80..100).contains(&y));
+        if bar {
+            return if x % 3 == 2 {
+                rgb(36, 160, 244)
+            } else {
+                rgb(29, 155, 240)
+            };
+        }
+        rgb(255, 255, 255)
+    });
+    let p = planes(&img);
+    let l = lab(&p);
+    let mask = |colour_vote| {
+        let o = MaskOptions {
+            colour_vote,
+            ..MaskOptions::default()
+        };
+        let r = page_region(&p, &l, &o);
+        (r.closed[107 * 300 + 46], r.closed[90 * 300 + 130])
+    };
+    let (small, large) = mask(false);
+    assert_ne!(small, large, "without the vote the bars differ");
+    let (small, large) = mask(true);
+    assert_eq!(small, large, "with the vote they agree");
+}
+
+/// textInvert fades the anti-aliased edges of a kept colour into the page
+#[test]
+fn text_invert_leaves_no_light_rim_on_anti_aliased_coloured_edges() {
+    let ctx = x_lights_out();
+    // A text line, and a blue disc whose edge pixels are mixes (in sRGB) of
+    // the blue and white paper, like a canvas or font renderer draws them.
+    let blue = [29.0, 155.0, 240.0];
+    let img = image(200, 120, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        let r = (x as f64 + 0.5 - 100.0).hypot(y as f64 + 0.5 - 60.0);
+        let cover = (24.0 - r + 0.5).clamp(0.0, 1.0);
+        let c = |k: usize| (255.0 + cover * (blue[k] - 255.0)).round() as i32;
+        rgb(c(0), c(1), c(2))
+    });
+    let r = process(&img, &ctx, Transform::TextInvert, 0.3);
+    let lum = |i: usize| {
+        let c = |k: usize| DECODE[r.rgba[4 * i + k] as usize] as f64;
+        luminance(c(0), c(1), c(2))
+    };
+    let solid = lum(60 * 200 + 100);
+    for i in 0..200 * 120 {
+        let (x, y) = (i % 200, i / 200);
+        if (x as f64 + 0.5 - 100.0).hypot(y as f64 + 0.5 - 60.0) > 22.0
+            && (x as f64 + 0.5 - 100.0).hypot(y as f64 + 0.5 - 60.0) < 26.0
+        {
+            assert!(
+                lum(i) <= solid * 1.02,
+                "edge {x},{y} luminance {} above the solid blue {solid}",
+                lum(i)
+            );
+        }
     }
 }

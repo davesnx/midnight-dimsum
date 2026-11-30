@@ -39,6 +39,14 @@ pub struct MaskOptions {
     pub ink_midtones: f64,
     /// A non-ink hole this flat is a graphic.
     pub graphic_flat: f64,
+    /// A hole up to `max_ink` with no paper inside and at least this share
+    /// of flat drawn pixels is a flat mark (a chart bar, a badge, an avatar
+    /// disc), judged ink whatever its size or colour; the colour vote may
+    /// still overrule it. Above 1 the rule is off.
+    pub mark_flat: f64,
+    /// Holes of one dominant colour get one treatment: the one covering more
+    /// of their pixels (see `Holes::settle`).
+    pub colour_vote: bool,
     /// White enclosed by a graphic is page only as one area this large.
     pub enclosed_min: f64,
     /// Matte blur radius in pixels.
@@ -61,6 +69,8 @@ impl Default for MaskOptions {
             ink_chroma: 0.05,
             ink_midtones: 0.4,
             graphic_flat: 0.5,
+            mark_flat: 0.5,
+            colour_vote: true,
             enclosed_min: 0.01,
             feather: 1,
         }
@@ -303,9 +313,113 @@ struct Holes<'a> {
     /// Graphic holes, as ranges into `graphic_members`.
     graphics: Vec<(usize, usize)>,
     graphic_members: Vec<u32>,
+    /// With `colour_vote`: every hole judged so far, its members in `kept`.
+    judged: Vec<Judged>,
+    kept: Vec<u32>,
+    /// Per quantised colour: pixel counts in `dominant`, tally slots in
+    /// `settle` (zero between uses). Empty without `colour_vote`.
+    counts: Vec<u32>,
+    touched: Vec<u32>,
 }
 
+/// A hole awaiting the colour vote.
+struct Judged {
+    start: usize,
+    len: usize,
+    drawn: usize,
+    dark: usize,
+    /// Mean OKLab chroma of the drawn pixels.
+    chroma: f64,
+    ink: bool,
+    /// Dominant colour, when the hole has one and may vote.
+    colour: Option<u32>,
+}
+
+/// Holes with fewer drawn pixels than this have no dominant colour.
+const VOTE_MIN: usize = 20;
+/// Dominant colour: OKLab (toe) quantised to this step ...
+const VOTE_STEP: f64 = 0.03;
+/// ... covering at least this share of the hole's core (or drawn) pixels.
+const VOTE_SHARE: f64 = 0.5;
+
 impl Holes<'_> {
+    /// The quantised colour covering at least `VOTE_SHARE` of the hole's
+    /// core pixels (its drawn pixels when it has too few core pixels).
+    fn dominant(&mut self, count: usize) -> Option<u32> {
+        let members = &self.members[..count];
+        let (paperish, core) = (self.paperish, &self.core);
+        let drawn = |i: &&u32| paperish[**i as usize] == 0;
+        let use_core = members
+            .iter()
+            .filter(drawn)
+            .filter(|&&i| core[i as usize] != 0)
+            .count()
+            >= VOTE_MIN;
+        let q = |v: f32, off: f64| ((v as f64 + off) / VOTE_STEP).floor().clamp(0.0, 63.0) as u32;
+        let mut total = 0;
+        for &i in members.iter().filter(drawn) {
+            let i = i as usize;
+            if use_core && core[i] == 0 {
+                continue;
+            }
+            let key =
+                q(self.lab.l[i], 0.0) << 12 | q(self.lab.a[i], 0.5) << 6 | q(self.lab.b[i], 0.5);
+            if self.counts[key as usize] == 0 {
+                self.touched.push(key);
+            }
+            self.counts[key as usize] += 1;
+            total += 1;
+        }
+        let (mut best, mut top) = (0, 0);
+        for &k in &self.touched {
+            let c = self.counts[k as usize];
+            if c > top || (c == top && k < best) {
+                (best, top) = (k, c);
+            }
+            self.counts[k as usize] = 0;
+        }
+        self.touched.clear();
+        (total >= VOTE_MIN && top as f64 >= VOTE_SHARE * total as f64).then_some(best)
+    }
+
+    /// The colour vote: holes of one dominant colour take the treatment that
+    /// covers more of their drawn pixels. Dark neutral ink (text) stays ink,
+    /// so a dark photo never drags text into the dim.
+    fn settle(&mut self, out: &mut [u8]) {
+        // Ink and photo pixels per colour; `counts` maps a colour to its slot + 1.
+        let mut tally: Vec<(usize, usize)> = Vec::new();
+        for j in &self.judged {
+            let Some(k) = j.colour else { continue };
+            let slot = &mut self.counts[k as usize];
+            if *slot == 0 {
+                tally.push((0, 0));
+                *slot = tally.len() as u32;
+            }
+            let t = &mut tally[*slot as usize - 1];
+            if j.ink {
+                t.0 += j.drawn;
+            } else {
+                t.1 += j.drawn;
+            }
+        }
+        for j in &self.judged {
+            let ink = match j.colour {
+                Some(k) => {
+                    let (ink_px, photo_px) = tally[self.counts[k as usize] as usize - 1];
+                    ink_px >= photo_px
+                        || (j.ink && 2 * j.dark > j.drawn && j.chroma <= self.o.ink_chroma)
+                }
+                None => j.ink,
+            };
+            if ink {
+                self.dark_ink += j.dark;
+                for &m in &self.kept[j.start..j.start + j.len] {
+                    out[m as usize] = 1;
+                }
+            }
+        }
+    }
+
     fn same(&self, i: usize, j: usize) -> bool {
         let Lab { l, a, b } = self.lab;
         (l[i] as f64 - l[j] as f64).abs() < 0.01
@@ -364,16 +478,37 @@ impl Holes<'_> {
                 || (c.thick as f64) < o.thin_share * drawn
                 || (drawn <= o.max_ink * n as f64
                     && c.chroma / drawn <= o.ink_chroma
-                    && c.mid as f64 / drawn <= o.ink_midtones);
-            if ink {
+                    && c.mid as f64 / drawn <= o.ink_midtones)
+                || (drawn <= o.max_ink * n as f64
+                    && c.count == c.drawn
+                    && c.flat as f64 >= o.mark_flat * drawn);
+            let graphic =
+                !ink && !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn;
+            if graphic {
+                self.graphics.push((self.graphic_members.len(), c.count));
+                self.graphic_members
+                    .extend_from_slice(&self.members[..c.count]);
+            } else if o.colour_vote {
+                let colour = if drawn <= o.max_ink * n as f64 {
+                    self.dominant(c.count)
+                } else {
+                    None
+                };
+                self.judged.push(Judged {
+                    start: self.kept.len(),
+                    len: c.count,
+                    drawn: c.drawn,
+                    dark: c.dark,
+                    chroma: c.chroma / drawn,
+                    ink,
+                    colour,
+                });
+                self.kept.extend_from_slice(&self.members[..c.count]);
+            } else if ink {
                 self.dark_ink += c.dark;
                 for &m in &self.members[..c.count] {
                     out[m as usize] = 1;
                 }
-            } else if !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn {
-                self.graphics.push((self.graphic_members.len(), c.count));
-                self.graphic_members
-                    .extend_from_slice(&self.members[..c.count]);
             }
         }
     }
@@ -411,6 +546,14 @@ fn classify_holes(
         dark_ink: 0,
         graphics: Vec::new(),
         graphic_members: Vec::new(),
+        judged: Vec::new(),
+        kept: Vec::new(),
+        counts: if o.colour_vote {
+            vec![0; 1 << 18]
+        } else {
+            Vec::new()
+        },
+        touched: Vec::new(),
     };
 
     holes.scan(&mut edge.to_vec(), false, &mut out);
@@ -460,6 +603,9 @@ fn classify_holes(
             }
         }
         holes.scan(&mut seen, true, &mut out);
+    }
+    if o.colour_vote {
+        holes.settle(&mut out);
     }
     (out, holes.dark_ink as f64 / n as f64)
 }

@@ -91,6 +91,7 @@ pub struct Outcome {
 pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
+    legacy: bool,
     s: &'s mut Scratch,
 }
 
@@ -105,6 +106,7 @@ impl<'a, 's> Job<'a, 's> {
         Job {
             img,
             ctx: Context::new(settings),
+            legacy: settings.legacy_0_1_0,
             s: scratch,
         }
     }
@@ -119,7 +121,12 @@ impl<'a, 's> Job<'a, 's> {
     fn ensure_region(&mut self) {
         self.ensure_lab();
         if self.s.region.is_none() {
-            let r = mask::page_region(&self.s.input, &self.s.lab, &mask::MaskOptions::default());
+            let options = mask::MaskOptions {
+                mark_flat: if self.legacy { 2.0 } else { 0.5 },
+                colour_vote: !self.legacy,
+                ..mask::MaskOptions::default()
+            };
+            let r = mask::page_region(&self.s.input, &self.s.lab, &options);
             self.s.region = Some(r);
         }
     }

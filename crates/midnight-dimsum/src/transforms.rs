@@ -200,8 +200,9 @@ impl Inverted {
         self.0.get_mut().clear();
     }
 
-    /// `invert_range(p, lab, ctx)`, computed once per distinct context.
-    pub fn get(&self, p: &Planes, lab: &Lab, ctx: &Context) -> Arc<Planes> {
+    /// `invert_range(p, lab, ctx, region)`, computed once per distinct
+    /// context (the region is the image's own).
+    pub fn get(&self, p: &Planes, lab: &Lab, ctx: &Context, region: &Region) -> Arc<Planes> {
         let [bl, ba, bb] = ctx.bg_lab;
         let [tl, ta, tb] = ctx.text_lab;
         let key = [
@@ -219,7 +220,7 @@ impl Inverted {
             return Arc::clone(planes);
         }
         let mut out = Planes::default();
-        invert_range(p, lab, ctx, &mut out);
+        invert_range(p, lab, ctx, Some(region), &mut out);
         let out = Arc::new(out);
         self.0.borrow_mut().push((key, Arc::clone(&out)));
         out
@@ -236,7 +237,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::ChromiumHsl => Output::plain(chromium_hsl(p)),
         Transform::InvertRange => {
             let c = cache();
-            Output::plain((*c.inverted.get(p, c.lab, ctx)).clone())
+            Output::plain((*c.inverted.get(p, c.lab, ctx, c.region)).clone())
         }
         Transform::Rolloff => rolloff(p, ctx, RollOpts::default()),
         Transform::Matte => matte(p, ctx, cache(), Photo::Rolloff),
@@ -395,40 +396,183 @@ pub fn text_invert_context(ctx: &Context, white_y: f64) -> Context {
 
 /// `invertRange`: toe lightness inverted into the page's own range: paper
 /// white becomes the page background, black ink the page's text colour.
-pub fn invert_range(p: &Planes, lab: &Lab, ctx: &Context, out: &mut Planes) {
+///
+/// With `region`, kept colours inside the page (and on its seam) are
+/// unmixed at their edges; see [`invert_range_unmixed`].
+pub fn invert_range(
+    p: &Planes,
+    lab: &Lab,
+    ctx: &Context,
+    region: Option<&Region>,
+    out: &mut Planes,
+) {
     out.reset_like(p);
-    let [bg_l, bg_a, bg_b] = ctx.bg_lab;
-    let [tx_l, tx_a, tx_b] = ctx.text_lab;
+    if let Some(region) = region
+        && ctx.keep_color
+        && !ctx.settings.legacy_0_1_0
+        && region.stats.is_page
+    {
+        return invert_range_unmixed(p, lab, ctx, region, out);
+    }
     for i in 0..p.len() {
-        let li = lab.l[i] as f64;
-        let (ai, bi) = (lab.a[i] as f64, lab.b[i] as f64);
-        let t = 1.0 - li; // 0 = paper white, 1 = black ink
-        let mut lr = bg_l + t * (tx_l - bg_l);
-        let mut w = 0.0;
-        if ctx.keep_color {
-            // Colourful pixels keep their own lightness (capped at the text
-            // level): inverting a mid-tone colour only makes it muddier.
-            let c = ai.hypot(bi);
-            w = smoothstep((c - 0.03) / 0.07);
-            lr = (1.0 - w) * lr + w * li.min(tx_l);
-        }
-        let a = ai + (1.0 - t) * bg_a + t * tx_a;
-        let b = bi + (1.0 - t) * bg_b + t * tx_b;
-        let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
-        if w > 0.0 {
-            // No channel of a kept colour may be brighter than the inverted
-            // text (a red screen filter passes only the red channel).
-            let m = r.max(g).max(bb);
-            if m > ctx.max_channel {
-                let k = 1.0 - w * (1.0 - ctx.max_channel / m);
-                r *= k;
-                g *= k;
-                bb *= k;
-            }
-        }
+        let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
+        let w = if ctx.keep_color {
+            keep_weight(ai.hypot(bi))
+        } else {
+            0.0
+        };
+        let [r, g, b] = invert_pixel(li, ai, bi, w, ctx);
         out.r[i] = r as f32;
         out.g[i] = g as f32;
-        out.b[i] = bb as f32;
+        out.b[i] = b as f32;
+    }
+}
+
+/// How much a pixel of OKLab chroma `c` keeps its colour (0 = inverted).
+fn keep_weight(c: f64) -> f64 {
+    smoothstep((c - 0.03) / 0.07)
+}
+
+/// One pixel of `invertRange`, kept by `w` (linear RGB).
+fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
+    let [bg_l, bg_a, bg_b] = ctx.bg_lab;
+    let [tx_l, tx_a, tx_b] = ctx.text_lab;
+    let t = 1.0 - li; // 0 = paper white, 1 = black ink
+    let mut lr = bg_l + t * (tx_l - bg_l);
+    if w > 0.0 {
+        // Colourful pixels keep their own lightness (capped at the text
+        // level): inverting a mid-tone colour only makes it muddier.
+        lr = (1.0 - w) * lr + w * li.min(tx_l);
+    }
+    let a = ai + (1.0 - t) * bg_a + t * tx_a;
+    let b = bi + (1.0 - t) * bg_b + t * tx_b;
+    let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
+    if w > 0.0 {
+        // No channel of a kept colour may be brighter than the inverted
+        // text (a red screen filter passes only the red channel).
+        let m = r.max(g).max(bb);
+        if m > ctx.max_channel {
+            let k = 1.0 - w * (1.0 - ctx.max_channel / m);
+            r *= k;
+            g *= k;
+            bb *= k;
+        }
+    }
+    [r, g, bb]
+}
+
+/// Neighbourhood radius in which an edge pixel looks for its ink.
+const UNMIX_RADIUS: usize = 1;
+/// Most an edge pixel may stray (sRGB, per channel) from the mix of paper
+/// white and its ink.
+const UNMIX_TOLERANCE: f32 = 0.05;
+
+/// A pixel this close to the page paper's darkness (1 - sRGB) is paper.
+const PAPER_BAND: f32 = 0.03;
+/// An edge pixel has paper within this radius (between two strokes it may
+/// be two pixels away).
+const PAPER_RADIUS: usize = 2;
+
+/// Below this OKLab chroma a pixel is neutral and skips the ink search.
+const NEUTRAL: f64 = 0.005;
+
+/// `invert_range` with kept colours unmixed at their edges. An anti-aliased
+/// edge pixel is a mix, in sRGB, of white paper and the ink next to it;
+/// judged alone it is a paler colour, kept at its own (higher) lightness, so
+/// coloured text and marks got a light rim. Each pixel finds its ink (the
+/// darkest pixel within `UNMIX_RADIUS` on the same line from white) and its
+/// ink share. Only pixels next to paper (the page mask's `edge`, or as
+/// light) are edges, so textures and colour ramps keep their own colours.
+/// An edge pixel becomes the same mix (in sRGB) of the page background and
+/// the ink's output, so a stroke fades into the page the way inverted black
+/// text does. Every other pixel is `invert_range`'s own.
+fn invert_range_unmixed(p: &Planes, lab: &Lab, ctx: &Context, region: &Region, out: &mut Planes) {
+    let (w, h) = (p.width as usize, p.height as usize);
+    // Ink depth per pixel: 1 - sRGB, so paper white is 0.
+    let depth: Vec<[f32; 3]> = (0..p.len())
+        .map(|i| [p.r[i], p.g[i], p.b[i]].map(|c| 1.0 - encode8_f32(c) as f32 / 255.0))
+        .collect();
+    let darkness = |d: &[f32; 3]| d[0].max(d[1]).max(d[2]);
+    let bg = ctx.bg_lin.map(linear_to_srgb);
+    // Paper: the page mask's border-connected paper, and anything as light
+    // (the inside of an e or an o is paper too, but enclosed).
+    let (mut sum, mut count) = (0.0f64, 0usize);
+    for (i, &e) in region.edge.iter().enumerate() {
+        if e != 0 {
+            sum += darkness(&depth[i]) as f64;
+            count += 1;
+        }
+    }
+    let paper_dark = if count > 0 {
+        (sum / count as f64) as f32
+    } else {
+        0.0
+    } + PAPER_BAND;
+    let is_paper = |j: usize| region.edge[j] != 0 || darkness(&depth[j]) <= paper_dark;
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
+            let used = region.soft[i] > 0.0 || region.seam.get(i).is_some_and(|&v| v != 0);
+            if !used || ai.hypot(bi) < NEUTRAL {
+                // Photo pixels: the matte does not use them. A neutral pixel
+                // mixes paper with neutral ink: inverted.
+                let own = if used { 0.0 } else { keep_weight(ai.hypot(bi)) };
+                let [r, g, b] = invert_pixel(li, ai, bi, own, ctx);
+                (out.r[i], out.g[i], out.b[i]) = (r as f32, g as f32, b as f32);
+                continue;
+            }
+            let dp = depth[i];
+            let own = darkness(&dp);
+            // The ink: the darkest neighbour of which this pixel is a mix
+            // with paper (itself when none is darker).
+            let (mut ink, mut ink_dark) = (i, own);
+            let near = |r: usize| {
+                let (ys, xs) = (
+                    y.saturating_sub(r)..(y + r + 1).min(h),
+                    x.saturating_sub(r)..(x + r + 1).min(w),
+                );
+                ys.flat_map(move |ny| xs.clone().map(move |nx| ny * w + nx))
+            };
+            if !near(PAPER_RADIUS).any(is_paper) {
+                // Not an edge against paper (texture, a palette): itself.
+                let [r, g, b] = invert_pixel(li, ai, bi, keep_weight(ai.hypot(bi)), ctx);
+                (out.r[i], out.g[i], out.b[i]) = (r as f32, g as f32, b as f32);
+                continue;
+            }
+            for ny in y.saturating_sub(UNMIX_RADIUS)..(y + UNMIX_RADIUS + 1).min(h) {
+                for nx in x.saturating_sub(UNMIX_RADIUS)..(x + UNMIX_RADIUS + 1).min(w) {
+                    let j = ny * w + nx;
+                    let dn = darkness(&depth[j]);
+                    if dn <= ink_dark {
+                        continue;
+                    }
+                    let share = own / dn;
+                    let fits =
+                        (0..3).all(|c| (dp[c] - share * depth[j][c]).abs() <= UNMIX_TOLERANCE);
+                    if fits {
+                        (ink, ink_dark) = (j, dn);
+                    }
+                }
+            }
+            let own_keep = keep_weight(ai.hypot(bi));
+            let rgb = if ink == i || ink_dark <= 0.0 {
+                invert_pixel(li, ai, bi, own_keep, ctx)
+            } else {
+                // The same mix of the page background and the ink's output.
+                let share = (own / ink_dark) as f64;
+                let (l, a, b) = (lab.l[ink] as f64, lab.a[ink] as f64, lab.b[ink] as f64);
+                let inked = invert_pixel(l, a, b, keep_weight(a.hypot(b)), ctx);
+                let mut rgb = [0.0; 3];
+                for c in 0..3 {
+                    rgb[c] = srgb_to_linear(bg[c] + share * (linear_to_srgb(inked[c]) - bg[c]));
+                }
+                rgb
+            };
+            out.r[i] = rgb[0] as f32;
+            out.g[i] = rgb[1] as f32;
+            out.b[i] = rgb[2] as f32;
+        }
     }
 }
 
@@ -525,7 +669,7 @@ pub enum Photo {
 pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Output {
     let region = cache.region;
     let m = &region.soft;
-    let inv = cache.inverted.get(p, cache.lab, ctx);
+    let inv = cache.inverted.get(p, cache.lab, ctx, region);
     let inv = &*inv;
     let n = p.len();
     // Luminance the inverted part contributes to the composited mean.
@@ -740,7 +884,7 @@ pub fn night(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     if transparent as f64 > 0.4 * n as f64 && opaque > 0 {
         let o = opaque as f64;
         return if opaque_l / o < 0.35 && opaque_c / o < 0.05 {
-            Output::plain((*cache.inverted.get(p, lab, ctx)).clone())
+            Output::plain((*cache.inverted.get(p, lab, ctx, cache.region)).clone())
         } else {
             dim_plain()
         };

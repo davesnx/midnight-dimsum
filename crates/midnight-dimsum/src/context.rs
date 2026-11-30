@@ -92,6 +92,9 @@ pub struct Settings {
     pub white_knee: f64,
     /// v2: brightness() applied to an image that is (almost) all white.
     pub white_mostly: f64,
+    /// Reproduce 0.1.0 (`make parity`): no flat marks or colour vote in the
+    /// page mask, and kept colours without edge unmixing in `invert_range`.
+    pub legacy_0_1_0: bool,
 }
 
 impl Default for Settings {
@@ -110,6 +113,7 @@ impl Default for Settings {
             white_share: 0.1,
             white_knee: 0.4,
             white_mostly: 0.4,
+            legacy_0_1_0: false,
         }
     }
 }

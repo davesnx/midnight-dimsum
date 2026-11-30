@@ -75,7 +75,7 @@ golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
 
 parity: $(GOLDEN_JS) ## Rust against the JS reference on the corpus: pixels ±1, features, decisions, metrics
 	rm -rf $(GOLDEN_RS)
-	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(GOLDEN_RS)
+	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- --0.1.0 $(PAM_DIR) $(GOLDEN_RS)
 	node scripts/compare-golden.mjs $(GOLDEN_JS) $(GOLDEN_RS)
 
 check: lint test wasm parity ## Everything CI would run
