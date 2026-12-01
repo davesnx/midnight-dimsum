@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Midnight Dimsum</string>
+    <string name="service_description">Dims bright images in other apps so they sit on a dark page. It takes screenshots of the app in front and draws the dimmed images over it. Nothing leaves the phone.</string>
+    <string name="page_colours">Page colours</string>
+    <string name="red_filter">Red filter is on</string>
+    <string name="open_settings">Turn the service on or off</string>
+</resources>

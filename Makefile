@@ -17,7 +17,7 @@ MAX_SIDE   ?= 480
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build test lint fmt fmt-check wasm corpus fetch-corpus serve \
-        bench golden parity check clean pkg pkg-test
+        bench golden parity check clean pkg pkg-test android android-test android-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -95,3 +95,25 @@ pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsu
 pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
 	cd $(PKG_JS) && node --test 'test/*.test.js'
 	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi
+
+ANDROID_HOME ?= $(HOME)/Android/Sdk
+JAVA_HOME    ?= $(HOME)/.local/share/jdk-21
+export JAVA_HOME
+export ANDROID_HOME
+GRADLE       := cd android && ./gradlew -q
+ANDROID_PAM  := target/android/pam
+ANDROID_GOLD := target/android/golden
+ANDROID_IMGS := hn-50589784 reddit-comics-1y5jhca reddit-coolguides-1y5gfks reddit-MapPorn-1y5jnf1 x-DanHollick-HYHlgkxXcAAOC01
+
+android: ## Debug APK of the overlay app (Rust for arm64-v8a and x86_64)
+	$(GRADLE) :app:assembleDebug
+	@ls -l android/app/build/outputs/apk/debug/app-debug.apk
+
+android-test: | $(PAM_DIR) ## Android library on the host JVM against the Rust corpus runner, byte for byte
+	rm -rf $(ANDROID_PAM) $(ANDROID_GOLD)
+	mkdir -p $(ANDROID_PAM)
+	for n in $(ANDROID_IMGS); do ln -s $(abspath $(PAM_DIR))/$$n.pam $(ANDROID_PAM)/; done
+	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(ANDROID_PAM) $(ANDROID_GOLD)
+	$(GRADLE) :lib:testDebugUnitTest -Pcorpus=$(CURDIR)/$(ANDROID_PAM) -Pgolden=$(CURDIR)/$(ANDROID_GOLD)
+
+android-check: android-test android ## Android test and APK (needs the Android SDK and NDK, see android_PLAN.md)

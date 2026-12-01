@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/midnight-dimsum", "crates/midnight-dimsum-bench", "crates/midnight-dimsum-js"]
+members = ["crates/midnight-dimsum", "crates/midnight-dimsum-android", "crates/midnight-dimsum-bench", "crates/midnight-dimsum-js"]
 
 [workspace.package]
 version = "0.0.0"
