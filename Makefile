@@ -17,7 +17,7 @@ MAX_SIDE   ?= 480
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build test lint fmt fmt-check wasm corpus fetch-corpus serve \
-        bench golden parity check clean pkg pkg-test
+        bench golden parity check clean pkg pkg-test extension extension-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -82,7 +82,7 @@ check: lint test wasm parity ## Everything CI would run
 
 clean: ## Remove Rust builds, bench/pkg and corpus runs (keeps corpus/pam)
 	cargo clean
-	rm -rf $(PKG) packages/midnight-dimsum/wasm
+	rm -rf $(PKG) packages/midnight-dimsum/wasm extension/src/wasm
 
 PKG_JS     := packages/midnight-dimsum
 WASM_JS    := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
@@ -95,3 +95,11 @@ pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsu
 pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
 	cd $(PKG_JS) && node --test 'test/*.test.js'
 	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi
+
+EXT        := extension/src
+
+extension: pkg ## Build the browser extension into extension/src/ (load it unpacked)
+	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS)
+
+extension-check: extension ## Playwright tests of the extension in Chromium and Firefox
+	cd extension && npm ci --no-audit --no-fund && npm test
