@@ -1,0 +1,548 @@
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { dim } from "../../packages/midnight-dimsum/index.js";
+import { bounded, launchChromium, launchFirefox } from "./browsers.js";
+import { BLACK, DIM, IMAGES, OVERLAY, serve } from "./fixtures.js";
+
+for (const [name, launch] of [
+  ["chromium", launchChromium],
+  ["firefox", launchFirefox],
+]) {
+  describe(name, () => {
+    let server;
+    let browser;
+
+    before(async () => {
+      server = await serve();
+      browser = await launch();
+    });
+
+    after(async () => {
+      await browser?.close();
+      await server?.close();
+    });
+
+    async function open(page, origin = server.origin) {
+      const tab = await bounded(browser.context.newPage(), "opening a tab");
+      tab.on("console", (m) => m.type() === "error" && browser.errors.push(`${page}: ${m.text()}`));
+      tab.on("pageerror", (e) => browser.errors.push(`${page}: ${e.message}`));
+      await tab.addInitScript(() => {
+        window.__flashes = [];
+        window.__removed = 0;
+        const shown = (el) => (el.localName === "img" ? getComputedStyle(el).content : el.style.backgroundImage);
+        const tick = () => {
+          for (const el of document.querySelectorAll('[data-expect="dim"]')) {
+            if (getComputedStyle(el).opacity === "0") continue;
+            if (!/data:/.test(shown(el))) window.__flashes.push(shown(el).slice(0, 80) || el.currentSrc);
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        new MutationObserver((list) => {
+          for (const m of list) {
+            if (m.oldValue !== null && !m.target.hasAttribute("data-md")) window.__removed++;
+            if (m.target.getAttribute("data-expect") !== "dim") continue;
+            if (m.target.getAttribute("data-md") === "done" && !/data:/.test(shown(m.target)))
+              window.__flashes.push("done without the dimmed image");
+          }
+        }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-md"], attributeOldValue: true });
+      });
+      await tab.goto(`${origin}/${page}.html`, { waitUntil: "domcontentloaded" });
+      return tab;
+    }
+
+    async function settle(tab, timeout = 20000) {
+      await tab
+        .waitForFunction(
+          () => [...document.querySelectorAll("[data-expect]")].every((el) => el.hasAttribute("data-md")),
+          null,
+          { timeout },
+        )
+        .catch(async (e) => {
+          const pending = await tab.$$eval("[data-expect]:not([data-md])", (els) =>
+            els.map((el) => el.outerHTML.slice(0, 200)),
+          );
+          throw new Error(`${e.message}; not marked: ${JSON.stringify(pending)}`);
+        });
+    }
+
+    async function state(tab, selector) {
+      return tab.$eval(selector, (el) => el.getAttribute("data-md"));
+    }
+
+    async function shown(tab, selector) {
+      return tab.$eval(selector, async (el) => {
+        const css = el.localName === "img" ? getComputedStyle(el).content : el.style.backgroundImage;
+        const url = /url\("(data:[^"]*)"\)/.exec(css)?.[1] ?? (/^data:/.test(el.currentSrc) ? el.currentSrc : undefined);
+        if (!url) return { state: el.getAttribute("data-md"), url: css.slice(0, 80) };
+        const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        c.drawImage(bitmap, 0, 0);
+        const d = c.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        let s = "";
+        for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
+        return { url, state: el.getAttribute("data-md"), width: bitmap.width, height: bitmap.height, b64: btoa(s) };
+      });
+    }
+
+    async function original(tab, selector) {
+      return tab.$eval(selector, (el) => ({
+        state: el.getAttribute("data-md"),
+        painted: el.localName === "img" ? getComputedStyle(el).content : el.style.backgroundImage.slice(0, 12),
+        opacity: getComputedStyle(el).opacity,
+      }));
+    }
+
+    const ORIGINAL_IMG = { state: "skip", painted: "normal", opacity: "1" };
+
+    function expectDimmed(got, image, page, redFilter = false) {
+      const want = dim(IMAGES[image], { ...page, redFilter });
+      assert.equal(got.state, "done", image);
+      assert.match(got.url, /^data:/, image);
+      assert.deepEqual([got.width, got.height], [want.width, want.height], image);
+      const bytes = Buffer.from(got.b64, "base64");
+      let differ = 0;
+      for (let i = 0; i < bytes.length; i++) if (bytes[i] !== want.data[i]) differ++;
+      assert.equal(differ, 0, `${image}: ${differ} bytes differ from the core's output`);
+      assert.notDeepEqual(bytes, IMAGES[image].data, `${image} is unchanged`);
+    }
+
+    async function scrollThrough(tab) {
+      await tab.evaluate(async () => {
+        for (let y = 0; y <= document.body.scrollHeight; y += 500) {
+          window.scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      });
+    }
+
+    test("dark feed: every large image is the core's output, none shows first, icons stay", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("feed");
+      await scrollThrough(tab);
+      await settle(tab);
+      expectDimmed(await shown(tab, ".post:nth-of-type(1) img"), "screenshot.png", BLACK);
+      expectDimmed(await shown(tab, "#photo-bg"), "photo.png", BLACK);
+      expectDimmed(await shown(tab, "#dense"), "chart.png", BLACK);
+      expectDimmed(await shown(tab, ".card img"), "screenshot2.png", DIM);
+      expectDimmed(await shown(tab, "#layers"), "chart.png", BLACK);
+      assert.match(await tab.$eval("#layers", (el) => el.style.backgroundImage), /^linear-gradient\(.*\), url\("data:/);
+      expectDimmed(await shown(tab, "#overlay"), "screenshot.png", OVERLAY);
+      expectDimmed(await shown(tab, "#typed"), "photo.png", BLACK);
+      expectDimmed(await shown(tab, "img[loading=lazy]"), "photo.png", BLACK);
+      assert.equal(await tab.$eval("#bad-url", (el) => [el.getAttribute("data-md"), getComputedStyle(el).opacity].join()), "skip,1");
+      for (const selector of ['img[data-expect="skip"]', "#art"])
+        assert.deepEqual(await original(tab, selector), ORIGINAL_IMG, selector);
+      const sources = await tab.$$eval("img", (els) => els.map((el) => el.src).filter((s) => s && !s.startsWith("http")));
+      assert.deepEqual(sources, [], "the page's src attributes are untouched");
+      const sizes = await tab.$$eval("[data-w]", (els) =>
+        els.map((el) => [Number(el.dataset.w), el.getBoundingClientRect().width]),
+      );
+      for (const [want, got] of sizes) assert.equal(got, want);
+      assert.deepEqual(await tab.evaluate(() => window.__flashes), []);
+      assert.deepEqual(browser.errors, []);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("light page: images stay as they are", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("light");
+      await settle(tab);
+      assert.deepEqual(await original(tab, "img"), ORIGINAL_IMG);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("a reused <img> gets its new image dimmed, with no frame of the original", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("reuse");
+      await settle(tab);
+      expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK);
+      await tab.evaluate((u) => window.swap(u), `${server.imageOrigin}/img/screenshot2.png?delay=600`);
+      await tab.waitForFunction(() => document.getElementById("slot").getAttribute("data-md") === "done");
+      expectDimmed(await shown(tab, "#slot"), "screenshot2.png", BLACK);
+      assert.deepEqual(await tab.evaluate(() => window.__flashes), []);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("data-md removed by the page: the image does not stay hidden", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("reuse");
+      await settle(tab);
+      await tab.evaluate(() => document.getElementById("slot").removeAttribute("data-md"));
+      await tab.waitForFunction(() => document.getElementById("slot").getAttribute("data-md") === "done", null, {
+        timeout: 3000,
+      });
+      expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("style-only writes (an animation) neither restart nor hide the images", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("animate");
+      await settle(tab, 10000);
+      await tab.waitForTimeout(1000);
+      expectDimmed(await shown(tab, "#moving"), "screenshot.png", BLACK);
+      expectDimmed(await shown(tab, "#sliding"), "photo.png", BLACK);
+      assert.deepEqual(await original(tab, "#icon"), ORIGINAL_IMG);
+      assert.equal(await tab.evaluate(() => window.__removed), 0);
+      assert.deepEqual(await tab.evaluate(() => window.__flashes), []);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("a stalled image is shown after the load timeout", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("stall");
+      await settle(tab, 15000);
+      const got = await original(tab, "#stalled");
+      assert.deepEqual([got.state, got.opacity], ["skip", "1"]);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("a failed fetch is not cached: the same image is dimmed the next time", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("retry");
+      await settle(tab);
+      assert.equal(await state(tab, "#slot"), "skip");
+      const done = () => document.getElementById("slot").getAttribute("data-md") === "done";
+      await tab.evaluate((u) => window.swap(u), `${server.imageOrigin}/img/screenshot2.png`);
+      await tab.waitForFunction(done);
+      await tab.evaluate((u) => window.swap(u), `${server.imageOrigin}/img/screenshot.png?failfirst`);
+      await tab.waitForFunction(done);
+      expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("an animated PNG is left as it is", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("animated");
+      await settle(tab);
+      assert.deepEqual(await original(tab, "#anim"), ORIGINAL_IMG);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("site switched off: originals, nothing hidden", { timeout: 120000 }, async () => {
+      await browser.storage({ disabled: ["127.0.0.1"] });
+      const tab = await open("feed");
+      await tab.waitForFunction(() => document.documentElement.hasAttribute("data-md-off"));
+      assert.equal(await tab.$eval(".post img", (el) => getComputedStyle(el).opacity), "1");
+      assert.equal(await tab.$eval(".post img", (el) => el.hasAttribute("data-md")), false);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("red filter: the core runs with red-channel glare", { timeout: 120000 }, async () => {
+      await browser.storage({ redFilter: true });
+      const tab = await open("reuse");
+      await settle(tab);
+      expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK, true);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("strict page CSP (img-src 'self', as on HN): dimmed, or the originals when data: is blocked", { timeout: 120000 }, async () => {
+      await browser.storage({});
+      const tab = await open("strict");
+      await settle(tab);
+      if (name === "chromium") {
+        await tab.waitForTimeout(500);
+        assert.deepEqual(await original(tab, "img"), ORIGINAL_IMG);
+        assert.ok(await tab.$eval("img", (el) => el.naturalWidth > 0));
+        assert.deepEqual(await original(tab, "#strict-bg"), { state: "skip", painted: 'url("/same/p', opacity: "1" });
+      } else {
+        expectDimmed(await shown(tab, "img"), "screenshot.png", BLACK);
+        expectDimmed(await shown(tab, "#strict-bg"), "photo.png", BLACK);
+      }
+      browser.errors.length = 0;
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    describe("release 0.0.1 blockers", () => {
+      const extensionRequests = (match) =>
+        server.requests.filter((r) => !r.fromPage && r.url.includes(match));
+
+      test("the extension's request carries the cookies a fetch by the page would carry", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const imageHost = new URL(server.imageOrigin).hostname;
+        await browser.context.addCookies([
+          { name: "cross", value: "1", domain: imageHost, path: "/", sameSite: "Lax" },
+          { name: "own", value: "1", domain: "127.0.0.1", path: "/", sameSite: "Lax" },
+        ]);
+        const tab = await open("nocors");
+        await settle(tab);
+        await tab.evaluate(async (u) => {
+          for (const url of [`${u}/img/screenshot.png?nocors&page`, "/same/screenshot.png?page"])
+            await fetch(url, { mode: "cors", credentials: "same-origin" }).catch(() => {});
+        }, server.imageOrigin);
+        const cookies = (match) => server.requests.filter((r) => !r.fromPage && r.url.includes(match)).map((r) => r.cookie);
+        const sameOrigin = cookies("/same/screenshot.png?cookies");
+        assert.ok(sameOrigin.length > 0, "the same-origin image was fetched");
+        assert.deepEqual([...new Set(sameOrigin)], cookies("/same/screenshot.png?page"));
+        assert.deepEqual([...new Set(cookies("?nocors&page"))], [null]);
+        assert.deepEqual([...new Set(cookies("/img/screenshot.png?nocors").filter((c) => c !== null))], []);
+        await browser.context.clearCookies();
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("an image without CORS stays as it is, and the page can read nothing new", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("nocors");
+        await settle(tab);
+        const read = await tab.$eval("#n", async (el) => {
+          const out = [];
+          const c = document.createElement("canvas").getContext("2d");
+          for (const url of [el.currentSrc, /url\("([^"]*)"\)/.exec(getComputedStyle(el).content)?.[1]]) {
+            if (!url) continue;
+            try {
+              const img = new Image();
+              img.src = url;
+              await img.decode();
+              c.drawImage(img, 0, 0);
+              out.push(Array.from(c.getImageData(0, 0, 1, 1).data));
+            } catch (e) {
+              out.push(e.name);
+            }
+          }
+          return out;
+        });
+        assert.deepEqual(read, ["SecurityError"]);
+        assert.deepEqual(await original(tab, "#n"), ORIGINAL_IMG);
+        expectDimmed(await shown(tab, "#y"), "screenshot.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a stalled re-fetch ends with the originals shown", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("stallext");
+        await settle(tab, 30000);
+        assert.deepEqual(await original(tab, "#si"), ORIGINAL_IMG);
+        assert.equal(await tab.$eval("#sb", (el) => [el.getAttribute("data-md"), getComputedStyle(el).opacity].join()), "skip,1");
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a background the page's CSP blocks is never fetched", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("cspbg");
+        await settle(tab, 15000);
+        assert.equal(await state(tab, "#secret"), "skip");
+        assert.deepEqual(extensionRequests("?secret"), []);
+        browser.errors.length = 0;
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("images in editable content are left alone", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("editable");
+        await settle(tab);
+        assert.deepEqual(await original(tab, "#e"), ORIGINAL_IMG);
+        assert.doesNotMatch(await tab.$eval("#editor", (el) => el.innerHTML), /data:image|content:/);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a background rewritten with its original URL stays dimmed", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("animate");
+        await settle(tab, 10000);
+        await tab.evaluate((u) => {
+          document.getElementById("sliding").setAttribute("style", `background-image: url("${u}"); transform: translateX(1px)`);
+        }, `${server.imageOrigin}/img/photo.png?sliding`);
+        await tab.waitForTimeout(300);
+        expectDimmed(await shown(tab, "#sliding"), "photo.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a <source> changed after done gets the new image dimmed", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("pictureswap");
+        await settle(tab);
+        expectDimmed(await shown(tab, "#p"), "screenshot.png", BLACK);
+        await tab.evaluate((u) => {
+          document.getElementById("s").srcset = u;
+        }, `${server.imageOrigin}/img/screenshot2.png?pic`);
+        await tab.waitForFunction(() => {
+          const p = document.getElementById("p");
+          return p.getAttribute("data-md") === "done" && p.currentSrc.includes("screenshot2");
+        });
+        expectDimmed(await shown(tab, "#p"), "screenshot2.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a page's load handler that compares src runs once, no loop", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("progressive");
+        await settle(tab);
+        await tab.waitForTimeout(2000);
+        assert.equal(await tab.evaluate(() => window.loads), 2);
+        expectDimmed(await shown(tab, "#p"), "photo.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a page that puts its src back never sees it change", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("guard");
+        await settle(tab);
+        await tab.waitForTimeout(1000);
+        assert.equal(await tab.evaluate(() => window.rewrites), 0);
+        expectDimmed(await shown(tab, "#g"), "screenshot.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("site switched off and the page clears <html> attributes: nothing hidden", { timeout: 120000 }, async () => {
+        await browser.storage({ disabled: ["127.0.0.1"] });
+        const tab = await open("offroot");
+        await tab.waitForSelector("#late", { state: "attached" });
+        await tab.waitForTimeout(500);
+        for (const id of ["#o", "#late"])
+          assert.equal(await tab.$eval(id, (el) => getComputedStyle(el).opacity), "1", id);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("printing shows the images never reached", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("print");
+        await settle(tab);
+        await tab.emulateMedia({ media: "print" });
+        assert.equal(await tab.$eval("#far", (el) => getComputedStyle(el).opacity), "1");
+        await tab.emulateMedia({ media: "screen" });
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("the page's sizes keep driving the layout", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("sizes");
+        await settle(tab);
+        assert.equal(await state(tab, "#z"), "done");
+        await tab.setViewportSize({ width: 600, height: 600 });
+        await tab.waitForTimeout(300);
+        assert.equal(await tab.$eval("#z", (el) => el.getBoundingClientRect().width), 300);
+        await tab.setViewportSize({ width: 1280, height: 720 });
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("the text colour comes from where the image sits, not from the background's element", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("textcolour");
+        await settle(tab);
+        expectDimmed(await shown(tab, "#t"), "screenshot.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a theme switch puts the originals back, and back again", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("theme");
+        await settle(tab);
+        expectDimmed(await shown(tab, "#th"), "screenshot.png", BLACK);
+        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
+        await tab.waitForFunction(() => document.getElementById("th").getAttribute("data-md") === "skip");
+        assert.deepEqual(await original(tab, "#th"), ORIGINAL_IMG);
+        await tab.evaluate(() => document.documentElement.classList.add("dark"));
+        await tab.waitForFunction(() => document.getElementById("th").getAttribute("data-md") === "done");
+        expectDimmed(await shown(tab, "#th"), "screenshot.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a downscaled background drawn at its own size is left as it is", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("bigbg");
+        await settle(tab);
+        assert.equal(await tab.$eval("#big", (el) => [el.getAttribute("data-md"), el.style.backgroundImage.slice(5, 9)].join()), "skip,http");
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a re-fetch that returns another picture is not used", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("hotlink");
+        await settle(tab);
+        assert.deepEqual(await original(tab, "#h"), ORIGINAL_IMG);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a theme switch while the image is in flight leaves the original", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("themeslow");
+        await tab.waitForTimeout(2200);
+        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
+        await settle(tab);
+        await tab.waitForTimeout(1500);
+        assert.deepEqual(await original(tab, "#slow"), ORIGINAL_IMG);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a theme class on a wrapper, with a colour transition, is followed", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("wrapper");
+        await settle(tab);
+        expectDimmed(await shown(tab, "#w"), "screenshot.png", BLACK);
+        await tab.evaluate(() => document.getElementById("wrap").classList.remove("dark"));
+        await tab.waitForFunction(() => document.getElementById("w").getAttribute("data-md") === "skip", null, { timeout: 5000 });
+        assert.deepEqual(await original(tab, "#w"), ORIGINAL_IMG);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("an APNG with a large chunk before acTL is left as it is", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("animatedlate");
+        await settle(tab);
+        assert.deepEqual(await original(tab, "#late"), ORIGINAL_IMG);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a background URL with $& and $' comes back unchanged", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("theme");
+        await settle(tab);
+        const before = await tab.$eval("#dollar", (el) => el.getAttribute("data-md"));
+        assert.equal(before, "done");
+        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
+        await tab.waitForFunction(() => document.getElementById("dollar").getAttribute("data-md") === "skip");
+        const url = await tab.$eval("#dollar", (el) => el.style.backgroundImage);
+        assert.ok(url.endsWith(`photo.png?d=$&$')`) || url.endsWith(`photo.png?d=$&$'")`), url);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a page that strips data-md every time: no loop, the image ends visible", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("strip");
+        await tab.waitForTimeout(3000);
+        const got = await tab.$eval("#x", (el) => getComputedStyle(el).opacity);
+        assert.equal(got, "1");
+        assert.ok(server.requests.filter((r) => !r.fromPage && r.url.includes("?strip")).length <= 6);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("a page that keeps removing our style: no loop, the original stays", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("stylereset");
+        await settle(tab);
+        await tab.waitForTimeout(1000);
+        assert.deepEqual(await original(tab, "#c"), ORIGINAL_IMG);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("an XHTML page: images are not hidden", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("xhtml");
+        await tab.waitForTimeout(1000);
+        assert.equal(await tab.$eval("#xh", (el) => getComputedStyle(el).opacity), "1");
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      if (name === "chromium")
+        test("back/forward cache: an image waiting when the page was left is shown after Back", { timeout: 120000 }, async () => {
+          await browser.storage({});
+          const tab = await open("away");
+          await tab.waitForFunction(() => document.getElementById("slow").complete);
+          await tab.waitForTimeout(200);
+          await tab.goto(`${server.origin}/light.html`);
+          await tab.waitForTimeout(3000);
+          await tab.goBack({ waitUntil: "commit" });
+          await tab.waitForFunction(
+            () => {
+              const el = document.getElementById("slow");
+              return el.hasAttribute("data-md") && getComputedStyle(el).opacity !== "0";
+            },
+            null,
+            { timeout: 20000 },
+          );
+          await bounded(tab.close(), "closing the tab");
+        });
+    });
+  });
+}

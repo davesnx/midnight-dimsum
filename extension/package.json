@@ -1,0 +1,15 @@
+{
+  "name": "midnight-dimsum-extension",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "measure": "node test/measure.js",
+    "serve": "node test/serve.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "license": "UNLICENSED"
+}

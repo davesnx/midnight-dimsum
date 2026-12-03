@@ -17,7 +17,8 @@ MAX_SIDE   ?= 480
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build test lint fmt fmt-check wasm corpus fetch-corpus serve \
-        bench golden parity check clean pkg pkg-test android android-test android-check
+        bench golden parity check clean pkg pkg-test android android-test android-check \
+        extension extension-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -82,7 +83,7 @@ check: lint test wasm parity ## Everything CI would run
 
 clean: ## Remove Rust builds, bench/pkg and corpus runs (keeps corpus/pam)
 	cargo clean
-	rm -rf $(PKG) packages/midnight-dimsum/wasm
+	rm -rf $(PKG) packages/midnight-dimsum/wasm extension/src/wasm
 
 PKG_JS     := packages/midnight-dimsum
 WASM_JS    := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
@@ -117,3 +118,11 @@ android-test: | $(PAM_DIR) ## Android library on the host JVM against the Rust c
 	$(GRADLE) :lib:testDebugUnitTest -Pcorpus=$(CURDIR)/$(ANDROID_PAM) -Pgolden=$(CURDIR)/$(ANDROID_GOLD)
 
 android-check: android-test android ## Android test and APK (needs the Android SDK and NDK, see android_PLAN.md)
+
+EXT        := extension/src
+
+extension: pkg ## Build the browser extension into extension/src/ (load it unpacked)
+	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS)
+
+extension-check: extension ## Playwright tests of the extension in Chromium and Firefox
+	cd extension && npm ci --no-audit --no-fund && npm test

@@ -6,3 +6,4 @@ node_modules/
 corpus/pam/
 bench/pkg/
 packages/midnight-dimsum/wasm/
+extension/src/wasm/
