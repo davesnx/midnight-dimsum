@@ -2,47 +2,17 @@ if (typeof importScripts === "function") importScripts("wasm/midnight_dimsum_js.
 
 const api = globalThis.browser ?? globalThis.chrome;
 const MIN_SIDE = 64;
-const MAX_SIDE = 2048;
-const CACHE_CHARS = 32 * 1024 * 1024;
+const MAX_PIXELS = 4 * 1024 * 1024;
+const MAX_DECODE = 64 * 1024 * 1024;
 
 const ready = wasm_bindgen({ module_or_path: "wasm/midnight_dimsum_js_bg.wasm" });
 let engine;
-const cache = new Map();
-let cached = 0;
 
 api.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.type !== "dim") return false;
-  result(msg).then(reply, (e) => reply({ error: String(e) }));
+  dim(msg).then(reply, (e) => reply({ error: String(e) }));
   return true;
 });
-
-function result(msg) {
-  const key = `${msg.url}|${msg.bg}|${msg.text}|${msg.red}`;
-  const hit = cache.get(key);
-  if (hit) {
-    cache.delete(key);
-    cache.set(key, hit);
-    return hit.promise;
-  }
-  const entry = { promise: dim(msg), chars: 0 };
-  cache.set(key, entry);
-  entry.promise.then(
-    (r) => {
-      if (cache.get(key) !== entry) return;
-      entry.chars = r.dataUrl?.length ?? 0;
-      cached += entry.chars;
-      for (const [k, e] of cache) {
-        if (cached <= CACHE_CHARS || e === entry) break;
-        cache.delete(k);
-        cached -= e.chars;
-      }
-    },
-    () => {
-      if (cache.get(key) === entry) cache.delete(key);
-    },
-  );
-  return entry.promise;
-}
 
 function animated(b) {
   const text = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
@@ -64,19 +34,33 @@ function animated(b) {
   return false;
 }
 
-async function dim({ url, bg, text, red }) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const blob = await res.blob();
-  if (/svg/.test(blob.type)) return { skip: "type" };
-  if (animated(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()))) return { skip: "animated" };
+function fits(width, height, size) {
+  if (size.exact) return width === size.width && height === size.height;
+  const ratio = size.width / size.height;
+  return Math.abs(width / height - ratio) <= ratio * (0.01 + 1 / Math.min(size.width, size.height));
+}
+
+async function dim({ file, mime, bg, text, red, size }) {
+  const bytes = Uint8Array.from(atob(file), (c) => c.charCodeAt(0));
+  if (animated(bytes)) return { skip: "animated" };
+  if (size?.exact && size.width * size.height > MAX_DECODE) return { skip: "too large" };
+  if (/svg/.test(mime)) return { skip: "type" };
+  const blob = new Blob([bytes], { type: mime });
   let bitmap;
   try {
     bitmap = await createImageBitmap(blob);
   } catch {
     return { skip: "decode" };
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (bitmap.width * bitmap.height > MAX_DECODE) {
+    bitmap.close();
+    return { skip: "too large" };
+  }
+  if (size && !fits(bitmap.width, bitmap.height, size)) {
+    bitmap.close();
+    return { skip: "different image" };
+  }
+  const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (bitmap.width * bitmap.height)));
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
   if (Math.min(width, height) < MIN_SIDE) {
@@ -99,5 +83,5 @@ async function dim({ url, bg, text, red }) {
   const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
   let s = "";
   for (let i = 0; i < png.length; i += 0x8000) s += String.fromCharCode(...png.subarray(i, i + 0x8000));
-  return { dataUrl: `data:image/png;base64,${btoa(s)}`, width, height, ms };
+  return { dataUrl: `data:image/png;base64,${btoa(s)}`, width, height, scaled: scale < 1, ms };
 }

@@ -1,5 +1,5 @@
 import { mkdtemp } from "node:fs/promises";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,11 @@ export async function launchChromium() {
   const context = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), "md-chromium-")), {
     channel: "chromium",
     headless: true,
-    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+    args: [
+      `--disable-extensions-except=${EXTENSION}`,
+      `--load-extension=${EXTENSION}`,
+    ],
+    ignoreDefaultArgs: ["--disable-back-forward-cache"],
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   const errors = [];
@@ -19,13 +23,20 @@ export async function launchChromium() {
   return {
     context,
     errors,
-    storage: (s) => worker.evaluate((s) => chrome.storage.local.clear().then(() => chrome.storage.local.set(s)), s),
+    storage: (s) => bounded(chromiumStorage(context, worker, s), "storage"),
     close: () => context.close(),
   };
 }
 
+async function chromiumStorage(context, worker, s) {
+  const page = await context.newPage();
+  await page.goto(new URL("/popup.html", worker.url()).href);
+  await page.evaluate((s) => chrome.storage.local.clear().then(() => chrome.storage.local.set(s)), s);
+  await page.close();
+}
+
 export async function launchFirefox() {
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const context = await firefox.launchPersistentContext(await mkdtemp(join(tmpdir(), "md-firefox-")), {
     headless: true,
     args: ["-start-debugger-server", String(port)],
@@ -47,14 +58,21 @@ export async function launchFirefox() {
   const { target: form } = await available;
   const evaluate = async (text) => {
     const { resultID } = await rdp.request({ to: form.consoleActor, type: "evaluateJSAsync", text });
-    const r = await rdp.wait((m) => m.type === "evaluationResult" && m.resultID === resultID);
+    let timer;
+    const r = await Promise.race([
+      rdp.wait((m) => m.type === "evaluationResult" && m.resultID === resultID),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`no evaluationResult for ${text}`)), 15000);
+      }),
+    ]).finally(() => clearTimeout(timer));
     if (r.exceptionMessage) throw new Error(r.exceptionMessage);
     return r.result;
   };
   return {
     context,
     errors: [],
-    storage: (s) => evaluate(`browser.storage.local.clear().then(() => browser.storage.local.set(${JSON.stringify(s)}))`),
+    storage: (s) =>
+      bounded(evaluate(`browser.storage.local.clear().then(() => browser.storage.local.set(${JSON.stringify(s)}))`), "storage"),
     close: async () => {
       rdp.close();
       await context.close();
@@ -62,13 +80,40 @@ export async function launchFirefox() {
   };
 }
 
-async function debuggerClient(port) {
-  const socket = await new Promise((resolve, reject) => {
-    const s = connect(port, "127.0.0.1", () => resolve(s));
-    s.on("error", reject);
+export function bounded(promise, label, ms = 30000) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} took more than ${ms} ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+    server.on("error", reject);
   });
+}
+
+async function debuggerClient(port) {
+  let socket;
+  for (let attempt = 0; !socket; attempt++) {
+    socket = await new Promise((resolve, reject) => {
+      const s = connect(port, "127.0.0.1", () => resolve(s));
+      s.on("error", reject);
+    }).catch((e) => {
+      if (attempt >= 150) throw e;
+      return new Promise((r) => setTimeout(() => r(null), 100));
+    });
+  }
   let buffer = Buffer.alloc(0);
   const waiting = [];
+  const unclaimed = [];
   socket.on("data", (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
     for (;;) {
@@ -80,9 +125,14 @@ async function debuggerClient(port) {
       buffer = buffer.subarray(colon + 1 + length);
       const i = waiting.findIndex((w) => w.match(message));
       if (i >= 0) waiting.splice(i, 1)[0].resolve(message);
+      else unclaimed.push(message) > 1000 && unclaimed.shift();
     }
   });
-  const wait = (match) => new Promise((resolve) => waiting.push({ match, resolve }));
+  const wait = (match) => {
+    const i = unclaimed.findIndex(match);
+    if (i >= 0) return Promise.resolve(unclaimed.splice(i, 1)[0]);
+    return new Promise((resolve) => waiting.push({ match, resolve }));
+  };
   await wait((m) => m.from === "root" && m.applicationType);
   return {
     wait,

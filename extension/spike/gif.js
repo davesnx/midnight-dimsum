@@ -17,7 +17,7 @@ const engine = new Engine();
 engine.setPage(PAGE.bg, PAGE.text);
 
 const decoder = new ImageDecoder({ data: (await fetch(params.get("src"))).body, type: "image/gif" });
-await decoder.tracks.ready;
+await decoder.completed;
 const count = decoder.tracks.selectedTrack.frameCount;
 const first = (await decoder.decode({ frameIndex: 0 })).image;
 const width = first.displayWidth;

@@ -1,6 +1,6 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-const host = tab?.url ? new URL(tab.url).hostname : "";
+const host = tab ? await api.tabs.sendMessage(tab.id, { type: "host" }).catch(() => "") : "";
 const site = document.getElementById("site");
 const red = document.getElementById("red");
 const { disabled, redFilter } = await api.storage.local.get({ disabled: [], redFilter: false });

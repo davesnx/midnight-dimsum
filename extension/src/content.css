@@ -1,4 +1,6 @@
-html:not([data-md-off]) img:not([data-md]),
-html:not([data-md-off]) [style*="background-image"]:not([data-md]) {
-  opacity: 0 !important;
+@media screen {
+  html:not([data-md-off]) img:not([data-md]),
+  html:not([data-md-off]) [style*="background-image"]:not([data-md]) {
+    opacity: 0 !important;
+  }
 }

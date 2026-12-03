@@ -28,7 +28,7 @@ function png(image) {
   return Buffer.concat([...header(image.width, image.height), chunk("IDAT", rows(image)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-function apng(frames) {
+function apng(frames, padding = 0) {
   const { width, height } = frames[0];
   const control = (seq) => {
     const c = Buffer.alloc(26);
@@ -46,6 +46,7 @@ function apng(frames) {
   seq.writeUInt32BE(2, 0);
   return Buffer.concat([
     ...header(width, height),
+    ...(padding ? [chunk("tEXt", Buffer.alloc(padding, 0x41))] : []),
     chunk("acTL", actl),
     control(0),
     chunk("IDAT", rows(frames[0])),
@@ -136,10 +137,10 @@ export const IMAGES = {
 };
 
 const encoded = Object.fromEntries(Object.entries(IMAGES).map(([k, v]) => [k, png(v)]));
-encoded["animated.png"] = apng([
-  canvas(128, 128, () => [255, 255, 255]),
-  canvas(128, 128, (x) => (x < 64 ? [255, 255, 255] : [0, 0, 0])),
-]);
+encoded["big.png"] = png(canvas(4096, 1100, (x, y) => (y % 24 < 10 ? [255, 255, 255] : [20, 20, 20])));
+const frames = [canvas(128, 128, () => [255, 255, 255]), canvas(128, 128, (x) => (x < 64 ? [255, 255, 255] : [0, 0, 0]))];
+encoded["animated.png"] = apng(frames);
+encoded["animated-late.png"] = apng(frames, 16384);
 
 export const BLACK = { bg: "#000000", text: "#e7e9ea" };
 export const DIM = { bg: "#15202b", text: "#f7f9f9" };
@@ -190,6 +191,7 @@ export function pages(imageOrigin) {
   </body></html>`;
   const strict = `${head("strict")}
     ${post(null, `<img src="/same/screenshot.png" data-expect="any" alt="">`)}
+    ${post(null, `<div class="bg" id="strict-bg" data-expect="any" style="background-image: url(&quot;/same/photo.png&quot;)"></div>`)}
   </body></html>`;
   const animate = `${head("animate")}
     ${post(null, `<img id="moving" src="${u("screenshot.png", "?moving")}" data-expect="dim" alt="">`)}
@@ -215,7 +217,103 @@ export function pages(imageOrigin) {
       return post(null, `<img src="${u(name, `?n=${i}`)}" loading="lazy" width="600" height="400" data-expect="dim" alt="">`);
     }).join("\n")}
   </body></html>`;
-  return { feed, light, reuse, retry, strict, animate, stall, animated, long };
+  const plain = (title, body, extra = "") =>
+    `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>${extra}<style>body{margin:0;font:15px system-ui}</style></head><body>${body}</body></html>`;
+  const dark = "html,body{background:#000;color:#e7e9ea}";
+  const blockers = {
+    stallext: `${head("stallext")}
+      ${post(null, `<img id="si" src="${u("photo.png", "?stallext")}" data-expect="any" alt="">`)}
+      ${post(null, `<div class="bg" id="sb" data-expect="any" style="background-image: url(&quot;${u("screenshot.png", "?stallext")}&quot;)"></div>`)}
+    </body></html>`,
+    cspbg: `${head("cspbg").replace("<title>", `<meta http-equiv="Content-Security-Policy" content="img-src 'self'"><title>`)}
+      ${post(null, `<div class="bg" id="secret" data-expect="any" style="background-image: url(&quot;${u("photo.png", "?secret")}&quot;)"></div>`)}
+    </body></html>`,
+    editable: `${head("editable")}
+      <div id="editor" contenteditable="true">${post(null, `<img id="e" src="${u("screenshot.png", "?editable")}" data-expect="any" alt="">`)}</div>
+    </body></html>`,
+    pictureswap: `${head("pictureswap")}
+      ${post(null, `<picture><source id="s" type="image/png" srcset="${u("screenshot.png", "?pic")}"><img id="p" src="${u("chart.png", "?pic")}" data-expect="dim" alt=""></picture>`)}
+    </body></html>`,
+    progressive: `${head("progressive")}
+      ${post(null, `<img id="p" src="${u("photo.png", "?low")}" data-expect="dim" alt="">`)}
+      <script>
+        window.loads = 0;
+        const full = ${JSON.stringify(u("photo.png", "?full"))};
+        const p = document.getElementById("p");
+        p.addEventListener("load", () => { loads++; if (p.src !== full) p.src = full; });
+      </script>
+    </body></html>`,
+    guard: `${head("guard")}
+      ${post(null, `<img id="g" src="${u("screenshot.png", "?guard")}" data-expect="dim" alt="">`)}
+      <script>
+        window.rewrites = 0;
+        const g = document.getElementById("g");
+        const original = g.getAttribute("src");
+        new MutationObserver(() => {
+          if (g.getAttribute("src") !== original) { rewrites++; g.setAttribute("src", original); g.removeAttribute("srcset"); }
+        }).observe(g, { attributes: true, attributeFilter: ["src", "srcset"] });
+      </script>
+    </body></html>`,
+    offroot: `${head("offroot")}
+      ${post(null, `<img id="o" src="${u("screenshot.png", "?offroot")}" alt="">`)}
+      <script>
+        setTimeout(() => {
+          for (const a of [...document.documentElement.attributes]) document.documentElement.removeAttribute(a.name);
+          const img = document.createElement("img");
+          img.id = "late";
+          img.src = ${JSON.stringify(u("chart.png", "?offroot"))};
+          document.body.append(img);
+        }, 500);
+      </script>
+    </body></html>`,
+    print: `${head("print")}
+      ${post(null, `<img src="${u("screenshot.png", "?print")}" data-expect="dim" alt="">`)}
+      <div style="height: 6000px"></div>
+      ${post(null, `<img id="far" src="${u("chart.png", "?print")}" alt="">`)}
+    </body></html>`,
+    sizes: `${head("sizes")}
+      <img id="z" srcset="${u("chart.png", "?sizes")} 480w" sizes="50vw" data-expect="dim" alt="">
+    </body></html>`,
+    textcolour: plain("textcolour", `<img id="t" src="${u("screenshot.png", "?text")}" data-expect="dim" alt="">`, `<style>html{background:#000} body{color:#e7e9ea}</style>`),
+    theme: `<!doctype html><html class="dark"><head><meta charset="utf-8"><title>theme</title><style>body{margin:0;background:#fff;color:#0f1419} html.dark body{background:#000;color:#e7e9ea}</style></head><body>
+      <img id="th" src="${u("screenshot.png", "?theme")}" data-expect="any" alt="">
+      <div id="dollar" data-expect="any" style="width:300px;height:200px;background-image:url(&quot;${u("photo.png", "?d=$&amp;$'")}&quot;)"></div>
+    </body></html>`,
+    themeslow: `<!doctype html><html class="dark"><head><meta charset="utf-8"><title>themeslow</title><style>body{margin:0;background:#fff;color:#0f1419} html.dark body{background:#000;color:#e7e9ea}</style></head><body>
+      <img id="slow" src="${u("screenshot.png", "?delay=1500&themeslow")}" data-expect="any" alt="">
+    </body></html>`,
+    wrapper: plain("wrapper", `<div id="wrap" class="dark"><img id="w" src="${u("screenshot.png", "?wrapper")}" data-expect="any" alt=""></div>`, `<style>body{background:#fff;color:#0f1419} #wrap{background:#fff;color:#0f1419;transition:background-color .3s,color .3s} #wrap.dark{background:#000;color:#e7e9ea}</style>`),
+    animatedlate: `${head("animatedlate")}
+      ${post(null, `<img id="late" src="${u("animated-late.png")}" data-expect="skip" alt="">`)}
+    </body></html>`,
+    strip: `${head("strip")}
+      ${post(null, `<img id="x" src="${u("screenshot.png", "?strip")}" alt="">`)}
+      <script>
+        const x = document.getElementById("x");
+        new MutationObserver(() => x.hasAttribute("data-md") && x.removeAttribute("data-md")).observe(x, { attributes: true, attributeFilter: ["data-md"] });
+      </script>
+    </body></html>`,
+    stylereset: `${head("stylereset")}
+      ${post(null, `<img id="c" src="${u("screenshot.png", "?stylereset")}" data-expect="any" alt="">`)}
+      <script>
+        const c = document.getElementById("c");
+        new MutationObserver(() => c.style.getPropertyValue("content") && c.style.removeProperty("content")).observe(c, { attributes: true, attributeFilter: ["style"] });
+      </script>
+    </body></html>`,
+    xhtml: `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>xhtml</title><style>html,body{background:#000;color:#e7e9ea}</style></head><body><img id="xh" src="${u("screenshot.png", "?xhtml")}" alt=""/></body></html>`,
+    bigbg: plain("bigbg", `<div id="big" data-expect="any" style="width:700px;height:480px;background-image:url(&quot;${u("big.png")}&quot;)"></div>`, `<style>${dark}</style>`),
+    hotlink: `${head("hotlink")}
+      ${post(null, `<img id="h" src="${u("screenshot.png", "?hotlink")}" data-expect="any" alt="">`)}
+    </body></html>`,
+    nocors: `${head("nocors")}
+      ${post(null, `<img id="n" src="${u("screenshot.png", "?nocors")}" data-expect="any" alt="">`)}
+      ${post(null, `<img id="y" src="/same/screenshot.png?cookies" data-expect="any" alt="">`)}
+    </body></html>`,
+    away: `${head("away")}
+      ${post(null, `<img id="slow" src="${u("photo.png", "?delay=1500&away")}" data-expect="any" alt="">`)}
+    </body></html>`,
+  };
+  return { feed, light, reuse, retry, strict, animate, stall, animated, long, ...blockers };
 }
 
 function listen(server) {
@@ -224,10 +322,16 @@ function listen(server) {
 
 export async function serve() {
   const failed = new Set();
+  const requests = [];
   const images = createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     const name = url.pathname.replace("/img/", "");
+    const fromPage = req.headers["sec-fetch-dest"] === "image";
+    requests.push({ url: req.url, cookie: req.headers.cookie ?? null, fromPage, origin: req.headers.origin ?? null });
+    if (!url.searchParams.has("nocors")) res.setHeader("access-control-allow-origin", "*");
     if (name === "stall") return;
+    if (url.searchParams.has("stallext") && !fromPage) return;
+    if (url.searchParams.has("hotlink") && !fromPage) return res.writeHead(200, { "content-type": "image/png" }).end(encoded["chart.png"]);
     const body = encoded[name];
     if (!body) return res.writeHead(404).end();
     if (url.searchParams.has("failfirst") && req.headers["sec-fetch-dest"] !== "image" && !failed.has(req.url)) {
@@ -243,6 +347,12 @@ export async function serve() {
   const site = createServer((req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     if (path.startsWith("/same/")) {
+      requests.push({
+        url: req.url,
+        cookie: req.headers.cookie ?? null,
+        fromPage: req.headers["sec-fetch-dest"] === "image",
+        origin: req.headers.origin ?? null,
+      });
       const body = encoded[path.slice(6)];
       return body ? res.writeHead(200, { "content-type": "image/png" }).end(body) : res.writeHead(404).end();
     }
@@ -251,12 +361,15 @@ export async function serve() {
     if (!html[name]) return res.writeHead(404).end();
     const headers = { "content-type": "text/html; charset=utf-8" };
     if (name === "strict") headers["content-security-policy"] = "img-src 'self'";
+    if (name === "xhtml") headers["content-type"] = "application/xhtml+xml";
     res.writeHead(200, headers).end(html[name]);
   });
   const sitePort = await listen(site);
   return {
     origin: `http://127.0.0.1:${sitePort}`,
+    port: sitePort,
     imageOrigin,
+    requests,
     close: () =>
       Promise.all(
         [images, site].map((s) => {
