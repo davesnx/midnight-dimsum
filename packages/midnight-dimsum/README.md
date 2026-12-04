@@ -8,13 +8,20 @@ published yet (decision 15): `"private": true`.
 ```js
 import { dim } from "midnight-dimsum";
 
-const out = dim({ width, height, data }, { bg: "#141414", text: "#b1b0b0" });
+const out = dim({ width, height, data }, { background: "#141414", text: "#b1b0b0" });
 // out.data: RGBA8 (Uint8Array); out.info: { textZone, lightShare, level, gain }
 ```
 
-Options: `bg`, `text` (the page the image sits on) or `theme`;
-`redFilter`; `inPlace` (overwrite `data`, no copy). Decoding and encoding
-are yours, for example with sharp:
+Options:
+
+- `background`, `text`: the page the image sits on, as `"#rrggbb"`. `text`
+  is the body text colour, not a link or accent colour: inverted text in the
+  image takes its colour, and greys are mixes of the two. Default: X
+  "Lights out", `#000000` and `#e7e9ea`.
+- `redFilter`: measure glare on the red channel (OS red filter on).
+- `inPlace`: overwrite `data`, no copy.
+
+Decoding and encoding are yours, for example with sharp:
 
 ```js
 const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

@@ -7,15 +7,6 @@ initSync({ module: readFileSync(new URL("./wasm/midnight_dimsum_js_bg.wasm", imp
 
 export const version = "0.1.0";
 
-/** Built-in page themes: id -> { bg, text }. */
-export const THEMES = {
-  "x-lights-out": { bg: "#000000", text: "#e7e9ea" },
-  "x-dim": { bg: "#15202b", text: "#f7f9f9" },
-  reddit: { bg: "#0e1113", text: "#d7dadc" },
-  "hn-dark": { bg: "#181a1b", text: "#d8d4cf" },
-  shiori: { bg: "#0a0a0a", text: "#ededed" },
-};
-
 const engine = new Engine();
 
 function bytesOf(data) {
@@ -31,9 +22,7 @@ function bytesOf(data) {
  */
 export function dim(image, options = {}) {
   const { width, height } = image;
-  const page = options.theme ? THEMES[options.theme] : options;
-  if (options.theme && !page) throw new Error(`unknown theme ${JSON.stringify(options.theme)}`);
-  engine.setPage(page.bg ?? "#000000", page.text ?? "#e7e9ea");
+  engine.setPage(options.background ?? "#000000", options.text ?? "#e7e9ea");
   engine.setRedFilter(!!options.redFilter);
   const data = options.inPlace ? bytesOf(image.data) : new Uint8Array(bytesOf(image.data));
   const i = engine.process(width, height, data, options._transform ?? "textInvert");

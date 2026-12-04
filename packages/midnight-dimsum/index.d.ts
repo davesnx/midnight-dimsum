@@ -1,5 +1,4 @@
 export declare const version: string;
-export declare const THEMES: Readonly<Record<string, { bg: string; text: string }>>;
 
 export interface Image {
   width: number;
@@ -9,12 +8,10 @@ export interface Image {
 }
 
 export interface Options {
-  /** Page background, "#rrggbb". Default "#000000". */
-  bg?: string;
-  /** Page text colour, "#rrggbb". Default "#e7e9ea". */
+  /** Page background behind the image, "#rrggbb". Default "#000000" (X "Lights out"). */
+  background?: string;
+  /** Page body text colour, "#rrggbb". Default "#e7e9ea" (X "Lights out"). */
   text?: string;
-  /** A built-in page instead of bg/text. */
-  theme?: "x-lights-out" | "x-dim" | "reddit" | "hn-dark" | "shiori";
   /** Measure glare on the red channel (OS red filter on). Default false. */
   redFilter?: boolean;
   /** Overwrite image.data instead of returning a copy. Default false. */
