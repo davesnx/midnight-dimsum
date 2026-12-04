@@ -17,7 +17,7 @@ function image(w, h, fn) {
   return { width: w, height: h, data };
 }
 
-test("version", () => assert.equal(version, "0.1.0"));
+test("version", () => assert.equal(version, "0.0.4"));
 
 test("a text screenshot turns dark with light text", () => {
   const img = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
