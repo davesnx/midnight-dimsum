@@ -1,6 +1,6 @@
 //! Darken bright images so they sit on a dark page.
 //!
-//! Up to 0.1.0 the algorithm was JavaScript; this crate reproduces it
+//! Up to 0.0.4 the algorithm was JavaScript; this crate reproduces it
 //! exactly (`make parity` checks the corpus against `src/` at commit 8b7a67b).
 //! Maths runs in f64 with f32 planes, like the JS did, which is why some
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
@@ -103,7 +103,7 @@ impl<'a, 's> Job<'a, 's> {
         Job {
             img,
             ctx: Context::new(settings),
-            legacy: settings.legacy_0_1_0,
+            legacy: settings.legacy_0_0_4,
             s: scratch,
         }
     }

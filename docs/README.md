@@ -3,7 +3,7 @@
 How the image-darkening algorithm got to where it is, with evidence from
 each version.
 
-- [v0.1.md](v0.1.md): **release 0.1.0**, with evidence. Changes:
+- [v0.0.4.md](v0.0.4.md): **release 0.0.4**, with evidence. Changes:
   [../CHANGES.md](../CHANGES.md).
 - [plan.md](plan.md): the problem, the approach, what is done, what is next.
 - v0.0.1: hand-written rules that pick one transform per image (`auto`);
@@ -12,8 +12,8 @@ each version.
   photos by a gain.
 - [v2-dim-whites.md](v2-dim-whites.md), v0.0.3 (`0cff30c`): no inversion, dim
   only the whites.
-- [v3-invert-text-dim.md](v3-invert-text-dim.md), v0.0.4 (`b5bd0a4`, then
-  0.1.0 at `8b7a67b`): invert text zones, dim everything on top. The current algorithm.
+- [v3-invert-text-dim.md](v3-invert-text-dim.md), v0.0.4 (`b5bd0a4`, released with
+  fixes at `8b7a67b`): invert text zones, dim everything on top. The current algorithm.
 - [evaluation.md](evaluation.md): bench numbers for each version.
 
 Algorithm versions are named v0.0.1 to v0.0.4. The code of v0.0.1 to

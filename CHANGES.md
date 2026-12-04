@@ -7,7 +7,7 @@ inverted with text capped at `brightness(.6)`; coloured pixels keep their
 lightness; photos are dimmed towards a white level that falls as the image
 gets lighter. Details and evidence:
 [docs/v3-invert-text-dim.md](docs/v3-invert-text-dim.md),
-[docs/v0.1.md](docs/v0.1.md).
+[docs/v0.0.4.md](docs/v0.0.4.md).
 
 - White enclosed by a flat graphic (the inside of a ring diagram) is page,
   so it turns black instead of a grey disk.

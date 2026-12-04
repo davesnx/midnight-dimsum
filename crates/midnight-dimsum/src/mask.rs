@@ -144,7 +144,7 @@ pub struct Region {
 pub const SEAM: usize = 2;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
-/// and "photo" (to be dimmed). See `src/mask.js` at 0.1.0 for the reasoning.
+/// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;

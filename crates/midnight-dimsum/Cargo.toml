@@ -1,6 +1,6 @@
 [package]
 name = "midnight-dimsum"
-description = "Darken bright images for dark pages (Rust port of the JS algorithm up to 0.1.0)"
+description = "Darken bright images for dark pages (Rust port of the JS algorithm up to 0.0.4)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

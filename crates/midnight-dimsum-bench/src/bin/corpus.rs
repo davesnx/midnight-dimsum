@@ -2,9 +2,9 @@
 //! transform, like `scripts/golden.mjs` does with the JS reference, and
 //! writes `<name>.json` plus `<name>.<transform>.pam` per image.
 //!
-//!   cargo run --release -p midnight-dimsum-bench --bin corpus -- [--0.1.0] IN_DIR OUT_DIR
+//!   cargo run --release -p midnight-dimsum-bench --bin corpus -- [--0.0.4] IN_DIR OUT_DIR
 //!
-//! `--0.1.0` turns off what changed since the JS reference (flat marks, the
+//! `--0.0.4` turns off what changed since the JS reference (flat marks, the
 //! colour vote, edge unmixing), for `make parity`.
 
 use std::path::Path;
@@ -16,12 +16,12 @@ use midnight_dimsum_bench::bench::process_image;
 
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
-    let reference = args.first().is_some_and(|a| a == "--0.1.0");
+    let reference = args.first().is_some_and(|a| a == "--0.0.4");
     if reference {
         args.remove(0);
     }
     let [input, output] = &args[..] else {
-        eprintln!("usage: corpus [--0.1.0] IN_DIR OUT_DIR");
+        eprintln!("usage: corpus [--0.0.4] IN_DIR OUT_DIR");
         std::process::exit(2);
     };
     fs::create_dir_all(output).unwrap();
@@ -35,7 +35,7 @@ fn main() {
     let now = || start.elapsed().as_secs_f64() * 1e3;
     let mut scratch = Scratch::new();
     let settings = Settings {
-        legacy_0_1_0: reference,
+        legacy_0_0_4: reference,
         ..Settings::default()
     };
     for path in &paths {
