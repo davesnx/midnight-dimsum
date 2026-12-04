@@ -1728,6 +1728,15 @@
     "page": "https://www.reddit.com/r/softwaregore/comments/1y5mz02/"
   },
   {
+    "id": "x-BarbudoLibertad-HYsUiROWAAATJcz",
+    "file": "x-BarbudoLibertad-HYsUiROWAAATJcz.png",
+    "source": "x.com",
+    "hint": "grey text screenshot",
+    "title": "Grey text turned bluish (6cd8f1a)",
+    "url": "https://pbs.twimg.com/media/HYsUiROWAAATJcz.png",
+    "page": "https://x.com/BarbudoLibertad/status/2128818336993579452"
+  },
+  {
     "id": "x-DanHollick-HYHcQiHW4AAFSCd",
     "file": "x-DanHollick-HYHcQiHW4AAFSCd.png",
     "source": "x.com article",
@@ -1834,5 +1843,31 @@
     "title": "What happens if P = NP? (1/12)",
     "url": "https://pbs.twimg.com/media/HYHlgkxXcAAOC01.png",
     "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-FlavioCorpa-HQbjbMnXgAA-gyF",
+    "file": "x-FlavioCorpa-HQbjbMnXgAA-gyF.jpg",
+    "source": "x.com",
+    "hint": "illustrated poster, navy title",
+    "title": "Navy title unreadable, light rim (a07a770) 1/2",
+    "url": "https://pbs.twimg.com/media/HQbjbMnXgAA-gyF.jpg",
+    "page": "https://x.com/FlavioCorpa/status/2091609497491873877"
+  },
+  {
+    "id": "x-FlavioCorpa-HQbjpKqWUAAGdp-",
+    "file": "x-FlavioCorpa-HQbjpKqWUAAGdp-.jpg",
+    "source": "x.com",
+    "hint": "poster with navy text on white",
+    "title": "Navy text unreadable, light rim (a07a770) 2/2",
+    "url": "https://pbs.twimg.com/media/HQbjpKqWUAAGdp-.jpg",
+    "page": "https://x.com/FlavioCorpa/status/2091609497491873877"
+  },
+  {
+    "id": "x-avatar-mrHAHBkI",
+    "file": "x-avatar-mrHAHBkI.jpg",
+    "source": "x.com",
+    "hint": "duotone portrait, white shirt touching the border",
+    "title": "Profile picture: half the shirt turned black (fa2ce9f)",
+    "url": "https://pbs.twimg.com/profile_images/2054278130517319680/mrHAHBkI_400x400.jpg"
   }
 ]
