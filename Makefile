@@ -24,6 +24,7 @@ REF          := 0.1.0
 REF_DIR      := target/js-ref
 GOLDEN_JS    := target/golden-js
 GOLDEN_RS    := target/golden-rust
+GOLDEN_NOW   := target/golden-now
 PKG_JS       := packages/midnight-dimsum
 WASM_JS      := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
 EXT          := extension/src
@@ -129,6 +130,8 @@ pkg: ## Build the midnight-dimsum JS package (wasm) into packages/midnight-dimsu
 
 .PHONY: pkg-test
 pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
+	rm -rf $(GOLDEN_NOW)
+	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(GOLDEN_NOW)
 	cd $(PKG_JS) && node --test 'test/*.test.js'
 	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi
 

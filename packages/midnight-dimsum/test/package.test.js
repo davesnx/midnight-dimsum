@@ -1,6 +1,6 @@
 // Runs the package the way a host does. The corpus test compares textInvert
-// with the JS reference of tag 0.1.0 (`make golden` writes target/golden-js);
-// it is skipped when the corpus or the goldens are missing.
+// with the Rust crate's output (`make pkg-test` writes target/golden-now);
+// it is skipped when the corpus or that output is missing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
@@ -29,23 +29,34 @@ test("a text screenshot turns dark with light text", () => {
   assert.equal(img.data[0], 255, "input untouched");
 });
 
-test("inPlace, Buffer input, theme", () => {
+test("inPlace, Buffer input", () => {
   const img = image(64, 64, () => [240, 240, 240]);
   const data = Buffer.from(img.data.buffer);
-  const r = dim({ width: 64, height: 64, data }, { theme: "x-dim", inPlace: true });
+  const r = dim({ width: 64, height: 64, data }, { inPlace: true });
   assert.equal(r.data.buffer, data.buffer, "no copy");
   assert.ok(data[0] < 240);
-  assert.throws(() => dim(img, { theme: "nope" }), /unknown theme/);
+});
+
+test("the default page is X Lights out", () => {
+  const img = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
+  const lightsOut = dim(img, { background: "#000000", text: "#e7e9ea" });
+  assert.deepEqual(dim(img).data, lightsOut.data);
+});
+
+test("background sets the colour the paper turns into", () => {
+  const img = image(200, 120, (x, y) => (y % 12 < 3 && x > 10 && x < 190 ? [0, 0, 0] : [255, 255, 255]));
+  const r = dim(img, { background: "#15202b", text: "#f7f9f9" });
+  assert.deepEqual([...r.data.subarray(0, 3)], [0x15, 0x20, 0x2b]);
 });
 
 test("bad input throws", () => {
   assert.throws(() => dim({ width: 10, height: 10, data: new Uint8Array(3) }), /buffer must be/);
-  assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { bg: "red" }), /bad colour/);
+  assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { background: "red" }), /bad colour/);
 });
 
 const pam = `${root}corpus/pam`;
-const golden = `${root}target/golden-js`;
-test("matches the 0.1.0 reference on the corpus", { skip: !existsSync(pam) || !existsSync(golden) }, () => {
+const golden = `${root}target/golden-now`;
+test("matches the Rust crate on the corpus", { skip: !existsSync(pam) || !existsSync(golden) }, () => {
   let n = 0;
   for (const f of readdirSync(pam).filter((f) => f.endsWith(".pam"))) {
     const ref = `${golden}/${f.replace(/\.pam$/, ".textInvert.pam")}`;

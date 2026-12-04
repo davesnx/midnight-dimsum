@@ -4,7 +4,7 @@
 //! metrics), this is the small API a host needs: set the page, set a few
 //! settings, process RGBA8 in place. `packages/midnight-dimsum/` wraps it.
 
-use midnight_dimsum::{Note, Rgb8, Rgba, Scratch, Settings, THEMES, Transform};
+use midnight_dimsum::{Note, Rgb8, Rgba, Scratch, Settings, Transform};
 use wasm_bindgen::prelude::*;
 
 /// One per thread or worker. Keeps its scratch buffers between images.
@@ -68,21 +68,9 @@ impl Engine {
 
     /// Page colours as "#rrggbb".
     #[wasm_bindgen(js_name = setPage)]
-    pub fn set_page(&mut self, bg: &str, text: &str) -> Result<(), JsError> {
-        self.settings.bg = parse_hex(bg)?;
+    pub fn set_page(&mut self, background: &str, text: &str) -> Result<(), JsError> {
+        self.settings.bg = parse_hex(background)?;
         self.settings.text = parse_hex(text)?;
-        Ok(())
-    }
-
-    /// One of the built-in themes ("x-lights-out", "x-dim", "reddit", "hn-dark", "shiori").
-    #[wasm_bindgen(js_name = setTheme)]
-    pub fn set_theme(&mut self, id: &str) -> Result<(), JsError> {
-        let t = THEMES
-            .iter()
-            .find(|t| t.id == id)
-            .ok_or_else(|| JsError::new(&format!("unknown theme {id:?}")))?;
-        self.settings.bg = t.bg;
-        self.settings.text = t.text;
         Ok(())
     }
 
