@@ -968,6 +968,19 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
             },
         )
     };
+    if region.stats.is_page && !s.legacy_0_1_0 {
+        // Solid ink (a filled button) inverts to a large light area: it
+        // drops to the mostly-white level, which text keeps only for
+        // readability.
+        let k = srgb_to_linear(s.white_mostly) / srgb_to_linear(s.white);
+        let [br, bg, bb] = ctx.bg_lin;
+        let o = &mut out.planes;
+        for i in (0..n).filter(|&i| region.solid[i] != 0) {
+            o.r[i] = (br + k * (o.r[i] as f64 - br)) as f32;
+            o.g[i] = (bg + k * (o.g[i] as f64 - bg)) as f32;
+            o.b[i] = (bb + k * (o.b[i] as f64 - bb)) as f32;
+        }
+    }
     out.note = Some(Note::TextInvert {
         text_zone: region.stats.is_page.then_some(region.stats.closed_frac),
         light_share,
