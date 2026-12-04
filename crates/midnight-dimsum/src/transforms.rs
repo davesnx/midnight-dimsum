@@ -441,8 +441,15 @@ fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
     let mut lr = bg_l + t * (tx_l - bg_l);
     if w > 0.0 {
         // Colourful pixels keep their own lightness (capped at the text
-        // level): inverting a mid-tone colour only makes it muddier.
-        lr = (1.0 - w) * lr + w * li.min(tx_l);
+        // level): inverting a mid-tone colour only makes it muddier. A dark
+        // colour is ink and takes the inverted lightness, so it stays
+        // readable on the dark page.
+        let own = if ctx.settings.legacy_0_1_0 {
+            li
+        } else {
+            li.max(lr)
+        };
+        lr = (1.0 - w) * lr + w * own.min(tx_l);
     }
     // A near-grey pixel takes the page's colours only: its faint own tint
     // added to the page's would tint grey text.

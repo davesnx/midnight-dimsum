@@ -380,6 +380,28 @@ fn page_region_rejects_a_white_shirt_touching_the_border_with_a_small_badge() {
     assert!(!region(&shirt).stats.is_page);
 }
 
+/// textInvert lightens dark coloured text and keeps its hue
+#[test]
+fn text_invert_lightens_dark_coloured_text_and_keeps_its_hue() {
+    let img = image(200, 120, |x, y| {
+        if y % 12 < 6 && x > 10 && x < 190 {
+            rgb(0x00, 0x2b, 0x73)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let i = 4 * (2 * 200 + 100);
+    let c = |k: usize| DECODE[r.rgba[i + k] as usize] as f64;
+    let y = luminance(c(0), c(1), c(2));
+    assert!(y > 0.08, "readable on black: luminance {y}");
+    assert!(
+        c(2) > c(1) && c(1) > c(0),
+        "still blue: {:?}",
+        &r.rgba[i..i + 3]
+    );
+}
+
 /// textInvert turns slightly tinted grey text into the page's own grey
 #[test]
 fn text_invert_drops_the_faint_tint_of_grey_text() {
