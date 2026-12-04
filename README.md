@@ -1,5 +1,7 @@
 # Midnight Dimsum
 
+**In development.** Nothing is published (no npm package, extension or app store release) until the algorithm reaches release quality.
+
 A bench for darkening bright images on dark pages, so that a white
 screenshot in a night-time feed stops waking you up. It compares transforms
 on real feed images, scores them, and records which result you pick as best,

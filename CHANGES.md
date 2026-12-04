@@ -1,5 +1,7 @@
 # Changes
 
+**In development.** These versions are internal; nothing is published (no npm package, extension or app store release) until the algorithm reaches release quality.
+
 ## 0.0.4 (2026-11-27)
 
 "Invert text + dim" (`textInvert`). Text zones (v0.0.2's page mask) are
