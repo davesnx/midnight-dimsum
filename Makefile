@@ -156,5 +156,5 @@ extension: pkg ## Build the browser extension into extension/src/ (load it unpac
 	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS)
 
 .PHONY: extension-check
-extension-check: extension ## Run the extension's Playwright tests in Chromium and Firefox
+extension-check: extension ## Run the extension's Playwright tests in Chromium
 	cd extension && npm ci --no-audit --no-fund && npm test

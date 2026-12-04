@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { dim } from "../../packages/midnight-dimsum/index.js";
-import { bounded, launchChromium, launchFirefox } from "./browsers.js";
+import { bounded, launchChromium } from "./browsers.js";
 import { BLACK, DIM, IMAGES, OVERLAY, serve } from "./fixtures.js";
 
 for (const [name, launch] of [
   ["chromium", launchChromium],
-  ["firefox", launchFirefox],
 ]) {
   describe(name, () => {
     let server;
@@ -435,6 +434,31 @@ for (const [name, launch] of [
         await tab.evaluate(() => document.documentElement.classList.add("dark"));
         await tab.waitForFunction(() => document.getElementById("th").getAttribute("data-md") === "done");
         expectDimmed(await shown(tab, "#th"), "screenshot.png", BLACK);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("hover tint on the post (as on X): the image stays visible during and after hover", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("xhover");
+        await settle(tab);
+        await tab.evaluate(() => {
+          window.__hidden = 0;
+          const tick = () => {
+            if (getComputedStyle(document.getElementById("xbg")).opacity === "0") window.__hidden++;
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        for (let i = 0; i < 3; i++) {
+          await tab.hover("#xbg");
+          await tab.waitForTimeout(800);
+          await tab.mouse.move(1000, 700);
+          await tab.waitForTimeout(800);
+        }
+        assert.equal(await tab.evaluate(() => window.__hidden), 0, "frames with the image hidden");
+        assert.equal(await tab.evaluate(() => window.__removed), 0);
+        assert.deepEqual(await tab.evaluate(() => window.__flashes), []);
+        expectDimmed(await shown(tab, "#xbg"), "photo.png", BLACK);
         await bounded(tab.close(), "closing the tab");
       });
 

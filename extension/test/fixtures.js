@@ -309,6 +309,28 @@ export function pages(imageOrigin) {
       ${post(null, `<img id="n" src="${u("screenshot.png", "?nocors")}" data-expect="any" alt="">`)}
       ${post(null, `<img id="y" src="/same/screenshot.png?cookies" data-expect="any" alt="">`)}
     </body></html>`,
+    xhover: `${head("xhover")}
+      <style>
+        .tweet { padding: 12px 16px; transition-property: background-color, box-shadow; transition-duration: 0.2s; }
+        .tweet.hovered { background-color: rgba(255, 255, 255, 0.03); }
+        .tweet a { color: inherit; text-decoration: none; }
+        .media { position: relative; width: 600px; height: 400px; overflow: hidden; border-radius: 16px; }
+        .fill { position: absolute; inset: 0; background-size: cover; background-repeat: no-repeat; background-position: center; }
+        .media img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; z-index: -1; }
+      </style>
+      <div data-testid="cellInnerDiv"><article id="tweet" class="tweet" data-testid="tweet">
+        <p>A post with a photo.</p>
+        <a href="#photo"><div class="media" aria-label="Image">
+          <div id="xbg" class="fill" data-expect="dim" style="background-image: url(&quot;${u("photo.png", "?xhover")}&quot;)"></div>
+          <img id="ximg" src="${u("photo.png", "?xhover")}" alt="Image" draggable="true" data-expect="any">
+        </div></a>
+      </article></div>
+      <script>
+        const tweet = document.getElementById("tweet");
+        tweet.addEventListener("mouseenter", () => tweet.classList.add("hovered"));
+        tweet.addEventListener("mouseleave", () => tweet.classList.remove("hovered"));
+      </script>
+    </body></html>`,
     away: `${head("away")}
       ${post(null, `<img id="slow" src="${u("photo.png", "?delay=1500&away")}" data-expect="any" alt="">`)}
     </body></html>`,

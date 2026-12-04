@@ -1,26 +1,24 @@
-# Midnight Dimsum for Chrome and Firefox
+# Midnight Dimsum extension
 
-Dims bright images on dark pages, in the page, with the Midnight Dimsum
+A Chromium extension to test the algorithm on real pages. It dims bright
+images on dark pages, in the page, with the Midnight Dimsum
 core compiled to WebAssembly. Nothing leaves the browser. The extension
 only dims images the page could read itself: it downloads each image again
 from the page, as the page's own script could (`fetch` with CORS and the
 page's credentials rule), and skips it when that is refused.
 
-## Build and load
+## Build
 
 ```
 make extension
 ```
 
-- Chrome: `chrome://extensions`, Developer mode, Load unpacked,
-  `extension/src`.
-- Firefox 127 or later: `about:debugging#/runtime/this-firefox`, Load
-  Temporary Add-on, `extension/src/manifest.json`.
+The output is `extension/src`.
 
 The toolbar button switches the current site off and on, and tells the
 algorithm that a red screen filter is on.
 
-`make extension-check` runs the Playwright tests in Chromium and Firefox.
+`make extension-check` runs the Playwright tests in Chromium.
 
 ## Known limits
 
@@ -33,7 +31,7 @@ algorithm that a red screen filter is on.
 - Each processed image is downloaded a second time, as a CORS request from
   the page. A server that answers it with another picture of the same size
   gives a dimmed copy of that picture.
-- In Chrome, pages whose Content Security Policy blocks `data:` images are
+- Pages whose Content Security Policy blocks `data:` images are
   not dimmed.
 - A page is dark when an element behind the image has a dark background
   colour. Pages dark only through `color-scheme`, a gradient, or a backdrop
@@ -43,8 +41,7 @@ algorithm that a red screen filter is on.
   16 MB or 64 megapixels are left as they are.
 - A page that keeps undoing the extension's changes to an image gets the
   original back after 5 tries.
-- After the extension is reloaded or disabled in Chrome, open tabs show new
+- After the extension is reloaded or disabled, open tabs show new
   images undimmed until they are reloaded.
 - Not active in private windows.
 - Printing prints the dimmed images.
-- Safari is not tested.

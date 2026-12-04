@@ -6,8 +6,7 @@
   "permissions": ["storage"],
   "incognito": "not_allowed",
   "background": {
-    "service_worker": "background.js",
-    "scripts": ["wasm/midnight_dimsum_js.js", "background.js"]
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -23,12 +22,5 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "midnight-dimsum@localhost",
-      "strict_min_version": "127.0",
-      "data_collection_permissions": { "required": ["none"] }
-    }
   }
 }
