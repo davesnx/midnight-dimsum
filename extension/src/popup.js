@@ -1,4 +1,4 @@
-const api = globalThis.browser ?? globalThis.chrome;
+const api = chrome;
 const [tab] = await api.tabs.query({ active: true, currentWindow: true });
 const host = tab ? await api.tabs.sendMessage(tab.id, { type: "host" }).catch(() => "") : "";
 const site = document.getElementById("site");

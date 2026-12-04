@@ -1,6 +1,6 @@
-if (typeof importScripts === "function") importScripts("wasm/midnight_dimsum_js.js");
+importScripts("wasm/midnight_dimsum_js.js");
 
-const api = globalThis.browser ?? globalThis.chrome;
+const api = chrome;
 const MIN_SIDE = 64;
 const MAX_PIXELS = 4 * 1024 * 1024;
 const MAX_DECODE = 64 * 1024 * 1024;

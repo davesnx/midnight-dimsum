@@ -1,5 +1,5 @@
 (() => {
-  const api = globalThis.browser ?? globalThis.chrome;
+  const api = chrome;
   const MIN_SIDE = 64;
   const DARK = 0.35;
   const CONTRAST = 0.25;
@@ -251,13 +251,16 @@
 
   function redo(el, r, bySite) {
     if (bySite && overCap(el, r)) return;
-    if (r.applied !== null) unapply(el, r);
+    const keep = !bySite && r.applied !== null && pageOf(el) !== null;
+    if (r.applied !== null && !keep) unapply(el, r);
     r.gen++;
     r.sig = null;
     r.page = null;
     r.busy = true;
-    r.src = el.localName === "img" ? null : (background(el)?.url ?? null);
-    el.removeAttribute("data-md");
+    if (!keep) {
+      r.src = el.localName === "img" ? null : (background(el)?.url ?? null);
+      el.removeAttribute("data-md");
+    }
     io.unobserve(el);
     io.observe(el);
   }
@@ -309,13 +312,17 @@
     try {
       if (blocked || el.isContentEditable || document.designMode === "on") return;
       const isImg = el.localName === "img";
+      if (isImg) r.sig = signature(el);
+      if (!pageOf(el)) {
+        r.page = pageKey(null);
+        return;
+      }
       let src;
       let layer = null;
-      if (isImg) {
-        r.sig = signature(el);
-        src = await loaded(el);
-      } else {
+      if (isImg) src = await loaded(el);
+      else {
         layer = background(el);
+        if (layer && r.applied !== null && layer.url === r.applied) layer = { token: r.token, url: r.src };
         src = layer?.url;
         if (src && !(await pageFetched(el, src))) return;
       }
@@ -344,7 +351,10 @@
     } catch {
       state = "skip";
     } finally {
-      if (r.gen === gen) mark(el, blocked ? "skip" : state);
+      if (r.gen === gen) {
+        if (state !== "done" && r.applied !== null) unapply(el, r);
+        mark(el, blocked ? "skip" : state);
+      }
     }
   }
 

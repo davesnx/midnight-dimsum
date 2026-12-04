@@ -1,4 +1,4 @@
-import { launchChromium, launchFirefox } from "./browsers.js";
+import { launchChromium } from "./browsers.js";
 import { serve } from "./fixtures.js";
 
 const pct = (xs, p) => xs.toSorted((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((xs.length * p) / 100))];
@@ -6,7 +6,6 @@ const fmt = (xs) => `n=${xs.length} p50=${pct(xs, 50).toFixed(1)} p95=${pct(xs, 
 
 for (const [name, launch] of [
   ["chromium", launchChromium],
-  ["firefox", launchFirefox],
 ]) {
   for (const on of [false, true]) {
     const server = await serve();
