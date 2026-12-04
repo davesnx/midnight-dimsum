@@ -1,4 +1,4 @@
-//! The page an image sits on. Ported from `src/context.js` (tag 0.1.0).
+//! The page an image sits on. Ported from `src/context.js` (commit 8b7a67b).
 //!
 //! Every target is relative to the page: the eye is adapted to it.
 

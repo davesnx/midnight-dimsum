@@ -1,4 +1,4 @@
-//! Image features and classifiers. Ported from `src/analyze.js` (tag 0.1.0).
+//! Image features and classifiers. Ported from `src/analyze.js` (commit 8b7a67b).
 //!
 //! - Chromium's DarkModeImageClassifier (`dark_mode_image_classifier.cc` and
 //!   the tfNative net in `darkmode/darkmode_classifier.cc`, Chromium main

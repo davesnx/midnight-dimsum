@@ -1,8 +1,8 @@
 // Runs the JS reference pipeline on every PAM image, like the Rust corpus
 // runner (crates/midnight-dimsum-bench/src/bin/corpus.rs), writing <name>.json and
-// <name>.<transform>.pam per image. The reference is src/ at tag 0.1.0:
+// <name>.<transform>.pam per image. The reference is src/ at commit 8b7a67b:
 //
-//   git archive 0.1.0 src | tar -x -C target/js-ref
+//   git archive 8b7a67b src | tar -x -C target/js-ref
 //   node scripts/golden.mjs target/js-ref/src corpus/pam target/golden-js
 
 import { readdirSync, mkdirSync, writeFileSync } from "node:fs";

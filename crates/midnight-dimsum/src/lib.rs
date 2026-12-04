@@ -1,7 +1,7 @@
 //! Darken bright images so they sit on a dark page.
 //!
 //! Up to 0.1.0 the algorithm was JavaScript; this crate reproduces it
-//! exactly (`make parity` checks the corpus against `src/` at tag 0.1.0).
+//! exactly (`make parity` checks the corpus against `src/` at commit 8b7a67b).
 //! Maths runs in f64 with f32 planes, like the JS did, which is why some
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
 //!

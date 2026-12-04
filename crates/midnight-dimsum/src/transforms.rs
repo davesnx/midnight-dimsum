@@ -1,5 +1,5 @@
 //! Image transforms on linear planes. Ported from `src/transforms.js`
-//! (tag 0.1.0). Each takes linear planes and a context and returns new
+//! (commit 8b7a67b). Each takes linear planes and a context and returns new
 //! linear planes; alpha is kept.
 //!
 //! Baselines reproduce what shipping software does; candidates are ours.

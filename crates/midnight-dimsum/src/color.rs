@@ -1,4 +1,4 @@
-//! Colour maths shared by every transform. Ported from `src/color.js` (tag 0.1.0).
+//! Colour maths shared by every transform. Ported from `src/color.js` (commit 8b7a67b).
 //!
 //! Spaces: "encoded" sRGB 0..1, "linear" light 0..1 (luminance lives here),
 //! and OKLab with Ottosson's toe lightness L_r.

@@ -1,7 +1,7 @@
 // Compares two corpus runs (scripts/golden.mjs, or the Rust corpus runner):
 // pixels within ±1 per channel, numbers within a relative 1e-9 (absolute
 // 1e-12), strings and booleans equal. Timings (ms, analyseMs) are ignored.
-// The JS reference (tag 0.1.0) also has v0.0.1 (`auto`, with its per-image
+// The JS reference (commit 8b7a67b) also has v0.0.1 (`auto`, with its per-image
 // `decision`), v0.0.2 (`night`) and v0.0.3 (`whites`), which Rust no longer
 // has: those outputs are skipped in the first run, and only there.
 // Exit 1 on any difference.

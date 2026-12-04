@@ -19,8 +19,8 @@ export ANDROID_HOME
 
 WASM         := target/wasm32-unknown-unknown/wasm/midnight_dimsum_bench.wasm
 PKG          := bench/pkg
-# The JS reference: src/ as released in 0.1.0, before the port to Rust.
-REF          := 0.1.0
+# The JS reference: src/ as released in 0.1.0 (commit 8b7a67b), before the port to Rust.
+REF          := 8b7a67bec4f29dcd107ae00dc363d7f1a6d7dada
 REF_DIR      := target/js-ref
 GOLDEN_JS    := target/golden-js
 GOLDEN_RS    := target/golden-rust
@@ -106,7 +106,7 @@ $(GOLDEN_JS): | $(REF_DIR)/src $(PAM_DIR)
 	node scripts/golden.mjs $(REF_DIR)/src $(PAM_DIR) $(GOLDEN_JS)
 
 .PHONY: golden
-golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
+golden: $(GOLDEN_JS) ## Run the JS reference (commit 8b7a67b) on the corpus once
 
 .PHONY: parity
 parity: $(GOLDEN_JS) ## Compare Rust with the JS reference on the corpus: pixels, features, metrics

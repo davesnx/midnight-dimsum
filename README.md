@@ -27,12 +27,12 @@ Drop your own images into `corpus/images/`; they show up with source "local".
 
 ## Reference
 
-Up to 0.1.0 the algorithm was JavaScript (`src/` at tag `0.1.0`). The Rust
+Up to 0.1.0 the algorithm was JavaScript (`src/` at commit `8b7a67b`). The Rust
 port reproduced it exactly: on the 204-image corpus every output of all 12
 transforms was identical to the JS, and every feature, decision and metric
 matched to 1e-12. Versions v0.0.1 to v0.0.3 have since been removed from
 Rust. `make parity` re-checks the 9 transforms that remain: it runs `src/`
-from the tag (`git archive 0.1.0 src`) and the Rust code on `corpus/pam/`,
+from the tag (`git archive 8b7a67b src`) and the Rust code on `corpus/pam/`,
 and compares their outputs, features, Chromium verdicts and metrics. It
 skips the JS outputs of the removed versions. Once the algorithm changes in
 Rust, parity holds only for the unchanged transforms; update the reference

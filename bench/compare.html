@@ -34,7 +34,7 @@
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;
   document.getElementById("title").textContent = `Original → ${transforms.map(nameOf).join(" | ")}`;
   // ?before=<dir> adds a column from an older JS copy of the algorithm kept
-  // under .workplace/<dir>/src (e.g. `git archive 0.1.0 src`; JS up to 0.1.0).
+  // under .workplace/<dir>/src (e.g. `git archive 8b7a67b src`; JS up to 0.1.0).
   const beforeDir = q.get("before");
   const before = beforeDir && /^[\w.-]+$/.test(beforeDir)
     ? await import(`/.workplace/${beforeDir}/src/pipeline.js`)
