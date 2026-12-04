@@ -71,6 +71,7 @@
         token: null,
         css: null,
         value: null,
+        original: false,
       };
       records.set(el, r);
     }
@@ -134,6 +135,7 @@
     document.addEventListener("transitionend", (e) => retheme([e.target]), true);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => retheme([document]));
     addEventListener("resize", resize);
+    debug();
     scan(document.documentElement);
   }
 
@@ -220,7 +222,7 @@
         if (el.matches(SELECTOR) && !el.hasAttribute("data-md")) mark(el, "skip");
         return;
       }
-      if (r.applied !== null && url === r.applied) return;
+      if (r.applied !== null && url === (r.original ? r.src : r.applied)) return;
       if (url !== null && url === r.src) {
         if (r.applied !== null && !overCap(el, r)) paint(el, r);
         return;
@@ -281,6 +283,12 @@
 
   function paint(el, r) {
     if (el.localName === "img") {
+      if (r.original) {
+        el.style.removeProperty("content");
+        r.css = null;
+        r.value = "";
+        return;
+      }
       if (!el.naturalWidth) return;
       const value = `image-set(url("${r.applied}") ${r.width / el.naturalWidth}x)`;
       if (value === r.css && el.style.getPropertyValue("content") === r.value) return;
@@ -289,8 +297,10 @@
       r.value = el.style.getPropertyValue("content");
     } else {
       const layer = background(el);
-      if (layer && layer.url !== r.applied)
-        el.style.backgroundImage = el.style.backgroundImage.replace(layer.token, () => `url("${r.applied}")`);
+      if (layer && layer.url !== (r.original ? r.src : r.applied))
+        el.style.backgroundImage = el.style.backgroundImage.replace(layer.token, () =>
+          r.original ? r.token : `url("${r.applied}")`,
+        );
     }
   }
 
@@ -299,11 +309,90 @@
     r.applied = null;
     r.css = null;
     r.value = null;
+    r.original = false;
     if (el.localName === "img") el.style.removeProperty("content");
     else {
       const layer = background(el);
       if (layer?.url === applied) el.style.backgroundImage = el.style.backgroundImage.replace(layer.token, () => r.token);
     }
+  }
+
+  function toggle(el) {
+    const r = records.get(el);
+    if (!r?.applied || el.getAttribute("data-md") !== "done") return;
+    r.original = !r.original;
+    paint(el, r);
+  }
+
+  function debug() {
+    let host = null;
+    let button = null;
+    let target = null;
+    let x = -1;
+    let y = -1;
+    let frame = 0;
+    const place = () => {
+      if (!target) {
+        if (button) button.style.display = "none";
+        return;
+      }
+      if (!host) {
+        host = document.createElement("midnight-dimsum");
+        const root = host.attachShadow({ mode: "closed" });
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+          :host { all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important; width: 0 !important; height: 0 !important; z-index: 2147483647 !important; }
+          button { all: initial; position: absolute; transform: translateX(-100%); padding: 2px 6px; border: 1px solid #fff8; border-radius: 4px; background: #000c; color: #fff; font: 12px/16px system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+        `);
+        root.adoptedStyleSheets = [sheet];
+        button = document.createElement("button");
+        root.append(button);
+      }
+      if (!host.isConnected) document.documentElement.append(host);
+      const original = records.get(target).original;
+      const b = target.getBoundingClientRect();
+      button.textContent = original ? "original" : "dimmed";
+      button.title = original ? "Show the dimmed image" : "Show the original image";
+      button.style.left = `${b.right - 6}px`;
+      button.style.top = `${b.top + 6}px`;
+      button.style.display = "block";
+    };
+    const hover = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        target =
+          document
+            .elementsFromPoint(x, y)
+            .find(
+              (el) => el.getAttribute("data-md") === "done" && records.get(el)?.applied && getComputedStyle(el).opacity !== "0",
+            ) ?? null;
+        place();
+      });
+    };
+    addEventListener(
+      "pointermove",
+      (e) => {
+        x = e.clientX;
+        y = e.clientY;
+        hover();
+      },
+      { capture: true, passive: true },
+    );
+    addEventListener("scroll", hover, { capture: true, passive: true });
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick"])
+      addEventListener(
+        type,
+        (e) => {
+          if (!host || e.target !== host) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (type !== "click" || !target) return;
+          toggle(target);
+          place();
+        },
+        true,
+      );
   }
 
   async function handle(el, gen) {

@@ -106,6 +106,41 @@ for (const [name, launch] of [
       assert.notDeepEqual(bytes, IMAGES[image].data, `${image} is unchanged`);
     }
 
+    async function debugButton(tab) {
+      const cdp = await browser.context.newCDPSession(tab);
+      try {
+        const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+        const find = (n) =>
+          n.nodeName === "BUTTON" ? n : [...(n.children ?? []), ...(n.shadowRoots ?? [])].reduce((f, c) => f ?? find(c), null);
+        const html = root.children.find((n) => n.localName === "html");
+        const host = html.children?.find((n) => n.localName === "midnight-dimsum");
+        const node = host && find(host);
+        if (!node) return null;
+        const box = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId }).catch(() => null);
+        if (!box) return null;
+        const [left, top, right, , , bottom] = box.model.border;
+        return { text: node.children?.[0]?.nodeValue, left, top, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
+      } finally {
+        await cdp.detach();
+      }
+    }
+
+    async function waitButton(tab, ready) {
+      for (let i = 0; i < 50; i++) {
+        const got = await debugButton(tab);
+        if (got && ready(got)) return got;
+        await tab.waitForTimeout(100);
+      }
+      throw new Error(`debug button: ${JSON.stringify(await debugButton(tab))}`);
+    }
+
+    async function expectCorner(tab, button, selector) {
+      const rect = await tab.$eval(selector, (el) => el.getBoundingClientRect().toJSON());
+      assert.ok(button.right <= rect.right && button.right > rect.right - 20, `right ${button.right} vs ${rect.right}`);
+      assert.ok(button.top >= rect.top && button.top < rect.top + 20, `top ${button.top} vs ${rect.top}`);
+      assert.equal(await tab.evaluate(([x, y]) => document.elementFromPoint(x, y).localName, [button.x, button.y]), "midnight-dimsum");
+    }
+
     async function scrollThrough(tab) {
       await tab.evaluate(async () => {
         for (let y = 0; y <= document.body.scrollHeight; y += 500) {
@@ -545,6 +580,80 @@ for (const [name, launch] of [
         const tab = await open("xhtml");
         await tab.waitForTimeout(1000);
         assert.equal(await tab.$eval("#xh", (el) => getComputedStyle(el).opacity), "1");
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("debug button (as on X): the original in place of the dimmed image, and back, without the page's link or handlers", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("xhover");
+        await settle(tab);
+        await tab.evaluate(() => {
+          window.__events = [];
+          const a = document.querySelector("a");
+          for (const t of [window, document, document.body, document.getElementById("tweet"), a])
+            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+              for (const capture of [true, false]) t.addEventListener(type, () => window.__events.push(type), capture);
+        });
+        assert.equal(await debugButton(tab), null);
+        await tab.hover("#xbg");
+        let button = await waitButton(tab, (b) => b.text === "dimmed");
+        await expectCorner(tab, button, "#xbg");
+        await tab.mouse.click(button.x, button.y);
+        button = await waitButton(tab, (b) => b.text === "original");
+        const got = await shown(tab, "#xbg");
+        assert.equal(got.state, "done");
+        assert.match(got.url, /^url\("http:\/\/[^"]*\/img\/photo\.png\?xhover"\)$/);
+        assert.equal(await tab.evaluate(() => location.hash), "");
+        assert.deepEqual(await tab.evaluate(() => window.__events), []);
+        for (let i = 0; i < 15; i++) {
+          await tab.mouse.click(button.x, button.y);
+          await tab.waitForTimeout(100);
+        }
+        await waitButton(tab, (b) => b.text === "dimmed");
+        expectDimmed(await shown(tab, "#xbg"), "photo.png", BLACK);
+        assert.equal(await tab.evaluate(() => location.hash), "");
+        assert.deepEqual(await tab.evaluate(() => window.__events), []);
+        assert.equal(await tab.evaluate(() => window.__removed), 0);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("debug button on an <img>: the original survives a resize, and toggles are not page changes", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("reuse");
+        await settle(tab);
+        await tab.hover("#slot");
+        let button = await waitButton(tab, (b) => b.text === "dimmed");
+        await expectCorner(tab, button, "#slot");
+        await tab.mouse.click(button.x, button.y);
+        button = await waitButton(tab, (b) => b.text === "original");
+        assert.deepEqual(await original(tab, "#slot"), { ...ORIGINAL_IMG, state: "done" });
+        await tab.setViewportSize({ width: 900, height: 700 });
+        await tab.waitForTimeout(300);
+        assert.deepEqual(await original(tab, "#slot"), { ...ORIGINAL_IMG, state: "done" });
+        await tab.setViewportSize({ width: 1280, height: 720 });
+        for (let i = 0; i < 15; i++) {
+          await tab.mouse.click(button.x, button.y);
+          await tab.waitForTimeout(100);
+        }
+        await waitButton(tab, (b) => b.text === "dimmed");
+        expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK);
+        assert.equal(await tab.evaluate(() => window.__removed), 0);
+        await bounded(tab.close(), "closing the tab");
+      });
+
+      test("debug button follows the image under the pointer while the page scrolls", { timeout: 120000 }, async () => {
+        await browser.storage({});
+        const tab = await open("feed");
+        await scrollThrough(tab);
+        await settle(tab);
+        await tab.evaluate(() => window.scrollTo(0, 0));
+        await tab.hover("#photo-bg");
+        await expectCorner(tab, await waitButton(tab, () => true), "#photo-bg");
+        const before = await tab.$eval("#photo-bg", (el) => el.getBoundingClientRect().top);
+        await tab.mouse.wheel(0, 150);
+        await tab.waitForFunction((y) => document.getElementById("photo-bg").getBoundingClientRect().top < y - 100, before);
+        const top = await tab.$eval("#photo-bg", (el) => el.getBoundingClientRect().top);
+        await expectCorner(tab, await waitButton(tab, (b) => b.top < top + 20), "#photo-bg");
         await bounded(tab.close(), "closing the tab");
       });
 
