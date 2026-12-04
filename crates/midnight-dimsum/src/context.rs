@@ -46,9 +46,6 @@ pub struct Settings {
     pub dark_max: f64,
     /// White level of an image that is (almost) all light, as a brightness() factor.
     pub white_mostly: f64,
-    /// Reproduce 0.0.4 (`make parity`): no flat marks or colour vote in the
-    /// page mask, and kept colours without edge unmixing in `invert_range`.
-    pub legacy_0_0_4: bool,
 }
 
 impl Default for Settings {
@@ -64,7 +61,6 @@ impl Default for Settings {
             white: 0.6,
             dark_max: 0.8,
             white_mostly: 0.4,
-            legacy_0_0_4: false,
         }
     }
 }

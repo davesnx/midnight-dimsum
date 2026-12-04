@@ -669,18 +669,6 @@ fn text_invert_treats_flat_chart_bars_of_one_colour_alike() {
     };
     let first = at(40, 179);
     assert_eq!(first.0, 1, "bars are ink");
-    // `legacy_0_0_4` brings back 0.0.4's split: tall bars dimmed as photo.
-    let legacy = Settings {
-        legacy_0_0_4: true,
-        ..ctx
-    };
-    let old = process(&img, &legacy, Transform::TextInvert, 0.3);
-    let px = |x: usize, y: usize| &old.rgba[(y * 300 + x) * 4..(y * 300 + x) * 4 + 3];
-    assert_ne!(
-        px(47, 175),
-        px(207, 175),
-        "0.0.4 splits the short and the tall bar"
-    );
     // Every pixel of every bar, edges included, comes out the same.
     for (k, &bar) in heights.iter().enumerate() {
         for y in 180 - bar..180 {

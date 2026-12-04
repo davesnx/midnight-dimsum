@@ -375,7 +375,6 @@ pub fn invert_range(
     out.reset_like(p);
     if let Some(region) = region
         && ctx.keep_color
-        && !ctx.settings.legacy_0_0_4
         && region.stats.is_page
     {
         return invert_range_unmixed(p, lab, ctx, region, out);
@@ -410,20 +409,11 @@ fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
         // level): inverting a mid-tone colour only makes it muddier. A dark
         // colour is ink and takes the inverted lightness, so it stays
         // readable on the dark page.
-        let own = if ctx.settings.legacy_0_0_4 {
-            li
-        } else {
-            li.max(lr)
-        };
-        lr = (1.0 - w) * lr + w * own.min(tx_l);
+        lr = (1.0 - w) * lr + w * li.max(lr).min(tx_l);
     }
     // A near-grey pixel takes the page's colours only: its faint own tint
     // added to the page's would tint grey text.
-    let own = if ctx.settings.legacy_0_0_4 {
-        1.0
-    } else {
-        smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL))
-    };
+    let own = smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL));
     let a = own * ai + (1.0 - t) * bg_a + t * tx_a;
     let b = own * bi + (1.0 - t) * bg_b + t * tx_b;
     let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);

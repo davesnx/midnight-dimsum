@@ -19,7 +19,7 @@ make fetch-corpus      # ~190 images from Reddit (via Arctic Shift) and HN og:im
 make serve             # builds the wasm, then http://127.0.0.1:4719/bench/
 node scripts/serve.mjs --host 0.0.0.0 --port 25000   # reachable from other machines
 make test              # Rust tests
-make check             # lint, tests, wasm build, parity with the JS reference
+make check             # lint, tests, wasm build
 make help              # every target
 ```
 
@@ -30,13 +30,9 @@ Drop your own images into `corpus/images/`; they show up with source "local".
 Up to 0.0.4 the algorithm was JavaScript (`src/` at commit `8b7a67b`). The Rust
 port reproduced it exactly: on the 204-image corpus every output of all 12
 transforms was identical to the JS, and every feature, decision and metric
-matched to 1e-12. Versions v0.0.1 to v0.0.3 have since been removed from
-Rust. `make parity` re-checks the 9 transforms that remain: it runs `src/`
-from the tag (`git archive 8b7a67b src`) and the Rust code on `corpus/pam/`,
-and compares their outputs, features, Chromium verdicts and metrics. It
-skips the JS outputs of the removed versions. Once the algorithm changes in
-Rust, parity holds only for the unchanged transforms; update the reference
-tag when a change is accepted.
+matched to 1e-12. Since then, versions v0.0.1 to v0.0.3 have been removed
+from Rust, and the Rust algorithm has changed (flat marks and the colour vote
+in the page mask, edge unmixing of kept colours).
 
 `make bench` times the v0.0.4 pixel stages (decode, OKLab, invertRange, dim,
 encode) in Rust. On the corpus the Rust port runs the whole bench pipeline
@@ -128,5 +124,5 @@ crates/midnight-dimsum/benches/kernel.rs  per-stage timing
 crates/midnight-dimsum-bench/             wasm bindings for the bench (JSON), native corpus runner
 crates/midnight-dimsum-js/                wasm bindings for the npm package (packages/midnight-dimsum)
 bench/                                    the web UI (module worker pool; bench/dimsum.js loads bench/pkg)
-scripts/                                  corpus fetcher, server, PAM corpus, JS reference runner, compare
+scripts/                                  corpus fetcher, server, PAM corpus and reader
 ```

@@ -1,7 +1,7 @@
 //! Darken bright images so they sit on a dark page.
 //!
-//! Up to 0.0.4 the algorithm was JavaScript; this crate reproduces it
-//! exactly (`make parity` checks the corpus against `src/` at commit 8b7a67b).
+//! Up to 0.0.4 the algorithm was JavaScript (`src/` at commit 8b7a67b); this
+//! crate started as an exact port of it.
 //! Maths runs in f64 with f32 planes, like the JS did, which is why some
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
 //!
@@ -17,7 +17,7 @@
 //! mask, like the JS `makeCache`, so `analyse` and `process` (and several
 //! transforms on one image) share the work.
 
-// The stage modules are public for the benchmark and the parity harness, not
+// The stage modules are public for the benchmark and the tests, not
 // for hosts; their items may change without notice.
 #[doc(hidden)]
 pub mod analyze;
@@ -89,7 +89,6 @@ pub struct Outcome {
 pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
-    legacy: bool,
     s: &'s mut Scratch,
 }
 
@@ -103,7 +102,6 @@ impl<'a, 's> Job<'a, 's> {
         Job {
             img,
             ctx: Context::new(settings),
-            legacy: settings.legacy_0_0_4,
             s: scratch,
         }
     }
@@ -118,13 +116,7 @@ impl<'a, 's> Job<'a, 's> {
     fn ensure_region(&mut self) {
         self.ensure_lab();
         if self.s.region.is_none() {
-            let options = mask::MaskOptions {
-                mark_flat: if self.legacy { 2.0 } else { 0.5 },
-                colour_vote: !self.legacy,
-                border_min: if self.legacy { 0.0 } else { 0.1 },
-                ..mask::MaskOptions::default()
-            };
-            let r = mask::page_region(&self.s.input, &self.s.lab, &options);
+            let r = mask::page_region(&self.s.input, &self.s.lab, &mask::MaskOptions::default());
             self.s.region = Some(r);
         }
     }
