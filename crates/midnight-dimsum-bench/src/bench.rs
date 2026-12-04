@@ -150,23 +150,13 @@ pub fn settings_from_json(v: &Value) -> Result<Settings, String> {
     Ok(s)
 }
 
-/// The bench's defaults and themes, so the UI has one source of truth.
+/// The bench's defaults, so the UI has one source of truth.
 pub fn catalog() -> Value {
     let hex = |c: Rgb8| format!("#{:02x}{:02x}{:02x}", c.0[0], c.0[1], c.0[2]);
     let s = Settings::default();
-    let themes: Map<String, Value> = midnight_dimsum::THEMES
-        .iter()
-        .map(|t| {
-            (
-                t.id.into(),
-                json!({ "name": t.name, "bg": hex(t.bg), "text": hex(t.text) }),
-            )
-        })
-        .collect();
     json!({
-        "themes": themes,
         "defaultSettings": {
-            "name": midnight_dimsum::THEMES[0].name, "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
+            "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
             "lumMode": match s.lum_mode { LumMode::Y => "y", LumMode::Red => "red" },
             "textShare": s.text_share, "viewportFloor": s.viewport_floor, "knee": s.knee,
             "white": s.white, "darkMax": s.dark_max, "whiteShare": s.white_share,

@@ -37,7 +37,7 @@ pub mod scratch;
 pub mod transforms;
 
 pub use analyze::{Analysis, ChromiumDecision, ChromiumReason, Class, Decision, Features, Reason};
-pub use context::{LumMode, Rgb8, Settings, THEMES, Theme};
+pub use context::{LumMode, Rgb8, Settings};
 pub use image::Rgba;
 pub use metrics::Metrics;
 pub use scratch::Scratch;

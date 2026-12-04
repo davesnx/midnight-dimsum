@@ -24,48 +24,6 @@ pub enum LumMode {
     Red,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Theme {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub bg: Rgb8,
-    pub text: Rgb8,
-}
-
-/// Dark themes of the apps we care about (`THEMES`).
-pub const THEMES: [Theme; 5] = [
-    Theme {
-        id: "x-lights-out",
-        name: "X lights out",
-        bg: Rgb8([0x00, 0x00, 0x00]),
-        text: Rgb8([0xe7, 0xe9, 0xea]),
-    },
-    Theme {
-        id: "x-dim",
-        name: "X dim",
-        bg: Rgb8([0x15, 0x20, 0x2b]),
-        text: Rgb8([0xf7, 0xf9, 0xf9]),
-    },
-    Theme {
-        id: "reddit",
-        name: "Reddit dark",
-        bg: Rgb8([0x0e, 0x11, 0x13]),
-        text: Rgb8([0xd7, 0xda, 0xdc]),
-    },
-    Theme {
-        id: "hn-dark",
-        name: "HN (Dark Reader-ish)",
-        bg: Rgb8([0x18, 0x1a, 0x1b]),
-        text: Rgb8([0xd8, 0xd4, 0xcf]),
-    },
-    Theme {
-        id: "shiori",
-        name: "Shiori dark",
-        bg: Rgb8([0x0a, 0x0a, 0x0a]),
-        text: Rgb8([0xed, 0xed, 0xed]),
-    },
-];
-
 /// User-facing settings (`DEFAULT_SETTINGS`). Field docs follow the JS typedef.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
@@ -78,7 +36,7 @@ pub struct Settings {
     pub lum_mode: LumMode,
     /// Share of the viewport covered by text (for the viewport mean).
     pub text_share: f64,
-    /// Lower bound for the viewport mean (pure black themes).
+    /// Lower bound for the viewport mean (pure black pages).
     pub viewport_floor: f64,
     /// Roll-off knee as a fraction of the cap.
     pub knee: f64,
@@ -99,10 +57,9 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let theme = THEMES[0];
         Settings {
-            bg: theme.bg,
-            text: theme.text,
+            bg: Rgb8([0x00, 0x00, 0x00]),
+            text: Rgb8([0xe7, 0xe9, 0xea]),
             k: 3.0,
             lum_mode: LumMode::Y,
             text_share: 0.1,

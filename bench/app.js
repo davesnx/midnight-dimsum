@@ -1,4 +1,4 @@
-import { TRANSFORMS, THEMES, DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
+import { TRANSFORMS, DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -37,7 +37,6 @@ const setContent = (el, ...kids) => el.replaceChildren(...(el._name ? [el._name]
 const saved = JSON.parse(localStorage.getItem("bench") || "{}");
 const state = {
   settings: { ...DEFAULT_SETTINGS, ...saved.settings },
-  theme: saved.theme || "x-lights-out",
   maxSide: saved.maxSide || 480,
   // Saved as the transforms turned off, so new ones show up enabled.
   disabled: saved.disabled || [],
@@ -56,7 +55,6 @@ const persist = () =>
     "bench",
     JSON.stringify({
       settings: state.settings,
-      theme: state.theme,
       maxSide: state.maxSide,
       disabled: state.disabled,
       night: state.night,
@@ -162,20 +160,9 @@ function setLabel(id, patch) {
 
 
 function initControls() {
-  const theme = $("#theme");
-  for (const [id, t] of Object.entries(THEMES)) theme.append(h("option", { value: id }, t.name));
-  theme.append(h("option", { value: "custom" }, "custom"));
-  theme.value = state.theme;
-  theme.onchange = () => {
-    state.theme = theme.value;
-    if (THEMES[theme.value]) Object.assign(state.settings, THEMES[theme.value]);
-    syncControls();
-    rerender();
-  };
   for (const key of ["bg", "text"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = e.target.value;
-      state.theme = "custom";
       syncControls();
       rerenderSoon();
     };
@@ -248,7 +235,6 @@ function initControls() {
 
 function syncControls() {
   const s = state.settings;
-  $("#theme").value = state.theme;
   $("#bg").value = s.bg;
   $("#text").value = s.text;
   $("#k").value = s.k;
@@ -569,7 +555,7 @@ function renderStats() {
   }
 
   out.replaceChildren(
-    h("p", { class: "note" }, `${rows.length}/${total} images with results · theme bg ${state.settings.bg} text ${state.settings.text} · k=${state.settings.k} · knee ${state.settings.knee} · glare Y=${state.settings.lumMode}. `,
+    h("p", { class: "note" }, `${rows.length}/${total} images with results · bg ${state.settings.bg} text ${state.settings.text} · k=${state.settings.k} · knee ${state.settings.knee} · glare Y=${state.settings.lumMode}. `,
       "jump = image mean ÷ viewport mean (T2 passes at ≤ k). T1 = p99 ≤ page text luminance. ",
       "dist to pick = mean |Δ| in 8-bit sRGB ÷ 255 between this transform's output and the output you picked (the pick itself scores 0); 'closest' excludes the pick itself."),
     tbl,

@@ -70,7 +70,7 @@ impl Engine {
     }
 }
 
-/// Themes, default settings, transform ids and classes, as JSON.
+/// Default settings, transform ids and classes, as JSON.
 #[wasm_bindgen]
 pub fn catalog() -> String {
     bench::catalog().to_string()

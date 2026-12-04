@@ -52,7 +52,7 @@ about 3.6x faster than the JS did (69 s against 251 s, native, one thread).
   aggregates the metrics, your labels and your picks. **Save dataset** writes
   features, labels and metrics to `corpus/dataset.json` for analysis.
 
-Settings: page theme (background and text colour), `k`, the roll-off knee, the photo white level and dark maximum,
+Settings: page background and text colour, `k`, the roll-off knee, the photo white level and dark maximum,
 the luminance used for glare (luminance or red channel), and the working
 resolution.
 
@@ -128,7 +128,7 @@ from `darkmode_classifier.cc`.
 
 ```
 crates/midnight-dimsum/src/color.rs       sRGB, OKLab, toe lightness, gamut clipping
-crates/midnight-dimsum/src/context.rs     settings, page themes and the T1/T2 targets
+crates/midnight-dimsum/src/context.rs     settings and the T1/T2 targets
 crates/midnight-dimsum/src/image.rs       RGBA <-> linear planes
 crates/midnight-dimsum/src/mask.rs        page region: border flood fill + ink-hole filling + feather
 crates/midnight-dimsum/src/transforms.rs  baselines and candidates

@@ -24,11 +24,11 @@
 <body>
 <header>
   <h1 id="title">Original → dim whites (v2)</h1>
-  <p>Default settings, X "lights out" page. <code>?ids=a,b,c</code> or <code>?source=…</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
+  <p>Default settings. <code>?ids=a,b,c</code> or <code>?source=…</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
 </header>
 <main id="list"></main>
 <script type="module">
-  import { processImage, THEMES, TRANSFORMS } from "./dimsum.js";
+  import { processImage, DEFAULT_SETTINGS, TRANSFORMS } from "./dimsum.js";
   const q = new URLSearchParams(location.search);
   const transforms = (q.get("transform") || "textInvert").split(",");
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;
@@ -43,8 +43,7 @@
   if (before) document.getElementById("title").textContent =
     `Original → before (${beforeDir}) | ${transforms.map(nameOf).join(" | ")}`;
   document.body.style.setProperty("--cols", transforms.length + (before ? 1 : 0));
-  const theme = THEMES[q.get("theme") || "x-lights-out"];
-  document.body.style.setProperty("--bg", theme.bg);
+  document.body.style.setProperty("--bg", DEFAULT_SETTINGS.bg);
   const manifest = await (await fetch("/api/manifest")).json();
   const want = q.get("ids")?.split(",");
   const source = q.get("source");
@@ -71,14 +70,14 @@
     const fig = document.createElement("figure");
     main.append(fig);
     const d = await load(entry);
-    const r = processImage({ width: d.width, height: d.height, data: d.data }, theme, ["none", ...transforms], 0.3);
+    const r = processImage({ width: d.width, height: d.height, data: d.data }, DEFAULT_SETTINGS, ["none", ...transforms], 0.3);
     const pair = document.createElement("div");
     pair.className = "pair";
     const arrow = document.createElement("span");
     arrow.className = "arrow"; arrow.textContent = "→"; arrow.setAttribute("aria-hidden", "true");
     pair.append(canvas(r.results.none.rgba, `${entry.title} (original)`), arrow);
     if (before) {
-      const rb = before.processImage({ width: d.width, height: d.height, data: new Uint8ClampedArray(d.data) }, theme, [beforeId], 0.3);
+      const rb = before.processImage({ width: d.width, height: d.height, data: new Uint8ClampedArray(d.data) }, DEFAULT_SETTINGS, [beforeId], 0.3);
       pair.append(canvas(rb.results[beforeId].rgba, `${entry.title} (before)`));
     }
     for (const id of transforms) pair.append(canvas(r.results[id].rgba, `${entry.title} (${nameOf(id)})`));

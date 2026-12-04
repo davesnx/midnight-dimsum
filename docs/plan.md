@@ -54,6 +54,6 @@ reading apps (such as Shiori) and a browser extension can adopt.
 3. **Night test on the phone:** Edge or Firefox for Android, since Chrome
    for Android has no extensions.
 4. **Open questions:**
-   - Light themes (X "dim", Reddit).
+   - Lighter dark pages (X "dim", Reddit).
    - GIFs and video.
    - Whether thin coloured text needs its own rule.
