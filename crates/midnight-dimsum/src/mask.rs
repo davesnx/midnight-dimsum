@@ -25,6 +25,11 @@ pub struct MaskOptions {
     pub paper_share: f64,
     /// Paper must carry dark ink covering this share of the image.
     pub min_ink: f64,
+    /// Paper touching less than this share of the border (a white shirt at
+    /// the bottom of a portrait) ...
+    pub border_min: f64,
+    /// ... must carry ink covering at least this share of the page.
+    pub border_ink: f64,
     /// Holes below this share of the image always join the page.
     pub small_hole: f64,
     /// A thick hole larger than this share is never ink (a dark panel).
@@ -62,6 +67,8 @@ impl Default for MaskOptions {
             paper_band: 0.03,
             paper_share: 0.6,
             min_ink: 0.002,
+            border_min: 0.1,
+            border_ink: 0.05,
             small_hole: 0.004,
             max_ink: 0.2,
             thin_radius: 2,
@@ -202,7 +209,15 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
     let (mut closed, ink_frac) = classify_holes(&edge, &paperish, w, h, lab, o);
-    let is_page = tail > 0 && paper_share >= o.paper_share && ink_frac >= o.min_ink;
+    let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
+    let border_light_frac = if border > 0 {
+        border_light as f64 / border as f64
+    } else {
+        0.0
+    };
+    let anchored =
+        border_light_frac >= o.border_min || ink_frac >= o.border_ink * count(&closed) / n as f64;
+    let is_page = tail > 0 && paper_share >= o.paper_share && ink_frac >= o.min_ink && anchored;
     if !is_page {
         closed.fill(0);
     }
@@ -219,15 +234,10 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         Vec::new()
     };
 
-    let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
     let stats = RegionStats {
         edge_frac: count(&edge) / n as f64,
         closed_frac: count(&closed) / n as f64,
-        border_light_frac: if border > 0 {
-            border_light as f64 / border as f64
-        } else {
-            0.0
-        },
+        border_light_frac,
         paper_share,
         ink_frac,
         is_page,

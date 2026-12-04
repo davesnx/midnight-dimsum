@@ -365,6 +365,21 @@ fn page_region_rejects_textured_light_regions_snow_and_blank_white_sky() {
     assert!(!region(&sky).stats.is_page, "sky");
 }
 
+/// pageRegion rejects a white shirt that touches the border with only a badge on it
+#[test]
+fn page_region_rejects_a_white_shirt_touching_the_border_with_a_small_badge() {
+    let shirt = image(200, 200, |x, y| {
+        if (95..105).contains(&x) && (140..150).contains(&y) {
+            rgb(20, 20, 20)
+        } else if (80..120).contains(&x) && y >= 100 {
+            rgb(255, 255, 255)
+        } else {
+            rgb(70, 150, 100)
+        }
+    });
+    assert!(!region(&shirt).stats.is_page);
+}
+
 /// pageRegion treats thin coloured chart lines as ink
 #[test]
 fn page_region_treats_thin_coloured_chart_lines_as_ink() {
