@@ -44,11 +44,7 @@ pub struct Settings {
     pub white: f64,
     /// The most a dark photo is kept, as a brightness() factor.
     pub dark_max: f64,
-    /// v2: share of near-white pixels that makes a "white peak".
-    pub white_share: f64,
-    /// v2: encoded lightness below which colours are left alone.
-    pub white_knee: f64,
-    /// v2: brightness() applied to an image that is (almost) all white.
+    /// White level of an image that is (almost) all light, as a brightness() factor.
     pub white_mostly: f64,
     /// Reproduce 0.1.0 (`make parity`): no flat marks or colour vote in the
     /// page mask, and kept colours without edge unmixing in `invert_range`.
@@ -67,8 +63,6 @@ impl Default for Settings {
             knee: 0.5,
             white: 0.6,
             dark_max: 0.8,
-            white_share: 0.1,
-            white_knee: 0.4,
             white_mostly: 0.4,
             legacy_0_1_0: false,
         }
@@ -76,7 +70,7 @@ impl Default for Settings {
 }
 
 /// Everything the transforms derive from the settings (`makeContext`), plus
-/// the two fields v3 adds (`keepColor`, `maxChannel`).
+/// the two fields v0.0.4 adds (`keepColor`, `maxChannel`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Context {
     pub settings: Settings,
@@ -94,9 +88,9 @@ pub struct Context {
     /// Toe-lightness OKLab of the page background and text.
     pub bg_lab: [f64; 3],
     pub text_lab: [f64; 3],
-    /// v3: colourful pixels in text zones keep their lightness.
+    /// v0.0.4: colourful pixels in text zones keep their lightness.
     pub keep_color: bool,
-    /// v3: no channel of a kept colour above this linear level.
+    /// v0.0.4: no channel of a kept colour above this linear level.
     pub max_channel: f64,
 }
 

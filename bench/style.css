@@ -52,7 +52,6 @@ body.night #stage, body.night #bar, body.night #transforms { filter: url(#ios-re
 .meta .decision b { color: var(--text); font-weight: 600; }
 .cell { position: relative; cursor: pointer; border-radius: 8px; padding: 3px; border: 2px solid transparent; }
 .cell.best { border-color: var(--good); }
-.cell.auto-pick { outline: 1px dashed var(--accent); outline-offset: -1px; }
 .cell canvas { width: 100%; height: auto; display: block; border-radius: 6px; background: transparent; max-height: 420px; object-fit: contain; }
 .m { font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin-top: 3px; }
 .m .ok { color: var(--good); }

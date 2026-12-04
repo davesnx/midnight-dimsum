@@ -35,20 +35,23 @@ const setContent = (el, ...kids) => el.replaceChildren(...(el._name ? [el._name]
 
 
 const saved = JSON.parse(localStorage.getItem("bench") || "{}");
+const known = (id) => TRANSFORMS.some((t) => t.id === id);
 const state = {
-  settings: { ...DEFAULT_SETTINGS, ...saved.settings },
+  settings: Object.fromEntries(
+    Object.entries(DEFAULT_SETTINGS).map(([k, v]) => [k, saved.settings?.[k] ?? v]),
+  ),
   maxSide: saved.maxSide || 480,
   // Saved as the transforms turned off, so new ones show up enabled.
-  disabled: saved.disabled || [],
+  disabled: (saved.disabled || []).filter(known),
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.feedV3 ? saved.feedTransform || "textInvert" : "textInvert",
+  feedTransform: saved.feedV3 && known(saved.feedTransform) ? saved.feedTransform : "textInvert",
   source: "",
   labelFilter: "",
   manifest: [],
   labels: {},
-  summaries: new Map(), // `${image}|${settingsKey}` -> {features, decision, chromium, metrics}
+  summaries: new Map(), // `${image}|${settingsKey}` -> {features, chromium, metrics}
 };
 const persist = () =>
   localStorage.setItem(
@@ -115,7 +118,7 @@ function process(entry, ids, { priority = false, isStale } = {}) {
       ids,
       feedWidth: 400,
       viewport: [400, 800],
-      ref: state.labels[entry.id]?.best || undefined,
+      ref: known(state.labels[entry.id]?.best) ? state.labels[entry.id].best : undefined,
     };
     const item = { msg, resolve, reject, isStale };
     priority ? queue.unshift(item) : queue.push(item);
@@ -123,10 +126,9 @@ function process(entry, ids, { priority = false, isStale } = {}) {
   }).then((r) => {
     state.summaries.set(`${entry.id}|${key}`, {
       features: r.features,
-      decision: r.decision,
       chromium: r.chromium,
       metrics: Object.fromEntries(
-        Object.entries(r.results).map(([k, v]) => [k, { ...v.metrics, ms: v.ms, via: v.via }]),
+        Object.entries(r.results).map(([k, v]) => [k, { ...v.metrics, ms: v.ms }]),
       ),
     });
     return r;
@@ -167,7 +169,7 @@ function initControls() {
       rerenderSoon();
     };
   }
-  for (const key of ["k", "knee", "white", "darkMax", "whiteKnee", "whiteMostly"]) {
+  for (const key of ["k", "knee", "white", "darkMax", "whiteMostly"]) {
     $(`#${key}`).oninput = (e) => {
       state.settings[key] = Number(e.target.value);
       syncControls();
@@ -241,7 +243,7 @@ function syncControls() {
   $("#k-out").textContent = s.k;
   $("#knee").value = s.knee;
   $("#knee-out").textContent = s.knee;
-  for (const key of ["white", "darkMax", "whiteKnee", "whiteMostly"]) {
+  for (const key of ["white", "darkMax", "whiteMostly"]) {
     $(`#${key}`).value = s[key];
     $(`#${key}-out`).textContent = s[key];
   }
@@ -397,8 +399,7 @@ function fillRow(row, entry, ids, r) {
   row.dataset.state = "done";
   const d = row.querySelector(".decision");
   d.replaceChildren(
-    `${r.natural[0]}×${r.natural[1]} · v0: `,
-    h("b", {}, r.decision.label), ` → ${r.decision.transform} (${r.decision.why})`,
+    `${r.natural[0]}×${r.natural[1]}`,
     h("br"),
     `chromium: ${r.chromium.invert ? "invert" : "keep"} (${r.chromium.why}) · analyse ${r.analyseMs.toFixed(0)}ms`,
   );
@@ -408,13 +409,12 @@ function fillRow(row, entry, ids, r) {
   for (const id of ids) {
     const res = r.results[id];
     const cell = row.querySelector(`.cell[data-t="${id}"]`);
-    cell.classList.toggle("auto-pick", id === r.decision.transform && ids.includes("auto"));
     setContent(
       cell,
       drawCanvas(res.rgba, `${TRANSFORMS.find((t) => t.id === id).name}: ${entry.title || entry.file}`),
       metricLine(
         { ...res.metrics, ms: res.ms },
-        [res.via ? `via ${res.via}` : "", res.note ? `${res.note} ` : "", res.gain !== undefined ? ` gain ${fmt(res.gain, 2)}` : res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
+        [res.note ? `${res.note} ` : "", res.gain !== undefined ? ` gain ${fmt(res.gain, 2)}` : res.cap !== undefined ? ` cap ${fmt(res.cap)}` : ""].join(""),
       ),
     );
   }
@@ -537,16 +537,8 @@ function renderStats() {
     ].map((c) => h("td", {}, String(c)))));
   }
 
-  // Labels vs v0 decision and user's best pick.
-  const labelled = rows.filter((r) => r.label?.label);
-  const conf = {};
-  for (const r of labelled) {
-    const k = `${r.label.label}→${r.s.decision.label}`;
-    conf[k] = (conf[k] || 0) + 1;
-  }
-  const agree = labelled.filter((r) => r.label.label === r.s.decision.label).length;
+  // The user's best pick per label.
   const picked = rows.filter((r) => r.label?.best);
-  const autoAgree = picked.filter((r) => r.label.best === r.s.decision.transform || r.label.best === "auto").length;
   const byLabel = {};
   for (const r of picked) {
     const l = r.label.label || "(none)";
@@ -559,9 +551,7 @@ function renderStats() {
       "jump = image mean ÷ viewport mean (T2 passes at ≤ k). T1 = p99 ≤ page text luminance. ",
       "dist to pick = mean |Δ| in 8-bit sRGB ÷ 255 between this transform's output and the output you picked (the pick itself scores 0); 'closest' excludes the pick itself."),
     tbl,
-    h("h2", {}, `Labels: ${labelled.length} labelled, v0 class agrees on ${agree}`),
-    h("pre", {}, Object.entries(conf).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${String(v).padStart(4)}  ${k}`).join("\n") || "label images in the grid"),
-    h("h2", {}, `Best picks: ${picked.length}, auto's transform matches ${autoAgree}`),
+    h("h2", {}, `Best picks: ${picked.length}`),
     h("pre", {}, Object.entries(byLabel).map(([l, m]) => `${l.padEnd(12)} ${Object.entries(m).map(([t, n]) => `${t}:${n}`).join("  ")}`).join("\n") || "click the best cell in a grid row"),
   );
 }
@@ -573,7 +563,6 @@ async function exportDataset() {
     source: entry.source,
     label: label?.label ?? null,
     best: label?.best ?? null,
-    v0: s.decision,
     chromium: s.chromium,
     features: s.features,
     metrics: s.metrics,

@@ -95,7 +95,7 @@ serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:4719/bench/
 	npm run serve
 
 .PHONY: bench
-bench: | $(PAM_DIR) ## Time the v3 pixel stages in Rust (uses ITERS)
+bench: | $(PAM_DIR) ## Time the v0.0.4 pixel stages in Rust (uses ITERS)
 	cargo bench -p midnight-dimsum --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
 
 $(REF_DIR)/src:
@@ -109,7 +109,7 @@ $(GOLDEN_JS): | $(REF_DIR)/src $(PAM_DIR)
 golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
 
 .PHONY: parity
-parity: $(GOLDEN_JS) ## Compare Rust with the JS reference on the corpus: pixels, features, decisions, metrics
+parity: $(GOLDEN_JS) ## Compare Rust with the JS reference on the corpus: pixels, features, metrics
 	rm -rf $(GOLDEN_RS)
 	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- --0.1.0 $(PAM_DIR) $(GOLDEN_RS)
 	node scripts/compare-golden.mjs $(GOLDEN_JS) $(GOLDEN_RS)

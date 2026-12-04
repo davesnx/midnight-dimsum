@@ -1,6 +1,9 @@
 // Compares two corpus runs (scripts/golden.mjs, or the Rust corpus runner):
 // pixels within ±1 per channel, numbers within a relative 1e-9 (absolute
 // 1e-12), strings and booleans equal. Timings (ms, analyseMs) are ignored.
+// The JS reference (tag 0.1.0) also has v0.0.1 (`auto`, with its per-image
+// `decision`), v0.0.2 (`night`) and v0.0.3 (`whites`), which Rust no longer
+// has: those outputs are skipped in the first run, and only there.
 // Exit 1 on any difference.
 //
 //   node scripts/compare-golden.mjs target/golden-js target/golden-rust
@@ -11,6 +14,12 @@ import { readPam } from "./pam.mjs";
 
 const [a, b] = process.argv.slice(2);
 const IGNORED = new Set(["ms", "analyseMs"]);
+const RETIRED = new Set(["auto", "night", "whites"]);
+const retiredPam = (f) => RETIRED.has(f.split(".").at(-2));
+const withoutRetired = ({ decision, results, ...rest }) => ({
+  ...rest,
+  results: Object.fromEntries(Object.entries(results).filter(([id]) => !RETIRED.has(id))),
+});
 let bad = 0;
 let worstPx = 0;
 let worstRel = 0;
@@ -36,14 +45,20 @@ function diff(x, y, path) {
 
 let images = 0;
 let pams = 0;
+let skipped = 0;
 for (const f of readdirSync(a).sort()) {
+  if (f.endsWith(".pam") && retiredPam(f)) {
+    skipped++;
+    if (existsSync(join(b, f))) report(`retired output present in ${b}: ${f}`);
+    continue;
+  }
   if (!existsSync(join(b, f))) {
     report(`missing in ${b}: ${f}`);
     continue;
   }
   if (f.endsWith(".json")) {
     images++;
-    diff(JSON.parse(readFileSync(join(a, f))), JSON.parse(readFileSync(join(b, f))), f);
+    diff(withoutRetired(JSON.parse(readFileSync(join(a, f)))), JSON.parse(readFileSync(join(b, f))), f);
   } else if (f.endsWith(".pam")) {
     pams++;
     const x = readPam(join(a, f));
@@ -54,5 +69,5 @@ for (const f of readdirSync(a).sort()) {
     if (max > 1) report(`${f}: channel difference ${max}`);
   }
 }
-console.log(`${images} images, ${pams} outputs; worst channel difference ${worstPx}, worst relative number difference ${worstRel.toExponential(1)}; ${bad} problems`);
+console.log(`${images} images, ${pams} outputs (${skipped} retired outputs skipped); worst channel difference ${worstPx}, worst relative number difference ${worstRel.toExponential(1)}; ${bad} problems`);
 process.exit(bad ? 1 : 0);

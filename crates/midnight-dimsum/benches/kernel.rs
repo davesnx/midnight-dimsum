@@ -1,4 +1,4 @@
-//! Per-stage timing of the v3 pixel stages (decode, OKLab, invertRange,
+//! Per-stage timing of the v0.0.4 pixel stages (decode, OKLab, invertRange,
 //! dim, encode) on the PAM corpus.
 //!
 //!   make corpus                       # once: corpus -> corpus/pam/
@@ -90,9 +90,10 @@ fn main() {
     let white_y = srgb_to_linear(ctx.settings.white);
     let ctx3 = text_invert_context(&ctx, white_y);
     let opts = DimOpts {
-        white_y: Some(white_y),
+        weight: None,
+        fixed_sum: None,
+        white_y,
         channel_cap: true,
-        ..DimOpts::default()
     };
 
     let (mut p, mut lab, mut inv, mut dimmed) = (

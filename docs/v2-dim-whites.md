@@ -1,4 +1,4 @@
-# v2: dim only the whites
+# v0.0.3: dim only the whites
 
 Commits `fb7b215` (first version) and `0cff30c` (mostly-white images).
 Transform id `whites`.
@@ -34,8 +34,8 @@ Nothing is inverted:
   white).
 - Black text stays black, and colours keep their hue.
 
-![v2 on screenshots and memes](images/v2-screenshots.png)
-![v2 on charts and photos](images/v2-charts-photos.png)
+![v0.0.3 on screenshots and memes](images/v2-screenshots.png)
+![v0.0.3 on charts and photos](images/v2-charts-photos.png)
 
 ## What was wrong with it
 

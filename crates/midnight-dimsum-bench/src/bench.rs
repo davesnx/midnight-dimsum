@@ -25,7 +25,7 @@ pub fn process_image(
 ) -> Processed {
     let mut job = Job::new(img, settings, scratch);
     let t0 = now();
-    let analysis = job.analyse();
+    let features = job.analyse();
     let chromium = job.chromium();
     let analyse_ms = now() - t0;
 
@@ -49,17 +49,12 @@ pub fn process_image(
         if let Some(note) = &o.note {
             r.insert("note".into(), json!(note.to_string()));
         }
-        if id == Transform::Auto {
-            r.insert("via".into(), json!(o.applied.id()));
-        }
         r.insert("metrics".into(), metrics_json(&job.metrics(area_frac)));
         results.insert(id.id().into(), Value::Object(r));
         pixels.push(out);
     }
-    let d = analysis.decision;
     let json = json!({
-        "features": features_json(&analysis.features),
-        "decision": { "label": d.class.id(), "transform": d.transform.id(), "why": d.reason.to_string() },
+        "features": features_json(&features),
         "chromium": chromium_json(&chromium),
         "analyseMs": analyse_ms,
         "results": results,
@@ -144,8 +139,6 @@ pub fn settings_from_json(v: &Value) -> Result<Settings, String> {
     s.knee = num("knee", s.knee);
     s.white = num("white", s.white);
     s.dark_max = num("darkMax", s.dark_max);
-    s.white_share = num("whiteShare", s.white_share);
-    s.white_knee = num("whiteKnee", s.white_knee);
     s.white_mostly = num("whiteMostly", s.white_mostly);
     Ok(s)
 }
@@ -159,8 +152,7 @@ pub fn catalog() -> Value {
             "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
             "lumMode": match s.lum_mode { LumMode::Y => "y", LumMode::Red => "red" },
             "textShare": s.text_share, "viewportFloor": s.viewport_floor, "knee": s.knee,
-            "white": s.white, "darkMax": s.dark_max, "whiteShare": s.white_share,
-            "whiteKnee": s.white_knee, "whiteMostly": s.white_mostly,
+            "white": s.white, "darkMax": s.dark_max, "whiteMostly": s.white_mostly,
         },
         "transforms": Transform::ALL
             .iter()
@@ -183,11 +175,8 @@ pub fn transform_label(t: Transform) -> (&'static str, &'static str) {
         Transform::InvertRange => ("L_r invert to page", "candidate"),
         Transform::Rolloff => ("Highlight roll-off", "candidate"),
         Transform::Matte => ("Page matte", "candidate"),
-        Transform::Auto => ("Auto (rules v0)", "candidate"),
-        Transform::Night => ("Night (algo v1)", "candidate"),
-        Transform::Whites => ("Dim whites (v2)", "candidate"),
-        Transform::TextInvert => ("Invert text + dim (v3)", "candidate"),
-        Transform::TextInvertNoCap => ("v3 without photo channel cap", "candidate"),
+        Transform::TextInvert => ("v0.0.4", "candidate"),
+        Transform::TextInvertNoCap => ("v0.0.4 without photo channel cap", "candidate"),
     }
 }
 

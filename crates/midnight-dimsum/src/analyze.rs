@@ -5,13 +5,10 @@
 //!   2026-11-26), as a baseline: "would Chrome invert this if it were an icon?".
 //! - `features`: what the bench exports to `corpus/dataset.json` (Chromium's,
 //!   Athitsos 1997's, ours).
-//! - `classify_v0`: hand-written rules that pick one transform per image, the
-//!   `auto` baseline. The algorithm (v1-v3) decides per pixel instead.
 
 use core::fmt;
 
-use crate::Transform;
-use crate::color::{js_round, pct, quantile_in_place, to_fixed};
+use crate::color::{js_round, quantile_in_place, to_fixed};
 use crate::context::Context;
 use crate::image::{Planes, Rgba};
 use crate::mask::{Lab, Region};
@@ -134,44 +131,6 @@ impl fmt::Display for ChromiumReason {
 pub struct ChromiumDecision {
     pub invert: bool,
     pub reason: ChromiumReason,
-}
-
-/// Why `classify_v0` picked its transform.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Reason {
-    MeetsT1AndT2,
-    HighlightsAboveText,
-    LightOnTransparency,
-    DarkOnTransparency,
-    /// Share of the image that is page.
-    Page(f64),
-    Chromium(ChromiumReason),
-}
-
-impl fmt::Display for Reason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Reason::MeetsT1AndT2 => f.write_str("meets T1 and T2"),
-            Reason::HighlightsAboveText => f.write_str("meets T2, highlights above text"),
-            Reason::LightOnTransparency => f.write_str("light on transparency"),
-            Reason::DarkOnTransparency => f.write_str("dark on transparency"),
-            Reason::Page(share) => write!(f, "page {}", pct(*share)),
-            Reason::Chromium(r) => write!(f, "chromium: {r}"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Decision {
-    pub class: Class,
-    pub transform: Transform,
-    pub reason: Reason,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Analysis {
-    pub features: Features,
-    pub decision: Decision,
 }
 
 fn is_gray(r: i32, g: i32, b: i32) -> bool {
@@ -418,73 +377,4 @@ pub fn features(img: Rgba<'_>, p: &Planes, lab: &Lab, region: &Region, ctx: &Con
         is_page: s.is_page,
         border_light_frac: s.border_light_frac,
     }
-}
-
-/// Picks a transform from features (`classifyV0`).
-pub fn classify_v0(f: &Features, ctx: &Context) -> Decision {
-    let pick = |class, transform, reason| Decision {
-        class,
-        transform,
-        reason,
-    };
-    // Already dark on average: never invert it (a dark-mode screenshot would
-    // turn white); at most pull bright text down to the page's text level.
-    if f.mean_y <= ctx.max_mean {
-        return if f.p99_y <= ctx.max_y * 1.02 {
-            pick(Class::Dark, Transform::None, Reason::MeetsT1AndT2)
-        } else {
-            pick(Class::Dark, Transform::Rolloff, Reason::HighlightsAboveText)
-        };
-    }
-    if let Some(c) = f.chromium
-        && c.transparency_ratio > 0.4
-    {
-        return if c.high_luminance_ratio > 0.5 {
-            pick(
-                Class::Transparent,
-                Transform::Rolloff,
-                Reason::LightOnTransparency,
-            )
-        } else {
-            pick(
-                Class::Transparent,
-                Transform::InvertRange,
-                Reason::DarkOnTransparency,
-            )
-        };
-    }
-    if f.page_frac >= 0.85 {
-        return pick(Class::Text, Transform::Matte, Reason::Page(f.page_frac));
-    }
-    if f.page_frac >= 0.15 {
-        return pick(Class::Mixed, Transform::Matte, Reason::Page(f.page_frac));
-    }
-    // Without samples the JS rebuilt an empty feature object, whose net
-    // output is NaN: no inversion.
-    let cr = match &f.chromium {
-        Some(c) => chromium_decision(Some(c)),
-        None => ChromiumDecision {
-            invert: false,
-            reason: ChromiumReason::Net(f64::NAN),
-        },
-    };
-    if cr.invert {
-        return pick(
-            Class::Graphic,
-            Transform::InvertRange,
-            Reason::Chromium(cr.reason),
-        );
-    }
-    let graphic = f
-        .chromium
-        .is_some_and(|c| c.is_colorful && c.color_buckets_ratio < 0.025635);
-    pick(
-        if graphic {
-            Class::Graphic
-        } else {
-            Class::Photo
-        },
-        Transform::Rolloff,
-        Reason::Chromium(cr.reason),
-    )
 }
