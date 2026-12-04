@@ -18,6 +18,12 @@ The output is `extension/src`.
 The toolbar button switches the current site off and on, and tells the
 algorithm that a red screen filter is on.
 
+To compare the output with the original, move the pointer over a dimmed
+image: a small button at its top-right corner shows which one is on screen,
+`dimmed` or `original`. Click it to switch. The click does not reach the
+page, so links and page handlers do not run. The choice stays until the
+image changes or the page turns light.
+
 `make extension-check` runs the Playwright tests in Chromium.
 
 ## Known limits
