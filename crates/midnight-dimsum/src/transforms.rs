@@ -444,8 +444,15 @@ fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
         // level): inverting a mid-tone colour only makes it muddier.
         lr = (1.0 - w) * lr + w * li.min(tx_l);
     }
-    let a = ai + (1.0 - t) * bg_a + t * tx_a;
-    let b = bi + (1.0 - t) * bg_b + t * tx_b;
+    // A near-grey pixel takes the page's colours only: its faint own tint
+    // added to the page's would tint grey text.
+    let own = if ctx.settings.legacy_0_1_0 {
+        1.0
+    } else {
+        smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL))
+    };
+    let a = own * ai + (1.0 - t) * bg_a + t * tx_a;
+    let b = own * bi + (1.0 - t) * bg_b + t * tx_b;
     let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
     if w > 0.0 {
         // No channel of a kept colour may be brighter than the inverted

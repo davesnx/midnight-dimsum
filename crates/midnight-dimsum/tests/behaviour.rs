@@ -365,6 +365,42 @@ fn page_region_rejects_textured_light_regions_snow_and_blank_white_sky() {
     assert!(!region(&sky).stats.is_page, "sky");
 }
 
+/// pageRegion rejects a white shirt that touches the border with only a badge on it
+#[test]
+fn page_region_rejects_a_white_shirt_touching_the_border_with_a_small_badge() {
+    let shirt = image(200, 200, |x, y| {
+        if (95..105).contains(&x) && (140..150).contains(&y) {
+            rgb(20, 20, 20)
+        } else if (80..120).contains(&x) && y >= 100 {
+            rgb(255, 255, 255)
+        } else {
+            rgb(70, 150, 100)
+        }
+    });
+    assert!(!region(&shirt).stats.is_page);
+}
+
+/// textInvert turns slightly tinted grey text into the page's own grey
+#[test]
+fn text_invert_drops_the_faint_tint_of_grey_text() {
+    let img = image(200, 120, |x, y| {
+        if y % 12 < 6 && x > 10 && x < 190 {
+            rgb(0x4a, 0x4a, 0x4c)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let page = settings([0, 0, 0], [0xe7, 0xe7, 0xe7]);
+    let r = process(&img, &page, Transform::TextInvert, 0.3);
+    let i = 4 * (2 * 200 + 100);
+    let [red, green, blue] = [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]];
+    assert!(red > 60, "text is inverted: {red}");
+    assert!(
+        red.abs_diff(blue) <= 1 && green.abs_diff(blue) <= 1,
+        "grey text: {red} {green} {blue}"
+    );
+}
+
 /// pageRegion treats thin coloured chart lines as ink
 #[test]
 fn page_region_treats_thin_coloured_chart_lines_as_ink() {

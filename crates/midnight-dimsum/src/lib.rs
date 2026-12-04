@@ -124,6 +124,7 @@ impl<'a, 's> Job<'a, 's> {
             let options = mask::MaskOptions {
                 mark_flat: if self.legacy { 2.0 } else { 0.5 },
                 colour_vote: !self.legacy,
+                border_min: if self.legacy { 0.0 } else { 0.1 },
                 ..mask::MaskOptions::default()
             };
             let r = mask::page_region(&self.s.input, &self.s.lab, &options);
