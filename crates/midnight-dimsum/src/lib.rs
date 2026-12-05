@@ -34,6 +34,8 @@ pub mod metrics;
 #[doc(hidden)]
 pub mod scratch;
 #[doc(hidden)]
+pub mod surfaces;
+#[doc(hidden)]
 pub mod transforms;
 
 pub use analyze::{ChromiumDecision, ChromiumReason, Class, Features};
@@ -155,6 +157,7 @@ impl<'a, 's> Job<'a, 's> {
         }
         let s = &*self.s;
         let cache = s.region.as_ref().map(|region| transforms::Cache {
+            img: self.img,
             lab: &s.lab,
             region,
             inverted: &s.inverted,

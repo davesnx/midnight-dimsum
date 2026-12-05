@@ -177,6 +177,7 @@ pub fn transform_label(t: Transform) -> (&'static str, &'static str) {
         Transform::Matte => ("Page matte", "candidate"),
         Transform::TextInvert => ("v0.0.4", "candidate"),
         Transform::TextInvertNoCap => ("v0.0.4 without photo channel cap", "candidate"),
+        Transform::Surfaces => ("Surfaces (experiment)", "candidate"),
     }
 }
 

@@ -12,7 +12,7 @@ use crate::color::{
     smoothstep, srgb_to_linear, to_fixed, toe, toe_inv,
 };
 use crate::context::Context;
-use crate::image::Planes;
+use crate::image::{Planes, Rgba};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -39,10 +39,12 @@ pub enum Transform {
     TextInvert,
     /// v0.0.4 without the per-channel cap on photos.
     TextInvertNoCap,
+    /// Experiment: flat surfaces of any colour, inverted or dimmed by area.
+    Surfaces,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 9] = [
+    pub const ALL: [Transform; 10] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -52,6 +54,7 @@ impl Transform {
         Transform::Matte,
         Transform::TextInvert,
         Transform::TextInvertNoCap,
+        Transform::Surfaces,
     ];
 
     /// The id used by the bench.
@@ -66,6 +69,7 @@ impl Transform {
             Transform::Matte => "matte",
             Transform::TextInvert => "textInvert",
             Transform::TextInvertNoCap => "textInvertNoCap",
+            Transform::Surfaces => "surfaces",
         }
     }
 
@@ -98,6 +102,14 @@ pub enum Note {
         /// Share of pixels the channel cap touched, when it is on.
         channel_capped: Option<f64>,
     },
+    Surfaces {
+        /// Surface colours with one inversion weight each.
+        groups: usize,
+        /// Mean inversion weight over the image.
+        inverted: f64,
+        /// Share of the image dimmed as photo.
+        photo: f64,
+    },
 }
 
 impl fmt::Display for Note {
@@ -123,6 +135,16 @@ impl fmt::Display for Note {
                 }
                 Ok(())
             }
+            Note::Surfaces {
+                groups,
+                inverted,
+                photo,
+            } => write!(
+                f,
+                "surfaces {groups}, inverted {}, photo {}",
+                pct(*inverted),
+                pct(*photo)
+            ),
         }
     }
 }
@@ -152,6 +174,7 @@ impl Output {
 /// Shared per-image work (JS `makeCache`), computed by the caller.
 #[derive(Clone, Copy)]
 pub struct Cache<'a> {
+    pub img: Rgba<'a>,
     pub lab: &'a Lab,
     pub region: &'a Region,
     /// `invertRange` outputs already computed for this image.
@@ -212,6 +235,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::Matte => matte(p, ctx, cache(), Photo::Rolloff),
         Transform::TextInvert => text_invert(p, ctx, cache(), true),
         Transform::TextInvertNoCap => text_invert(p, ctx, cache(), false),
+        Transform::Surfaces => crate::surfaces::surfaces(p, ctx, cache()),
     }
 }
 
@@ -394,12 +418,12 @@ pub fn invert_range(
 }
 
 /// How much a pixel of OKLab chroma `c` keeps its colour (0 = inverted).
-fn keep_weight(c: f64) -> f64 {
+pub(crate) fn keep_weight(c: f64) -> f64 {
     smoothstep((c - 0.03) / 0.07)
 }
 
 /// One pixel of `invertRange`, kept by `w` (linear RGB).
-fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
+pub(crate) fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
     let [bg_l, bg_a, bg_b] = ctx.bg_lab;
     let [tx_l, tx_a, tx_b] = ctx.text_lab;
     let t = 1.0 - li; // 0 = paper white, 1 = black ink
@@ -865,29 +889,7 @@ pub fn dim(
 /// Algorithm v0.0.4: invert the text zones, dim everything else so its
 /// highlights land at a white level that drops as the image gets lighter.
 pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: bool) -> Output {
-    let s = &ctx.settings;
-    let n = p.len();
-    let (mut opaque, mut light) = (0usize, 0usize);
-    for i in 0..n {
-        if (p.a[i] as f64) < 0.5 {
-            continue;
-        }
-        opaque += 1;
-        if linear_to_srgb(
-            ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64)
-                .max(0.0),
-        ) >= 0.7
-        {
-            light += 1;
-        }
-    }
-    let light_share = if opaque > 0 {
-        light as f64 / opaque as f64
-    } else {
-        0.0
-    };
-    let t = smoothstep((light_share - 0.3) / 0.6);
-    let level = s.white + (s.white_mostly - s.white) * t;
+    let (light_share, level) = white_level(p, ctx);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
     let region = cache.region;
@@ -914,17 +916,7 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
         )
     };
     if region.stats.is_page {
-        // Solid ink (a filled button) inverts to a large light area: it
-        // drops to the mostly-white level, which text keeps only for
-        // readability.
-        let k = srgb_to_linear(s.white_mostly) / srgb_to_linear(s.white);
-        let [br, bg, bb] = ctx.bg_lin;
-        let o = &mut out.planes;
-        for i in (0..n).filter(|&i| region.solid[i] != 0) {
-            o.r[i] = (br + k * (o.r[i] as f64 - br)) as f32;
-            o.g[i] = (bg + k * (o.g[i] as f64 - bg)) as f32;
-            o.b[i] = (bb + k * (o.b[i] as f64 - bb)) as f32;
-        }
+        lower_solid(&mut out.planes, &region.solid, ctx);
     }
     out.note = Some(Note::TextInvert {
         text_zone: region.stats.is_page.then_some(region.stats.closed_frac),
@@ -933,6 +925,48 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
         channel_capped: channel_cap.then_some(out.capped.unwrap_or(0.0)),
     });
     out
+}
+
+/// v0.0.4's white level: the share of light pixels (encoded luminance at
+/// least 0.7) and the brightness() level it gives, from `white` at 30 %
+/// to `white_mostly` at 90 %.
+pub(crate) fn white_level(p: &Planes, ctx: &Context) -> (f64, f64) {
+    let s = &ctx.settings;
+    let n = p.len();
+    let (mut opaque, mut light) = (0usize, 0usize);
+    for i in 0..n {
+        if (p.a[i] as f64) < 0.5 {
+            continue;
+        }
+        opaque += 1;
+        if linear_to_srgb(
+            ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64)
+                .max(0.0),
+        ) >= 0.7
+        {
+            light += 1;
+        }
+    }
+    let light_share = if opaque > 0 {
+        light as f64 / opaque as f64
+    } else {
+        0.0
+    };
+    let t = smoothstep((light_share - 0.3) / 0.6);
+    (light_share, s.white + (s.white_mostly - s.white) * t)
+}
+
+/// Solid ink (a filled button) inverts to a large light area: it drops to
+/// the mostly-white level, which text keeps only for readability.
+pub(crate) fn lower_solid(o: &mut Planes, solid: &[u8], ctx: &Context) {
+    let s = &ctx.settings;
+    let k = srgb_to_linear(s.white_mostly) / srgb_to_linear(s.white);
+    let [br, bg, bb] = ctx.bg_lin;
+    for i in (0..o.len()).filter(|&i| solid[i] != 0) {
+        o.r[i] = (br + k * (o.r[i] as f64 - br)) as f32;
+        o.g[i] = (bg + k * (o.g[i] as f64 - bg)) as f32;
+        o.b[i] = (bb + k * (o.b[i] as f64 - bb)) as f32;
+    }
 }
 
 #[cfg(test)]

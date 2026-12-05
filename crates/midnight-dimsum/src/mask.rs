@@ -310,13 +310,9 @@ pub const MASK_SIDE: u32 = 480;
 /// size.
 pub fn page_region_fixed(img: Rgba<'_>, p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (img.width(), img.height());
-    let long = w.max(h);
-    if long <= MASK_SIDE {
+    let Some((sw, sh)) = mask_size(w, h) else {
         return page_region(p, lab, o);
-    }
-    let side =
-        |v: u32| ((v as u64 * MASK_SIDE as u64 + long as u64 / 2) / long as u64).max(1) as u32;
-    let (sw, sh) = (side(w), side(h));
+    };
     let mut small = Planes::default();
     shrink(img, sw, sh, &mut small);
     let mut small_lab = Lab::default();
@@ -347,6 +343,18 @@ pub fn page_region_fixed(img: Rgba<'_>, p: &Planes, lab: &Lab, o: &MaskOptions) 
         seam,
         stats: r.stats,
     }
+}
+
+/// The size of a `w` x `h` image shrunk to [`MASK_SIDE`] on its long side;
+/// `None` when it is no larger.
+pub fn mask_size(w: u32, h: u32) -> Option<(u32, u32)> {
+    let long = w.max(h);
+    if long <= MASK_SIDE {
+        return None;
+    }
+    let side =
+        |v: u32| ((v as u64 * MASK_SIDE as u64 + long as u64 / 2) / long as u64).max(1) as u32;
+    Some((side(w), side(h)))
 }
 
 fn upscale(m: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> Vec<u8> {
@@ -420,7 +428,7 @@ struct Component {
 
 /// The 4-neighbours of `i`, in the JS visit order (left, right, up, down).
 #[inline]
-fn neighbours(i: usize, w: usize, n: usize) -> [(bool, usize); 4] {
+pub(crate) fn neighbours(i: usize, w: usize, n: usize) -> [(bool, usize); 4] {
     let x = i % w;
     [
         (x > 0, i.wrapping_sub(1)),
