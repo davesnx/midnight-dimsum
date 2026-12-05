@@ -23,6 +23,10 @@ pub struct MaskOptions {
     pub paper_band: f64,
     /// ... for at least this share (snow and sky are spread out).
     pub paper_share: f64,
+    /// Those paper pixels are one colour: their RMS OKLab a/b distance from
+    /// their mean colour is at most this (a pastel photo's sky, wall and
+    /// umbrellas are not; cream paper is).
+    pub paper_spread: f64,
     /// Paper must carry dark ink covering this share of the image.
     pub min_ink: f64,
     /// Paper touching less than this share of the border (a white shirt at
@@ -75,6 +79,7 @@ impl Default for MaskOptions {
             step: 0.04,
             paper_band: 0.03,
             paper_share: 0.6,
+            paper_spread: 0.012,
             min_ink: 0.002,
             border_min: 0.1,
             border_ink: 0.05,
@@ -218,6 +223,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let paperish: Vec<u8> = (0..n)
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
+    let paper_spread = colour_spread(&edge, &paperish, lab);
     let (mut closed, mut solid, ink_frac) = classify_holes(&edge, &paperish, w, h, lab, o);
     let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
     let border_light_frac = if border > 0 {
@@ -227,7 +233,11 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     };
     let anchored =
         border_light_frac >= o.border_min || ink_frac >= o.border_ink * count(&closed) / n as f64;
-    let is_page = tail > 0 && paper_share >= o.paper_share && ink_frac >= o.min_ink && anchored;
+    let is_page = tail > 0
+        && paper_share >= o.paper_share
+        && paper_spread <= o.paper_spread
+        && ink_frac >= o.min_ink
+        && anchored;
     if !is_page {
         closed.fill(0);
         solid.fill(0);
@@ -256,6 +266,22 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         seam,
         stats,
     }
+}
+
+fn colour_spread(edge: &[u8], paperish: &[u8], lab: &Lab) -> f64 {
+    let (mut n, mut a, mut b, mut sq) = (0usize, 0f64, 0f64, 0f64);
+    for i in (0..edge.len()).filter(|&i| edge[i] != 0 && paperish[i] != 0) {
+        let (ai, bi) = (lab.a[i] as f64, lab.b[i] as f64);
+        n += 1;
+        a += ai;
+        b += bi;
+        sq += ai * ai + bi * bi;
+    }
+    if n == 0 {
+        return 0.0;
+    }
+    let n = n as f64;
+    (sq / n - (a / n).powi(2) - (b / n).powi(2)).max(0.0).sqrt()
 }
 
 fn is_light(p: &Planes, lab: &Lab, o: &MaskOptions, i: usize) -> bool {

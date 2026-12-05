@@ -886,3 +886,34 @@ fn text_invert_treats_a_page_the_same_at_any_size() {
     assert_eq!(large_page, small_page, "page decision at 1600 px");
     close(large, small, 6.0, "photo level at 1600 px vs 400 px");
 }
+
+/// textInvert inverts only paper of one colour: a pastel photo (pale blue
+/// sky beside a pale pink wall, both light and nearly neutral) with a few
+/// grey marks is dimmed, while cream paper with the same marks is a page
+#[test]
+fn text_invert_inverts_paper_of_one_colour_only() {
+    let marks = |x: u32, y: u32| (40..44).contains(&(y % 50)) && (20..180).contains(&x);
+    let pastel = image(200, 150, |x, y| match () {
+        _ if marks(x, y) => rgb(90, 90, 90),
+        _ if x < 100 => rgb(200, 225, 240),
+        _ => rgb(243, 212, 210),
+    });
+    let cream = image(200, 150, |x, y| {
+        if marks(x, y) {
+            rgb(90, 90, 90)
+        } else {
+            rgb(245, 236, 215)
+        }
+    });
+    let is_page = |img: &Img| {
+        let mut s = Scratch::new();
+        midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s)
+            .analyse()
+            .is_page
+    };
+    assert!(is_page(&cream), "cream paper of one colour is a page");
+    assert!(!is_page(&pastel), "a sky beside a wall is not paper");
+    let r = process(&pastel, &x_lights_out(), Transform::TextInvert, 0.3);
+    let sky = r.rgba[(20 * 200 + 50) * 4 + 2];
+    assert!(sky > 100, "the sky is dimmed, not inverted: blue {sky}");
+}
