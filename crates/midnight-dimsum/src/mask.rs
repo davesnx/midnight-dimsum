@@ -148,6 +148,11 @@ pub struct Region {
     /// Solid ink in the page (see `MaskOptions::solid_share`); all zero when
     /// not a page.
     pub solid: Vec<u8>,
+    /// Tinted paper in the page: the thick part of an ink hole that carries
+    /// text (see `TINT_TEXT`), such as a highlight, a callout or a badge.
+    /// Its colours lighter than the text are inverted like paper. All zero
+    /// when not a page.
+    pub tinted: Vec<u8>,
     /// Pixels within [`SEAM`] px of the page's boundary (`closed` dilated
     /// and not eroded); empty when there is no page.
     pub seam: Vec<u8>,
@@ -237,7 +242,8 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let paperish: Vec<u8> = (0..n)
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
-    let (mut closed, mut solid, ink_frac) = classify_holes(&edge, &framed, &paperish, w, h, lab, o);
+    let (mut closed, mut solid, mut tinted, ink_frac) =
+        classify_holes(&edge, &framed, &paperish, w, h, lab, o);
     let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
     let border_light_frac = if border > 0 {
         border_light as f64 / border as f64
@@ -250,6 +256,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     if !is_page {
         closed.fill(0);
         solid.fill(0);
+        tinted.fill(0);
     }
     let soft = feather(&closed, w, h, o.feather);
     let seam = if is_page {
@@ -277,6 +284,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         closed,
         soft,
         solid,
+        tinted,
         seam,
         stats,
     }
@@ -381,6 +389,7 @@ struct Component {
     chroma: f64,
     mid: usize,
     dark: usize,
+    text: usize,
     thick: usize,
     flat: usize,
 }
@@ -426,6 +435,8 @@ struct Judged {
     len: usize,
     drawn: usize,
     dark: usize,
+    /// Text pixels (see `TINT_TEXT`).
+    text: usize,
     thick: usize,
     /// Mean OKLab chroma of the drawn pixels.
     chroma: f64,
@@ -445,6 +456,14 @@ const VOTE_SHARE: f64 = 0.5;
 /// not ink, whatever its chroma. Text on a box, a diagram, a noisy flat fill
 /// or a panel of paper is spread over a few colours.
 const TEXTURE_SPREAD: f64 = 12.0;
+/// An ink hole carries text when at least this share of its drawn pixels is
+/// text: dark, near neutral (OKLab chroma up to `MaskOptions::ink_chroma`),
+/// in a thin stroke (see `STROKE`) and in the hole's core, so an outline
+/// around a legend swatch is not text. Coloured ink is kept, not inverted,
+/// so it needs no dark ground.
+const TINT_TEXT: f64 = 0.03;
+/// Text strokes are at most `2 * STROKE - 1` px across.
+const STROKE: isize = 2;
 /// Holes with fewer core pixels than this (a 20 px blob) have no spread:
 /// in blurred glyphs and small logos, edges and gradients fill the core.
 const TEXTURE_CORE: usize = 256;
@@ -507,7 +526,7 @@ impl Holes<'_> {
     /// The colour vote: holes of one dominant colour take the treatment that
     /// covers more of their drawn pixels. Dark neutral ink (text) stays ink,
     /// so a dark photo never drags text into the dim.
-    fn settle(&mut self, out: &mut [u8], solid: &mut [u8]) {
+    fn settle(&mut self, out: &mut [u8], solid: &mut [u8], tinted: &mut [u8]) {
         // Ink and photo pixels per colour, and the core and dark pixels of
         // all of them; `counts` maps a colour to its slot + 1.
         let mut tally: Vec<(usize, usize, usize, usize)> = Vec::new();
@@ -527,6 +546,7 @@ impl Holes<'_> {
             t.2 += j.thick;
             t.3 += j.dark;
         }
+        let mut area: Option<Vec<u8>> = None;
         for j in &self.judged {
             let (ink, thick, dark, drawn) = match j.colour {
                 Some(k) => {
@@ -550,8 +570,30 @@ impl Holes<'_> {
                     out[m as usize] = 1;
                     solid[m as usize] = u8::from(is_solid);
                 }
+                if j.text as f64 >= TINT_TEXT * j.drawn as f64 {
+                    let (w, h, r) = (self.w, self.n / self.w, self.o.thin_radius);
+                    let area = area.get_or_insert_with(|| dilate(&self.core, w, h, r));
+                    for &m in &self.kept[j.start..j.start + j.len] {
+                        let m = m as usize;
+                        tinted[m] = u8::from(self.paperish[m] == 0 && area[m] != 0);
+                    }
+                }
             }
         }
+    }
+
+    /// A dark pixel in a thin stroke: light within `STROKE` px on both
+    /// sides, along its row or its column.
+    fn in_stroke(&self, i: usize) -> bool {
+        let (w, x) = (self.w as isize, (i % self.w) as isize);
+        let light = |j: isize| self.lab.l[j as usize] as f64 >= 0.6;
+        let row = |d: isize| (0..w).contains(&(x + d)) && light(i as isize + d);
+        let col = |d: isize| {
+            let j = i as isize + d * w;
+            (0..self.n as isize).contains(&j) && light(j)
+        };
+        let lit = |f: &dyn Fn(isize) -> bool, s: isize| (1..=STROKE).any(|d| f(s * d));
+        (lit(&row, -1) && lit(&row, 1)) || (lit(&col, -1) && lit(&col, 1))
     }
 
     fn same(&self, i: usize, j: usize) -> bool {
@@ -593,6 +635,12 @@ impl Holes<'_> {
                     }
                     if li < 0.6 {
                         c.dark += 1;
+                        if self.core[i] != 0
+                            && self.lab.chroma(i) <= o.ink_chroma
+                            && self.in_stroke(i)
+                        {
+                            c.text += 1;
+                        }
                     }
                     c.thick += self.core[i] as usize;
                     if self.is_flat(i) {
@@ -643,6 +691,7 @@ impl Holes<'_> {
                     len: c.count,
                     drawn: c.drawn,
                     dark: c.dark,
+                    text: c.text,
                     thick: c.thick,
                     chroma: c.chroma / drawn,
                     ink,
@@ -674,12 +723,13 @@ fn classify_holes(
     h: usize,
     lab: &Lab,
     o: &MaskOptions,
-) -> (Vec<u8>, Vec<u8>, f64) {
+) -> (Vec<u8>, Vec<u8>, Vec<u8>, f64) {
     let n = w * h;
     let mut out = edge.to_vec();
     let mut solid = vec![0u8; n];
+    let mut tinted = vec![0u8; n];
     if !edge.contains(&1) {
-        return (out, solid, 0.0);
+        return (out, solid, tinted, 0.0);
     }
     let rest: Vec<u8> = (0..n)
         .map(|i| u8::from(edge[i] == 0 && paperish[i] == 0 && framed[i] == 0))
@@ -752,7 +802,7 @@ fn classify_holes(
         holes.scan(&mut seen, true, &mut out);
     }
     if o.colour_vote {
-        holes.settle(&mut out, &mut solid);
+        holes.settle(&mut out, &mut solid, &mut tinted);
     }
     let stack = &mut holes.stack;
     let mut top = 0;
@@ -776,7 +826,7 @@ fn classify_holes(
             }
         }
     }
-    (out, solid, holes.dark_ink as f64 / n as f64)
+    (out, solid, tinted, holes.dark_ink as f64 / n as f64)
 }
 
 /// Square structuring element, separable. Outside the image counts as "set"

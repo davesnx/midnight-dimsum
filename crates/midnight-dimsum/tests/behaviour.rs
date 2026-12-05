@@ -1156,3 +1156,108 @@ fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
         assert_eq!(at(x, y), 1, "{name} is ink");
     }
 }
+
+/// A 600 x 400 white page: text lines at the top, and a `fill` block
+/// (40..360 x 200..260) with text lines of its own.
+fn block_page(fill: [i32; 3]) -> Img {
+    image(600, 400, |x, y| {
+        let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
+        if y < 40 && line(10, 590) || (204..256).contains(&y) && line(60, 340) {
+            return rgb(0, 0, 0);
+        }
+        if (40..360).contains(&x) && (200..260).contains(&y) {
+            return rgb(fill[0], fill[1], fill[2]);
+        }
+        rgb(255, 255, 255)
+    })
+}
+
+/// Output luminance at (x, y) of a 600 px wide run.
+fn lum600(r: &Run, x: usize, y: usize) -> f64 {
+    let c = |k: usize| DECODE[r.rgba[4 * (y * 600 + x) + k] as usize] as f64;
+    luminance(c(0), c(1), c(2))
+}
+
+#[track_caller]
+fn assert_text_readable_on_block(fill: [i32; 3]) {
+    let r = process(
+        &block_page(fill),
+        &x_lights_out(),
+        Transform::TextInvert,
+        0.3,
+    );
+    assert!(text_zone(&r), "the page is found");
+    let (page_text, block) = (lum600(&r, 14, 1), lum600(&r, 50, 230));
+    let block_text = lum600(&r, 62, 205);
+    let contrast = (block.max(block_text) + 0.05) / (block.min(block_text) + 0.05);
+    assert!(
+        contrast >= 3.0,
+        "{fill:?}: text {block_text} on block {block}, contrast {contrast}"
+    );
+    assert!(
+        block <= page_text,
+        "{fill:?}: block {block} brighter than the text level {page_text}"
+    );
+}
+
+/// textInvert treats a pale yellow highlight as tinted paper: it turns dark
+/// and the black text on it stays readable
+#[test]
+fn text_invert_keeps_text_readable_on_a_pale_yellow_highlight() {
+    assert_text_readable_on_block([0xff, 0xf3, 0xa0]);
+    assert_text_readable_on_block([0xff, 0xff, 0x00]);
+}
+
+/// textInvert treats a pale blue callout as tinted paper
+#[test]
+fn text_invert_keeps_text_readable_on_a_pale_blue_callout() {
+    assert_text_readable_on_block([0xdb, 0xea, 0xfe]);
+    assert_text_readable_on_block([0xb3, 0xd4, 0xfc]);
+}
+
+/// textInvert keeps coloured text, a coloured mark and a pale block without
+/// text on plain paper as before tinted paper (decision 40)
+#[test]
+fn text_invert_keeps_coloured_marks_without_text_on_them() {
+    let img = image(600, 400, |x, y| {
+        let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
+        if y < 40 && line(10, 590) {
+            return rgb(0, 0, 0);
+        }
+        if (200..240).contains(&y) && line(60, 340) {
+            return rgb(0, 102, 204);
+        }
+        if (60..72).contains(&x) && (300..312).contains(&y) {
+            return rgb(220, 38, 38);
+        }
+        if (100..300).contains(&x) && (300..340).contains(&y) {
+            return rgb(0xff, 0xf3, 0xa0);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "the page is found");
+    let px = |x: usize, y: usize| {
+        let i = 4 * (y * 600 + x);
+        [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]].map(i32::from)
+    };
+    for (name, x, y, before) in [
+        ("link", 62, 205, LINK_BEFORE),
+        ("red mark", 66, 306, RED_BEFORE),
+        ("pale block", 200, 320, PALE_BEFORE),
+    ] {
+        let got = px(x, y);
+        assert!(
+            (0..3).all(|c| (got[c] - before[c]).abs() <= 2),
+            "{name}: {got:?}, before tinted paper {before:?}"
+        );
+    }
+    let [link, red, pale] = [px(62, 205), px(66, 306), px(200, 320)];
+    assert!(link[2] > link[0] + 40, "the link stays blue: {link:?}");
+    assert!(red[0] > 3 * red[1], "the mark stays red: {red:?}");
+    assert!(pale[0] > pale[2] + 40, "the block stays yellow: {pale:?}");
+}
+
+const LINK_BEFORE: [i32; 3] = [0, 75, 153];
+const RED_BEFORE: [i32; 3] = [153, 24, 24];
+const PALE_BEFORE: [i32; 3] = [153, 142, 67];
