@@ -673,7 +673,9 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
     // ringing) and get attached to the photo; dimming keeps them light next
     // to a page that turned black. A mix of paper and photo is mid-grey under
     // both treatments, so the nearest photo pixel past the band competes too:
-    // the darkest of the three wins.
+    // the darkest of the three wins. On the photo side the inverted pixel
+    // competes only when near-neutral (`SEAM_CHROMA`): a tinted pixel there
+    // is photo, not paper mixed with ink.
     let seam = &region.seam;
     let rp = &roll.planes;
     let mut out = Planes::default();
@@ -682,7 +684,9 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
     let lum = |q: &Planes, k: usize| ctx.lum(q.r[k] as f64, q.g[k] as f64, q.b[k] as f64);
     for i in 0..n {
         if !seam.is_empty() && seam[i] != 0 {
-            let (mut src, mut k) = if lum(inv, i) <= lum(rp, i) {
+            let paperlike =
+                region.closed[i] != 0 || cache.lab.chroma(i) <= crate::mask::SEAM_CHROMA;
+            let (mut src, mut k) = if paperlike && lum(inv, i) <= lum(rp, i) {
                 (inv, i)
             } else {
                 (rp, i)

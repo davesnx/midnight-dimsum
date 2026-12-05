@@ -9,7 +9,7 @@ use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode};
 use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
 use midnight_dimsum::transforms::{self, Curve, RollOpts};
-use midnight_dimsum::{Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Metrics, Note, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
 #[track_caller]
 fn close(a: f64, b: f64, eps: f64, msg: &str) {
@@ -916,4 +916,44 @@ fn text_invert_inverts_paper_of_one_colour_only() {
     let r = process(&pastel, &x_lights_out(), Transform::TextInvert, 0.3);
     let sky = r.rgba[(20 * 200 + 50) * 4 + 2];
     assert!(sky > 100, "the sky is dimmed, not inverted: blue {sky}");
+}
+
+/// textInvert leaves no dark tinted rim on a pale photo: at the photo's
+/// edge, a sky-blue pixel (chroma about 0.03) is photo, not paper mixed with
+/// ink, so it is dimmed like the photo next to it rather than inverted
+#[test]
+fn text_invert_leaves_no_dark_rim_on_a_pale_tinted_photo() {
+    let mut seed = Lcg(9);
+    let img = image(200, 150, |x, y| {
+        if (5..30).contains(&y) && y % 8 < 3 && (10..190).contains(&x) && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (40..160).contains(&x) && (50..140).contains(&y) {
+            let v = (seed.next() % 7) as i32;
+            return rgb(200 + v, 225 + v, 240);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(
+        matches!(
+            r.outcome.note,
+            Some(Note::TextInvert {
+                text_zone: Some(_),
+                ..
+            })
+        ),
+        "the white page with text is a page"
+    );
+    let green = |x: usize, y: usize| r.rgba[(y * 200 + x) * 4 + 1] as i32;
+    for y in (60..130).step_by(10) {
+        let inside = green(50, y);
+        for x in [40, 41, 158, 159] {
+            let edge = green(x, y);
+            assert!(
+                edge >= inside - 12,
+                "edge {edge} vs photo {inside} at x={x} y={y}"
+            );
+        }
+    }
 }
