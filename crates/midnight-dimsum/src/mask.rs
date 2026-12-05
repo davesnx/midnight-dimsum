@@ -7,7 +7,7 @@
 //! connected components, so they can become parallel labelling later
 //! (`.workplace/docs/portable-core-language.md`, Parallelism).
 
-use crate::color::{js_round, linear_to_oklab, toe};
+use crate::color::{js_round, linear_to_oklab, linear_to_srgb, srgb_to_linear, toe};
 use crate::image::Planes;
 
 /// Thresholds (`DEFAULT_MASK`).
@@ -159,16 +159,21 @@ pub const SEAM: usize = 2;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
 /// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
+/// A transparent image is judged as shown on the white page it was made
+/// for: transparency is paper, and dark content on it is ink.
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
+    let on_white;
+    let lab = if p.a.iter().all(|&a| a >= 1.0) {
+        lab
+    } else {
+        on_white = lab_on_white(p, lab);
+        &on_white
+    };
     let l = &lab.l;
     let light: Vec<u8> = (0..n)
-        .map(|i| {
-            u8::from(
-                p.a[i] as f64 > 0.5 && l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max,
-            )
-        })
+        .map(|i| u8::from(l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max))
         .collect();
 
     let mut edge = vec![0u8; n];
@@ -265,6 +270,20 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         seam,
         stats,
     }
+}
+
+/// `lab` of the image composited (in sRGB, as browsers do) over white.
+fn lab_on_white(p: &Planes, lab: &Lab) -> Lab {
+    let mut out = lab.clone();
+    for i in (0..p.len()).filter(|&i| p.a[i] < 1.0) {
+        let a = p.a[i] as f64;
+        let c = |v: f32| srgb_to_linear(a * linear_to_srgb(v as f64) + 1.0 - a);
+        let [l, aa, b] = linear_to_oklab(c(p.r[i]), c(p.g[i]), c(p.b[i]));
+        out.l[i] = toe(l) as f32;
+        out.a[i] = aa as f32;
+        out.b[i] = b as f32;
+    }
+    out
 }
 
 /// Lightness mode of the masked pixels and the share within `band` of it.

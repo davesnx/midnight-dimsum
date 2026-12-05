@@ -869,3 +869,67 @@ fn text_invert_takes_the_white_level_from_the_photo_not_the_paper() {
     assert!(text_zone.is_some(), "the white card is a page");
     close(level, Settings::default().white, 0.01, "white level");
 }
+
+/// Strokes for the transparency tests: dashed lines with an anti-aliased
+/// row under each, `stroke` at alpha 255 and 128, `ground` elsewhere.
+fn strokes(stroke: [i32; 3], ground: Px) -> Img {
+    image(200, 120, |x, y| {
+        let [r, g, b] = stroke;
+        if x > 10 && x < 190 && x % 4 != 0 {
+            match y % 12 {
+                0..3 => return [r, g, b, 255],
+                3 => return [r, g, b, 128],
+                _ => {}
+            }
+        }
+        ground
+    })
+}
+
+/// textInvert sees a transparent background as the page the image was made
+/// for: black text on it inverts like black text on white paper, alpha kept
+#[test]
+fn text_invert_inverts_dark_text_on_a_transparent_background() {
+    let img = strokes([0, 0, 0], [0, 0, 0, 0]);
+    let paper = strokes([0, 0, 0], rgb(255, 255, 255));
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let on_paper = process(&paper, &x_lights_out(), Transform::TextInvert, 0.3);
+    let text = &on_paper.rgba[(200 + 13) * 4..][..3];
+    assert!(text[0] > 120, "black text on paper turns light: {text:?}");
+    for i in 0..img.data.len() / 4 {
+        let px = &r.rgba[i * 4..][..4];
+        assert_eq!(px[3], img.data[i * 4 + 3], "alpha kept at {i}");
+        if px[3] > 0 {
+            for c in 0..3 {
+                assert!(
+                    (px[c] as i32 - text[c] as i32).abs() <= 2,
+                    "stroke pixel {i} {px:?} is the inverted text colour {text:?}"
+                );
+            }
+        }
+    }
+}
+
+/// textInvert keeps a white logo on a transparent background light
+#[test]
+fn text_invert_keeps_a_white_logo_on_a_transparent_background_light() {
+    let img = image(120, 120, |x, y| {
+        let (dx, dy) = (x as i32 - 60, y as i32 - 60);
+        match dx * dx + dy * dy {
+            d if d < 30 * 30 => rgb(255, 255, 255),
+            d if d < 31 * 31 => [255, 255, 255, 128],
+            _ => [0, 0, 0, 0],
+        }
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    for i in 0..img.data.len() / 4 {
+        let px = &r.rgba[i * 4..][..4];
+        assert_eq!(px[3], img.data[i * 4 + 3], "alpha kept at {i}");
+        if px[3] > 0 {
+            assert!(
+                px[..3].iter().all(|&c| c >= 90),
+                "logo pixel {i} stays light: {px:?}"
+            );
+        }
+    }
+}

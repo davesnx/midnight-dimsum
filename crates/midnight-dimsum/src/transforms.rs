@@ -450,9 +450,9 @@ const NEUTRAL: f64 = 0.005;
 /// edge pixel is a mix, in sRGB, of white paper and the ink next to it;
 /// judged alone it is a paler colour, kept at its own (higher) lightness, so
 /// coloured text and marks got a light rim. Each pixel finds its ink (the
-/// darkest pixel within `UNMIX_RADIUS` on the same line from white) and its
-/// ink share. Only pixels next to paper (the page mask's `edge`, or as
-/// light) are edges, so textures and colour ramps keep their own colours.
+/// darkest opaque pixel within `UNMIX_RADIUS` on the same line from white)
+/// and its ink share. Only pixels next to paper (the page mask's `edge`, or
+/// as light) are edges, so textures and colour ramps keep their own colours.
 /// An edge pixel becomes the same mix (in sRGB) of the page background and
 /// the ink's output, so a stroke fades into the page the way inverted black
 /// text does. Every other pixel is `invert_range`'s own.
@@ -465,16 +465,18 @@ fn invert_range_unmixed(p: &Planes, lab: &Lab, ctx: &Context, region: &Region, o
     let darkness = |d: &[f32; 3]| d[0].max(d[1]).max(d[2]);
     let bg = ctx.bg_lin.map(linear_to_srgb);
     // Paper: the page mask's border-connected paper, and anything as light
-    // (the inside of an e or an o is paper too, but enclosed).
-    let (mut sum, mut count) = (0.0f64, 0usize);
+    // (the inside of an e or an o is paper too, but enclosed). Transparent
+    // paper has no colour of its own.
+    let (mut sum, mut count) = (0.0f64, 0.0f64);
     for (i, &e) in region.edge.iter().enumerate() {
         if e != 0 {
-            sum += darkness(&depth[i]) as f64;
-            count += 1;
+            let a = p.a[i] as f64;
+            sum += a * darkness(&depth[i]) as f64;
+            count += a;
         }
     }
-    let paper_dark = if count > 0 {
-        (sum / count as f64) as f32
+    let paper_dark = if count > 0.0 {
+        (sum / count) as f32
     } else {
         0.0
     } + PAPER_BAND;
@@ -514,7 +516,7 @@ fn invert_range_unmixed(p: &Planes, lab: &Lab, ctx: &Context, region: &Region, o
                 for nx in x.saturating_sub(UNMIX_RADIUS)..(x + UNMIX_RADIUS + 1).min(w) {
                     let j = ny * w + nx;
                     let dn = darkness(&depth[j]);
-                    if dn <= ink_dark {
+                    if dn <= ink_dark || p.a[j] < 0.5 {
                         continue;
                     }
                     let share = own / dn;
