@@ -838,3 +838,34 @@ fn text_invert_leaves_no_light_rim_on_anti_aliased_coloured_edges() {
         }
     }
 }
+
+/// textInvert sets the white level from the photo part only: a dark photo
+/// on a white page gets `white`, whatever the share of paper around it
+#[test]
+fn text_invert_takes_the_white_level_from_the_photo_not_the_paper() {
+    let mut seed = Lcg(7);
+    let mut rand = || (seed.next() % 24) as i32;
+    let img = image(200, 120, |x, y| {
+        if y % 12 < 3 && x > 10 && x < 190 && x % 4 != 0 && !(110..190).contains(&x) {
+            return rgb(0, 0, 0);
+        }
+        if (130..180).contains(&x) && (30..100).contains(&y) {
+            let v = rand();
+            return if (x + y) % 3 == 0 {
+                rgb(95 + v, 100 + v, 115 + v)
+            } else {
+                rgb(15 + v, 22 + v, 45 + v)
+            };
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let Some(midnight_dimsum::Note::TextInvert {
+        text_zone, level, ..
+    }) = r.outcome.note
+    else {
+        panic!("no textInvert note");
+    };
+    assert!(text_zone.is_some(), "the white card is a page");
+    close(level, Settings::default().white, 0.01, "white level");
+}

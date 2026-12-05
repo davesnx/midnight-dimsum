@@ -867,30 +867,31 @@ pub fn dim(
 pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: bool) -> Output {
     let s = &ctx.settings;
     let n = p.len();
-    let (mut opaque, mut light) = (0usize, 0usize);
+    let region = cache.region;
+    let (mut opaque, mut light) = (0.0, 0.0);
     for i in 0..n {
         if (p.a[i] as f64) < 0.5 {
             continue;
         }
-        opaque += 1;
+        let weight = if region.stats.is_page {
+            1.0 - region.soft[i] as f64
+        } else {
+            1.0
+        };
+        opaque += weight;
         if linear_to_srgb(
             ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64)
                 .max(0.0),
         ) >= 0.7
         {
-            light += 1;
+            light += weight;
         }
     }
-    let light_share = if opaque > 0 {
-        light as f64 / opaque as f64
-    } else {
-        0.0
-    };
+    let light_share = if opaque > 0.0 { light / opaque } else { 0.0 };
     let t = smoothstep((light_share - 0.3) / 0.6);
     let level = s.white + (s.white_mostly - s.white) * t;
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
-    let region = cache.region;
     let mut out = if region.stats.is_page {
         matte(
             p,
