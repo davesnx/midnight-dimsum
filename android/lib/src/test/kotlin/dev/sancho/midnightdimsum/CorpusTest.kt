@@ -2,7 +2,6 @@ package dev.sancho.midnightdimsum
 
 import java.io.File
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,18 +24,12 @@ class CorpusTest {
     fun matchesTheRustCorpusRunnerByteForByte() {
         val images = dir("corpus").listFiles { f -> f.extension == "pam" }!!.sorted()
         assertTrue("no corpus images", images.isNotEmpty())
-        val x = MidnightDimsum.themes.first()
         for (file in images) {
             val img = readPam(file)
-            MidnightDimsum.process(img.width, img.height, img.data, x.bg, x.text, false)
+            MidnightDimsum.process(img.width, img.height, img.data, MidnightDimsum.DEFAULT_BG, MidnightDimsum.DEFAULT_TEXT, false)
             val expected = readPam(File(dir("golden"), "${file.nameWithoutExtension}.textInvert.pam"))
             assertArrayEquals(file.name, expected.data, img.data)
         }
-    }
-
-    @Test
-    fun defaultThemeIsXLightsOut() {
-        assertEquals(Theme("X lights out", 0x000000, 0xe7e9ea), MidnightDimsum.themes.first())
     }
 
     @Test

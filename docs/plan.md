@@ -26,9 +26,9 @@ reading apps (such as Shiori) and a browser extension can adopt.
    for each image. `src/` has no dependencies, so it moves into an
    extension unchanged.
 3. **Algorithm, by iteration on the user's picks and feedback:**
-   - [v1](v1-night.md) inverted screenshots and dimmed photos.
-   - [v2](v2-dim-whites.md) dropped inversion and dimmed only the whites.
-   - [v3](v3-invert-text-dim.md) brings inversion back for the text zones
+   - [v0.0.2](v1-night.md) inverted screenshots and dimmed photos.
+   - [v0.0.3](v2-dim-whites.md) dropped inversion and dimmed only the whites.
+   - [v0.0.4](v3-invert-text-dim.md) brings inversion back for the text zones
      only and dims everything on top.
 
 ## Status
@@ -37,8 +37,8 @@ reading apps (such as Shiori) and a browser extension can adopt.
 |---|---|
 | Research | done |
 | Bench, corpus of 192 images, 119 picks | done |
-| v1, v2 | done, kept for comparison |
-| v3 | done, released as 0.0.3, then 0.1.0 with fixes |
+| v0.0.1, v0.0.2, v0.0.3 | done, removed from the code; described here |
+| v0.0.4 | done (`b5bd0a4`), released with fixes (`8b7a67b`) |
 | Chrome extension | next |
 | Shiori integration | later |
 
@@ -54,6 +54,6 @@ reading apps (such as Shiori) and a browser extension can adopt.
 3. **Night test on the phone:** Edge or Firefox for Android, since Chrome
    for Android has no extensions.
 4. **Open questions:**
-   - Light themes (X "dim", Reddit).
+   - Lighter dark pages (X "dim", Reddit).
    - GIFs and video.
    - Whether thin coloured text needs its own rule.

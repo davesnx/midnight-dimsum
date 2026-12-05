@@ -1,4 +1,4 @@
-//! RGBA8 views and planar linear images. Ported from `src/image.js` (tag 0.1.0).
+//! RGBA8 views and planar linear images. Ported from `src/image.js` (commit 8b7a67b).
 
 use crate::color::{DECODE, encode8_f32};
 use crate::{Error, Result};

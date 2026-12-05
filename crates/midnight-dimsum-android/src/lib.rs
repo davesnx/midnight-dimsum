@@ -7,10 +7,10 @@
 use std::cell::RefCell;
 
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{JByteArray, JClass, JIntArray, JString};
+use jni::objects::{JByteArray, JClass, JIntArray};
 use jni::sys::{jboolean, jint};
 use jni::{Env, EnvUnowned};
-use midnight_dimsum::{Job, LumMode, Rgb8, Rgba, Scratch, Settings, THEMES, Transform};
+use midnight_dimsum::{Job, LumMode, Rgb8, Rgba, Scratch, Settings, Transform};
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::new());
@@ -43,16 +43,6 @@ pub fn process(
             .process(Transform::TextInvert, rgba)
             .map(|_| ())
     })
-}
-
-/// The built-in themes as lines `name<TAB>bg<TAB>text`, colours as `0xRRGGBB`.
-pub fn theme_table() -> String {
-    let int = |c: Rgb8| (c.0[0] as i32) << 16 | (c.0[1] as i32) << 8 | c.0[2] as i32;
-    THEMES
-        .iter()
-        .map(|t| format!("{}\t{}\t{}", t.name, int(t.bg), int(t.text)))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 const CELL: usize = 4;
@@ -204,17 +194,6 @@ pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_findImages<
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_themeTable<'caller>(
-    mut unowned: EnvUnowned<'caller>,
-    _class: JClass<'caller>,
-) -> JString<'caller> {
-    unowned
-        .with_env(|env| JString::from_str(env, theme_table()))
-        .resolve::<ThrowRuntimeExAndDefault>()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,14 +249,6 @@ mod tests {
     fn leaves_a_light_page_alone() {
         let img = [255u8; 400 * 400 * 4];
         assert!(find_images(400, 400, &img, BLACK).is_empty());
-    }
-
-    #[test]
-    fn theme_table_starts_with_x_lights_out() {
-        assert_eq!(
-            theme_table().lines().next(),
-            Some("X lights out\t0\t15198698")
-        );
     }
 
     #[test]

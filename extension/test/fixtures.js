@@ -275,14 +275,7 @@ export function pages(imageOrigin) {
       <img id="z" srcset="${u("chart.png", "?sizes")} 480w" sizes="50vw" data-expect="dim" alt="">
     </body></html>`,
     textcolour: plain("textcolour", `<img id="t" src="${u("screenshot.png", "?text")}" data-expect="dim" alt="">`, `<style>html{background:#000} body{color:#e7e9ea}</style>`),
-    theme: `<!doctype html><html class="dark"><head><meta charset="utf-8"><title>theme</title><style>body{margin:0;background:#fff;color:#0f1419} html.dark body{background:#000;color:#e7e9ea}</style></head><body>
-      <img id="th" src="${u("screenshot.png", "?theme")}" data-expect="any" alt="">
-      <div id="dollar" data-expect="any" style="width:300px;height:200px;background-image:url(&quot;${u("photo.png", "?d=$&amp;$'")}&quot;)"></div>
-    </body></html>`,
-    themeslow: `<!doctype html><html class="dark"><head><meta charset="utf-8"><title>themeslow</title><style>body{margin:0;background:#fff;color:#0f1419} html.dark body{background:#000;color:#e7e9ea}</style></head><body>
-      <img id="slow" src="${u("screenshot.png", "?delay=1500&themeslow")}" data-expect="any" alt="">
-    </body></html>`,
-    wrapper: plain("wrapper", `<div id="wrap" class="dark"><img id="w" src="${u("screenshot.png", "?wrapper")}" data-expect="any" alt=""></div>`, `<style>body{background:#fff;color:#0f1419} #wrap{background:#fff;color:#0f1419;transition:background-color .3s,color .3s} #wrap.dark{background:#000;color:#e7e9ea}</style>`),
+    dollar: plain("dollar", `<div id="dollar" data-expect="any" style="width:300px;height:200px;background-image:url(&quot;${u("photo.png", "?d=$&amp;$'")}&quot;)"></div>`, `<style>${dark}</style>`),
     animatedlate: `${head("animatedlate")}
       ${post(null, `<img id="late" src="${u("animated-late.png")}" data-expect="skip" alt="">`)}
     </body></html>`,

@@ -6,8 +6,6 @@ import init, { Engine, catalog } from "./pkg/midnight_dimsum_bench.js";
 await init();
 
 const cat = JSON.parse(catalog());
-/** Dark themes of the apps we care about: id -> {name, bg, text}. */
-export const THEMES = cat.themes;
 export const DEFAULT_SETTINGS = cat.defaultSettings;
 /** [{id, name, kind}] in display order. */
 export const TRANSFORMS = cat.transforms;

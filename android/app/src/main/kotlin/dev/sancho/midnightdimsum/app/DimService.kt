@@ -1,6 +1,7 @@
 package dev.sancho.midnightdimsum.app
 
 import android.accessibilityservice.AccessibilityService
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorSpace
@@ -14,7 +15,6 @@ import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.sancho.midnightdimsum.MidnightDimsum
-import dev.sancho.midnightdimsum.Theme
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
@@ -24,6 +24,7 @@ class DimService : AccessibilityService() {
     private var overlay: Overlay? = null
     private var generation = 0
     private val secure = mutableSetOf<Int>()
+    private val colours = mutableMapOf<String, Colours>()
     private val settle = Runnable { capture() }
 
     override fun onServiceConnected() {
@@ -90,13 +91,12 @@ class DimService : AccessibilityService() {
         val bounds = Rect().also(window::getBoundsInScreen)
         val covered = above(window)
         val gen = generation
-        val prefs = SettingsActivity.prefs(this)
-        val theme = MidnightDimsum.themes.getOrElse(prefs.getInt(SettingsActivity.THEME, 0)) { MidnightDimsum.themes[0] }
-        val red = prefs.getBoolean(SettingsActivity.RED_FILTER, false)
+        val page = window.root?.packageName?.toString()?.let { colours.getOrPut("$it:${resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK}") { coloursOf(it) } } ?: DEFAULT
+        val red = SettingsActivity.prefs(this).getBoolean(SettingsActivity.RED_FILTER, false)
         takeScreenshotOfWindow(id, worker, object : TakeScreenshotCallback {
             override fun onSuccess(shot: ScreenshotResult) {
                 val pieces = try {
-                    dim(shot, bounds, theme, red)
+                    dim(shot, bounds, page, red)
                 } catch (e: Throwable) {
                     Log.w(TAG, "processing the screenshot failed", e)
                     null
@@ -125,7 +125,7 @@ class DimService : AccessibilityService() {
         })
     }
 
-    private fun dim(shot: ScreenshotResult, bounds: Rect, theme: Theme, red: Boolean): List<Pair<Rect, Bitmap>> {
+    private fun dim(shot: ScreenshotResult, bounds: Rect, page: Colours, red: Boolean): List<Pair<Rect, Bitmap>> {
         val hardware = Bitmap.wrapHardwareBuffer(shot.hardwareBuffer, shot.colorSpace) ?: return emptyList()
         if (hardware.width != bounds.width() || hardware.height != bounds.height()) {
             Log.w(TAG, "screenshot ${hardware.width}x${hardware.height} does not match window $bounds")
@@ -135,14 +135,34 @@ class DimService : AccessibilityService() {
         val (w, h) = screen.width to screen.height
         val px = ByteArray(w * h * 4)
         screen.copyPixelsToBuffer(ByteBuffer.wrap(px))
-        return MidnightDimsum.findImages(w, h, px, theme.bg).toList().chunked(4).map { (x, y, rw, rh) ->
+        return MidnightDimsum.findImages(w, h, px, page.bg).toList().chunked(4).map { (x, y, rw, rh) ->
             val crop = ByteArray(rw * rh * 4)
             for (row in 0 until rh) System.arraycopy(px, ((y + row) * w + x) * 4, crop, row * rw * 4, rw * 4)
-            MidnightDimsum.process(rw, rh, crop, theme.bg, theme.text, red)
+            MidnightDimsum.process(rw, rh, crop, page.bg, page.text, red)
             val bitmap = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
             bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(crop))
             Rect(bounds.left + x, bounds.top + y, bounds.left + x + rw, bounds.top + y + rh) to bitmap
         }
+    }
+
+    private fun coloursOf(pkg: String): Colours = try {
+        val theme = packageManager.getApplicationInfo(pkg, 0).theme.takeIf { it != 0 }
+            ?: packageManager.getLaunchIntentForPackage(pkg)?.resolveActivityInfo(packageManager, 0)?.themeResource
+            ?: 0
+        if (theme == 0) {
+            DEFAULT
+        } else {
+            val attrs = createPackageContext(pkg, 0).apply { setTheme(theme) }
+                .obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground, android.R.attr.textColorPrimary))
+            try {
+                Colours(attrs.getColor(0, DEFAULT.bg) and 0xffffff, attrs.getColor(1, DEFAULT.text) and 0xffffff)
+            } finally {
+                attrs.recycle()
+            }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "reading the theme of $pkg failed", e)
+        DEFAULT
     }
 
     private fun srgb(bitmap: Bitmap): Bitmap {
@@ -153,7 +173,10 @@ class DimService : AccessibilityService() {
         return out
     }
 
+    private data class Colours(val bg: Int, val text: Int)
+
     private companion object {
+        val DEFAULT = Colours(MidnightDimsum.DEFAULT_BG, MidnightDimsum.DEFAULT_TEXT)
         const val SETTLE_MS = 300L
         const val TAG = "MidnightDimsum"
     }

@@ -4,7 +4,7 @@
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
-## Decoded corpus (RGBA PAM) used by bench, parity and android-test
+## Decoded corpus (RGBA PAM) used by bench, pkg-test and android-test
 PAM_DIR      ?= corpus/pam
 ## Longest side when decoding the corpus
 MAX_SIDE     ?= 480
@@ -19,11 +19,6 @@ export ANDROID_HOME
 
 WASM         := target/wasm32-unknown-unknown/wasm/midnight_dimsum_bench.wasm
 PKG          := bench/pkg
-# The JS reference: src/ as released in 0.1.0, before the port to Rust.
-REF          := 0.1.0
-REF_DIR      := target/js-ref
-GOLDEN_JS    := target/golden-js
-GOLDEN_RS    := target/golden-rust
 GOLDEN_NOW   := target/golden-now
 PKG_JS       := packages/midnight-dimsum
 WASM_JS      := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
@@ -84,7 +79,7 @@ fetch-corpus: ## Download the corpus images
 	npm run fetch-corpus
 
 .PHONY: corpus
-corpus: ## Decode the corpus to RGBA PAM for bench and parity (uses MAX_SIDE)
+corpus: ## Decode the corpus to RGBA PAM for bench and the corpus tests (uses MAX_SIDE)
 	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
 
 $(PAM_DIR):
@@ -95,27 +90,11 @@ serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:4719/bench/
 	npm run serve
 
 .PHONY: bench
-bench: | $(PAM_DIR) ## Time the v3 pixel stages in Rust (uses ITERS)
+bench: | $(PAM_DIR) ## Time the v0.0.4 pixel stages in Rust (uses ITERS)
 	cargo bench -p midnight-dimsum --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
 
-$(REF_DIR)/src:
-	mkdir -p $(REF_DIR)
-	git archive $(REF) src | tar -x -C $(REF_DIR)
-
-$(GOLDEN_JS): | $(REF_DIR)/src $(PAM_DIR)
-	node scripts/golden.mjs $(REF_DIR)/src $(PAM_DIR) $(GOLDEN_JS)
-
-.PHONY: golden
-golden: $(GOLDEN_JS) ## Run the JS reference (tag 0.1.0) on the corpus once
-
-.PHONY: parity
-parity: $(GOLDEN_JS) ## Compare Rust with the JS reference on the corpus: pixels, features, decisions, metrics
-	rm -rf $(GOLDEN_RS)
-	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- --0.1.0 $(PAM_DIR) $(GOLDEN_RS)
-	node scripts/compare-golden.mjs $(GOLDEN_JS) $(GOLDEN_RS)
-
 .PHONY: check
-check: lint test wasm parity ## Run everything CI would run
+check: lint test wasm ## Run everything CI would run
 
 .PHONY: clean
 clean: ## Remove Rust builds and wasm outputs (keeps the decoded corpus)

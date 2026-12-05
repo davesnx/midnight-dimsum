@@ -9,9 +9,7 @@ use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode};
 use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
 use midnight_dimsum::transforms::{self, Curve, RollOpts};
-use midnight_dimsum::{
-    Analysis, Class, Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform,
-};
+use midnight_dimsum::{Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
 #[track_caller]
 fn close(a: f64, b: f64, eps: f64, msg: &str) {
@@ -96,7 +94,6 @@ fn region(img: &Img) -> Region {
 
 /// JS `processImage` for one transform.
 struct Run {
-    analysis: Analysis,
     outcome: Outcome,
     metrics: Metrics,
     rgba: Vec<u8>,
@@ -105,12 +102,10 @@ struct Run {
 fn process(img: &Img, settings: &Settings, t: Transform, area_frac: f64) -> Run {
     let mut s = Scratch::new();
     let mut job = midnight_dimsum::Job::new(img.rgba(), settings, &mut s);
-    let analysis = job.analyse();
     let mut rgba = vec![0u8; img.data.len()];
     let outcome = job.process(t, &mut rgba).expect("process");
     let metrics = job.metrics(area_frac);
     Run {
-        analysis,
         outcome,
         metrics,
         rgba,
@@ -279,9 +274,9 @@ fn chromium_tree_inverts_a_two_colour_image_and_keeps_a_photo() {
     assert!(!chromium_decision(chromium_features(noise.rgba()).as_ref()).invert);
 }
 
-/// auto sends a text screenshot to the matte and meets T1 and T2
+/// matte meets T1 and T2 on a text screenshot
 #[test]
-fn auto_sends_a_text_screenshot_to_the_matte_and_meets_t1_and_t2() {
+fn matte_meets_t1_and_t2_on_a_text_screenshot() {
     let text = image(200, 120, |x, y| {
         if y % 12 < 2 && x > 10 && x < 190 {
             rgb(15, 20, 25)
@@ -289,9 +284,7 @@ fn auto_sends_a_text_screenshot_to_the_matte_and_meets_t1_and_t2() {
             rgb(255, 255, 255)
         }
     });
-    let r = process(&text, &x_lights_out(), Transform::Auto, 0.3);
-    assert_eq!(r.analysis.decision.class, Class::Text);
-    assert_eq!(r.outcome.applied, Transform::Matte);
+    let r = process(&text, &x_lights_out(), Transform::Matte, 0.3);
     assert!(r.metrics.t1 && r.metrics.t2, "{:?}", r.metrics);
 }
 
@@ -321,22 +314,6 @@ fn page_region_fills_bold_ink_but_not_a_dark_photo_without_a_light_border() {
         rgb(v, v, v)
     });
     assert_eq!(region(&dark).stats.closed_frac, 0.0);
-}
-
-/// auto never inverts a dark-mode screenshot with bright text
-#[test]
-fn auto_never_inverts_a_dark_mode_screenshot_with_bright_text() {
-    let dark = image(200, 120, |x, y| {
-        if y % 12 < 2 && x > 10 && x < 190 {
-            rgb(255, 255, 255)
-        } else {
-            rgb(3, 3, 3)
-        }
-    });
-    let r = process(&dark, &x_lights_out(), Transform::Auto, 0.3);
-    assert_eq!(r.analysis.decision.class.id(), "dark");
-    assert_ne!(r.outcome.applied, Transform::InvertRange);
-    assert!(r.metrics.mean_y < 0.2);
 }
 
 /// pageRegion rejects textured light regions (snow) and blank white sky
@@ -470,129 +447,26 @@ fn page_region_treats_thin_coloured_chart_lines_as_ink() {
     assert!(r.stats.closed_frac > 0.99, "closed {}", r.stats.closed_frac);
 }
 
-/// night dims photos by the photo gain and inverts paper
+/// textInvert keeps a dark photo at darkMax and dims a bright one more
 #[test]
-fn night_dims_photos_by_the_photo_gain_and_inverts_paper() {
+fn text_invert_keeps_a_dark_photo_at_dark_max_and_dims_a_bright_one_more() {
     let ctx = x_lights_out();
-    // Bright textured photo: highlights land at the white level (brightness(.6)
-    // of white, Y ~ 0.32), so it is dimmed more than a dark photo, which is
-    // capped at darkMax (brightness(.8), gain ~ 0.6). Neither is inverted.
     let mut seed = Lcg(9);
     let mut rand = || (seed.next() % 60) as i32;
     let bright = image(80, 60, |_, _| {
         let v = 190 + rand();
         rgb(v, v - 10, v - 20)
     });
-    let rb = process(&bright, &ctx, Transform::Night, 0.3);
-    close(rb.metrics.p99_y, 0.32, 0.03, "bright photo highlights");
     let dark = image(80, 60, |_, _| {
         let v = 30 + rand();
         rgb(v, v - 10, v - 20)
     });
-    let rd = process(&dark, &ctx, Transform::Night, 0.3);
+    let rb = process(&bright, &ctx, Transform::TextInvert, 0.3);
+    let rd = process(&dark, &ctx, Transform::TextInvert, 0.3);
     let gain_b = rb.outcome.gain.expect("bright gain");
     let gain_d = rd.outcome.gain.expect("dark gain");
     close(gain_d, 0.6, 0.02, "dark photo gain");
-    assert!(gain_b < gain_d);
-    // Text on white: inverted.
-    let text = image(200, 120, |x, y| {
-        if y % 12 < 2 && x > 10 && x < 190 {
-            rgb(15, 20, 25)
-        } else {
-            rgb(255, 255, 255)
-        }
-    });
-    let rt = process(&text, &ctx, Transform::Night, 0.3);
-    let none = process(&text, &ctx, Transform::None, 0.3);
-    let m = rt.metrics;
-    assert!(rt.analysis.features.is_page && m.t1 && m.t2);
-    assert!(m.mean_y < none.metrics.mean_y / 5.0, "mean {}", m.mean_y);
-    // Dark coloured logo on transparency: dimmed, keeps its hue (not inverted to a light colour).
-    let logo = image(40, 40, |x, y| {
-        if (x as f64 - 20.0).hypot(y as f64 - 20.0) < 10.0 {
-            [120, 20, 20, 255]
-        } else {
-            [0, 0, 0, 0]
-        }
-    });
-    let rl = process(&logo, &ctx, Transform::Night, 0.3);
-    let d = &rl.rgba;
-    let c = (20 * 40 + 20) * 4;
-    assert!(
-        d[c] < 120 && d[c] > d[c + 1],
-        "centre {},{},{}",
-        d[c],
-        d[c + 1],
-        d[c + 2]
-    );
-}
-
-/// JS `/white 7\d%/`.
-fn has_white_7x(note: &str) -> bool {
-    let b = note.as_bytes();
-    let pat = b"white 7";
-    (0..b.len()).any(|i| {
-        b[i..].starts_with(pat)
-            && b.get(i + pat.len()).is_some_and(u8::is_ascii_digit)
-            && b.get(i + pat.len() + 1) == Some(&b'%')
-    })
-}
-
-/// whites dims only the white of a text screenshot, without inverting
-#[test]
-fn whites_dims_only_the_white_of_a_text_screenshot_without_inverting() {
-    let ctx = x_lights_out();
-    let text = image(200, 120, |x, y| {
-        if y % 12 < 3 && x > 10 && x < 190 {
-            rgb(0, 0, 0)
-        } else {
-            rgb(255, 255, 255)
-        }
-    });
-    let r = process(&text, &ctx, Transform::Whites, 0.3);
-    let d = &r.rgba;
-    // 75 % white: between brightness(.6) at 10 % and brightness(.4) at 90 %.
-    assert!(d[0] < 140 && d[0] > 102, "paper {}", d[0]);
-    let ink = 50 * 4;
-    assert_eq!(d[ink], 0, "black ink unchanged");
-    let note = r
-        .outcome
-        .note
-        .as_ref()
-        .map(ToString::to_string)
-        .unwrap_or_default();
-    assert!(has_white_7x(&note), "note {note:?}");
-    // Almost all white: plain brightness(.4), so white -> 102 and greys scale.
-    let page = image(200, 120, |x, y| {
-        if y == 60 && x > 10 && x < 30 {
-            rgb(0, 0, 0)
-        } else if x == 100 && y < 4 {
-            rgb(128, 128, 128)
-        } else {
-            rgb(255, 255, 255)
-        }
-    });
-    let rp = process(&page, &ctx, Transform::Whites, 0.3);
-    let dp = &rp.rgba;
-    close(dp[0] as f64, 102.0, 2.0, "mostly white -> brightness(.4)");
-    close(
-        dp[100 * 4] as f64,
-        (128.0f64 * 0.4).round(),
-        3.0,
-        "grey scales with it",
-    );
-    // A little white (12 %): mid-grey stays below the knee, unchanged.
-    let grey = image(100, 60, |x, _| {
-        if x < 12 {
-            rgb(255, 255, 255)
-        } else if x < 22 {
-            rgb(0, 0, 0)
-        } else {
-            rgb(90, 90, 90)
-        }
-    });
-    let rg = process(&grey, &ctx, Transform::Whites, 0.3);
-    assert_eq!(rg.rgba[(10 * 100 + 80) * 4], 90);
+    assert!(gain_b < gain_d, "bright {gain_b} dark {gain_d}");
 }
 
 /// textInvert inverts a text screenshot with text no brighter than #999, and dims pale photos hard
@@ -821,18 +695,6 @@ fn text_invert_treats_flat_chart_bars_of_one_colour_alike() {
     };
     let first = at(40, 179);
     assert_eq!(first.0, 1, "bars are ink");
-    // `legacy_0_1_0` brings back 0.1.0's split: tall bars dimmed as photo.
-    let legacy = Settings {
-        legacy_0_1_0: true,
-        ..ctx
-    };
-    let old = process(&img, &legacy, Transform::TextInvert, 0.3);
-    let px = |x: usize, y: usize| &old.rgba[(y * 300 + x) * 4..(y * 300 + x) * 4 + 3];
-    assert_ne!(
-        px(47, 175),
-        px(207, 175),
-        "0.1.0 splits the short and the tall bar"
-    );
     // Every pixel of every bar, edges included, comes out the same.
     for (k, &bar) in heights.iter().enumerate() {
         for y in 180 - bar..180 {

@@ -1,5 +1,5 @@
 //! Objective scores of a transformed image as shown on the page. Ported
-//! from `src/metrics.js` (tag 0.1.0). Bench only: hosts that just darken
+//! from `src/metrics.js` (commit 8b7a67b). Bench only: hosts that just darken
 //! images never call this.
 
 use crate::color::{linear_to_oklab, quantile_in_place, toe};

@@ -5,7 +5,7 @@ import { initSync, Engine } from "./wasm/midnight_dimsum_js.js";
 
 initSync({ module: readFileSync(new URL("./wasm/midnight_dimsum_js_bg.wasm", import.meta.url)) });
 
-export const version = "0.1.0";
+export const version = "0.0.4";
 
 const engine = new Engine();
 

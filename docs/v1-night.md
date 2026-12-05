@@ -1,4 +1,4 @@
-# v1: invert paper and ink, dim photos by a gain
+# v0.0.2: invert paper and ink, dim photos by a gain
 
 Commit `606d5a3`. Transform id `night`.
 
@@ -11,7 +11,7 @@ The first 119 picks showed two patterns:
   looked too bright next to a dark page.
 - **Text, maps and charts:** the user chose an inversion.
 
-The earlier rules (v0) also broke in three ways:
+The earlier rules (v0.0.1) also broke in three ways:
 
 - Snow and white sky were inverted into black blotches.
 - Chart lines kept white halos.
@@ -45,13 +45,13 @@ The earlier rules (v0) also broke in three ways:
 
 ## Result
 
-| | rules v0 | v1 |
+| | rules v0.0.1 | v0.0.2 |
 |---|---|---|
 | mean distance to the user's pick | 0.081 | 0.041 |
 | images within 3 % of the pick | 41 % | 76 % |
 
-![v1 on screenshots and memes](images/v1-screenshots.png)
-![v1 on charts and photos](images/v1-charts-photos.png)
+![v0.0.2 on screenshots and memes](images/v1-screenshots.png)
+![v0.0.2 on charts and photos](images/v1-charts-photos.png)
 
 ## What was wrong with it
 

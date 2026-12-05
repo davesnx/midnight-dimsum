@@ -18,7 +18,6 @@ pub struct Engine {
 /// What [`Engine::process`] did to one image.
 #[wasm_bindgen]
 pub struct Info {
-    applied: &'static str,
     gain: Option<f64>,
     text_zone: Option<f64>,
     light_share: Option<f64>,
@@ -27,11 +26,6 @@ pub struct Info {
 
 #[wasm_bindgen]
 impl Info {
-    /// Transform id actually applied (differs from the request only for "auto").
-    #[wasm_bindgen(getter)]
-    pub fn applied(&self) -> String {
-        self.applied.to_string()
-    }
     /// Linear gain applied to the photo part, if any.
     #[wasm_bindgen(getter)]
     pub fn gain(&self) -> Option<f64> {
@@ -131,7 +125,6 @@ impl Engine {
             _ => (None, None, None),
         };
         Ok(Info {
-            applied: o.applied.id(),
             gain: o.gain,
             text_zone,
             light_share,

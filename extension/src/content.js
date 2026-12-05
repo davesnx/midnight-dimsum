@@ -8,8 +8,6 @@
   const REPLY_TIMEOUT = 15000;
   const MAX_REDOS = 5;
   const MAX_BYTES = 16 * 1024 * 1024;
-  const SETTLE_DELAY = 500;
-  const THEME_ATTRIBUTES = ["class", "style", "data-theme", "data-color-mode", "data-color-scheme", "data-mode", "theme"];
   const CACHE_CHARS = 32 * 1024 * 1024;
   const SELECTOR = 'img, [style*="background-image"]';
 
@@ -127,46 +125,9 @@
       attributes: true,
       attributeFilter: ["src", "srcset", "style", "data-md"],
     });
-    new MutationObserver((list) => retheme(list.map((m) => m.target))).observe(document, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: THEME_ATTRIBUTES,
-    });
-    document.addEventListener("transitionend", (e) => retheme([e.target]), true);
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => retheme([document]));
     addEventListener("resize", resize);
     debug();
     scan(document.documentElement);
-  }
-
-  const themed = new Set();
-  let rethemeFrame = 0;
-  function retheme(targets) {
-    for (const t of targets) {
-      if (t.nodeType === 9 || t === document.documentElement || t === document.body) themed.add(document);
-      else if (t.nodeType === 1) themed.add(t);
-    }
-    if (rethemeFrame) return;
-    rethemeFrame = requestAnimationFrame(() => {
-      rethemeFrame = 0;
-      const roots = themed.has(document) ? [document] : [...themed];
-      themed.clear();
-      const elements = new Set();
-      for (const root of roots) {
-        if (root.nodeType === 1 && root.matches("[data-md]")) elements.add(root);
-        for (const el of root.querySelectorAll("[data-md]")) elements.add(el);
-      }
-      recheck(elements);
-      setTimeout(() => recheck(elements), SETTLE_DELAY);
-    });
-  }
-
-  function recheck(elements) {
-    for (const el of elements) {
-      const r = records.get(el);
-      if (!r || r.page === null || !el.isConnected) continue;
-      if (pageKey(pageOf(el)) !== r.page) redo(el, r, false);
-    }
   }
 
   let resizeFrame = 0;

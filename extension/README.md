@@ -22,7 +22,7 @@ To compare the output with the original, move the pointer over a dimmed
 image: a small button at its top-right corner shows which one is on screen,
 `dimmed` or `original`. Click it to switch. The click does not reach the
 page, so links and page handlers do not run. The choice stays until the
-image changes or the page turns light.
+image changes.
 
 `make extension-check` runs the Playwright tests in Chromium.
 
@@ -41,8 +41,9 @@ image changes or the page turns light.
   not dimmed.
 - A page is dark when an element behind the image has a dark background
   colour. Pages dark only through `color-scheme`, a gradient, or a backdrop
-  that is not behind the image in the DOM are treated as light. A theme
-  change through a new stylesheet is noticed on reload only.
+  that is not behind the image in the DOM are treated as light. The colours
+  are read when the image is processed; a later theme change is noticed on
+  reload only.
 - Images larger than 4 megapixels are processed at 4 megapixels; files over
   16 MB or 64 megapixels are left as they are.
 - A page that keeps undoing the extension's changes to an image gets the

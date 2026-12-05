@@ -1,16 +1,16 @@
-# v3: invert text zones, dim everything on top
+# v0.0.4: invert text zones, dim everything on top
 
 Commits `7075aab` and `b5bd0a4` (keep coloured pixels). Transform id
 `textInvert`. **Current direction.**
 
 ## Why
 
-v2 left page-like screenshots as large grey blocks. The user asked to
+v0.0.3 left page-like screenshots as large grey blocks. The user asked to
 detect which parts are text, invert those, and apply the dimming on top.
 
 ## Design
 
-1. **Text zones:** v1's mask (`src/mask.js`), unchanged. That is the flat
+1. **Text zones:** v0.0.2's mask (`src/mask.js`), unchanged. That is the flat
    light page connected to the border plus the ink on it, with photos
    inside excluded.
 2. **Invert the text zones** into the page's range (`invertRange`):
@@ -32,17 +32,17 @@ detect which parts are text, invert those, and apply the dimming on top.
 
 ## Result
 
-The four hard cases from v2:
+The four hard cases from v0.0.3:
 
-| Image | v3 |
+| Image | v0.0.4 |
 |---|---|
 | GitHub card | text zone 93 %: black card, grey text, the logo and colour bar dimmed |
 | LoRA article header | text zone 100 %: dark background, grey title, figure dimmed |
 | Glass photo | no text, 82 % light: dimmed with gain 0.15 instead of 0.33 |
 | AT&T email | text zone 99 %: black, grey body text, blue links and red marks kept |
 
-![v3 on screenshots and memes](images/v3-screenshots.png)
-![v3 on charts and photos](images/v3-charts-photos.png)
+![v0.0.4 on screenshots and memes](images/v3-screenshots.png)
+![v0.0.4 on charts and photos](images/v3-charts-photos.png)
 
 ## Enclosed white (`mask.js`, ring diagrams)
 
@@ -61,7 +61,7 @@ not photo texture) now gets a second pass:
 
 Photos are textured, so a white patch inside a photo stays photo.
 
-![v3 on the P = NP article illustrations](images/v3-rings-danhollick.png)
+![v0.0.4 on the P = NP article illustrations](images/v3-rings-danhollick.png)
 
 ## Bright colours in text zones (`invertRange`)
 

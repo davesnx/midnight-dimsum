@@ -1,5 +1,5 @@
 //! The "page" part of an image: light, near-neutral paper connected to the
-//! border, plus the ink on it. Ported from `src/mask.js` (tag 0.1.0).
+//! border, plus the ink on it. Ported from `src/mask.js` (commit 8b7a67b).
 //!
 //! `page_region` grows from the border (queue BFS) and `classify_holes`
 //! labels the remaining components (stack DFS). The visit orders match the
@@ -154,7 +154,7 @@ pub struct Region {
 pub const SEAM: usize = 2;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
-/// and "photo" (to be dimmed). See `src/mask.js` at 0.1.0 for the reasoning.
+/// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;

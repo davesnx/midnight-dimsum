@@ -1,7 +1,7 @@
 //! Darken bright images so they sit on a dark page.
 //!
-//! Up to 0.1.0 the algorithm was JavaScript; this crate reproduces it
-//! exactly (`make parity` checks the corpus against `src/` at tag 0.1.0).
+//! Up to 0.0.4 the algorithm was JavaScript (`src/` at commit 8b7a67b); this
+//! crate started as an exact port of it.
 //! Maths runs in f64 with f32 planes, like the JS did, which is why some
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
 //!
@@ -9,7 +9,7 @@
 //! let mut scratch = midnight_dimsum::Scratch::new();          // once per thread, reused
 //! let img = midnight_dimsum::Rgba::new(w, h, &pixels)?;
 //! let mut job = midnight_dimsum::Job::new(img, &settings, &mut scratch);
-//! let analysis = job.analyse();                    // optional
+//! let features = job.analyse();                    // optional
 //! let outcome = job.process(Transform::TextInvert, &mut out)?;
 //! ```
 //!
@@ -17,7 +17,7 @@
 //! mask, like the JS `makeCache`, so `analyse` and `process` (and several
 //! transforms on one image) share the work.
 
-// The stage modules are public for the benchmark and the parity harness, not
+// The stage modules are public for the benchmark and the tests, not
 // for hosts; their items may change without notice.
 #[doc(hidden)]
 pub mod analyze;
@@ -36,8 +36,8 @@ pub mod scratch;
 #[doc(hidden)]
 pub mod transforms;
 
-pub use analyze::{Analysis, ChromiumDecision, ChromiumReason, Class, Decision, Features, Reason};
-pub use context::{LumMode, Rgb8, Settings, THEMES, Theme};
+pub use analyze::{ChromiumDecision, ChromiumReason, Class, Features};
+pub use context::{LumMode, Rgb8, Settings};
 pub use image::Rgba;
 pub use metrics::Metrics;
 pub use scratch::Scratch;
@@ -76,8 +76,6 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// What [`Job::process`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
-    /// The transform applied; differs from the one asked only for `Auto`.
-    pub applied: Transform,
     /// Luminance cap (roll-off) or white level (dim), when the transform has one.
     pub cap: Option<f64>,
     /// Linear gain of the photo part, when the transform dims.
@@ -86,12 +84,11 @@ pub struct Outcome {
 }
 
 /// One image on one page. Decodes the image once and caches the OKLab
-/// planes, the page mask and the analysis (JS `makeCache`), so `analyse`
+/// planes and the page mask (JS `makeCache`), so `analyse`
 /// and several `process` calls share the work.
 pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
-    legacy: bool,
     s: &'s mut Scratch,
 }
 
@@ -102,11 +99,9 @@ impl<'a, 's> Job<'a, 's> {
         scratch.lab_ready = false;
         scratch.region = None;
         scratch.inverted.clear();
-        scratch.analysis = None;
         Job {
             img,
             ctx: Context::new(settings),
-            legacy: settings.legacy_0_1_0,
             s: scratch,
         }
     }
@@ -121,33 +116,17 @@ impl<'a, 's> Job<'a, 's> {
     fn ensure_region(&mut self) {
         self.ensure_lab();
         if self.s.region.is_none() {
-            let options = mask::MaskOptions {
-                mark_flat: if self.legacy { 2.0 } else { 0.5 },
-                colour_vote: !self.legacy,
-                border_min: if self.legacy { 0.0 } else { 0.1 },
-                ..mask::MaskOptions::default()
-            };
-            let r = mask::page_region(&self.s.input, &self.s.lab, &options);
+            let r = mask::page_region(&self.s.input, &self.s.lab, &mask::MaskOptions::default());
             self.s.region = Some(r);
         }
     }
 
-    /// Features and the transform rules v0 would pick (`features` +
-    /// `classifyV0`).
-    pub fn analyse(&mut self) -> Analysis {
-        if let Some(a) = self.s.analysis {
-            return a;
-        }
+    /// The image's features (`features`).
+    pub fn analyse(&mut self) -> Features {
         self.ensure_region();
         let s = &*self.s;
         let region = s.region.as_ref().expect("region computed");
-        let features = analyze::features(self.img, &s.input, &s.lab, region, &self.ctx);
-        let a = Analysis {
-            features,
-            decision: analyze::classify_v0(&features, &self.ctx),
-        };
-        self.s.analysis = Some(a);
-        a
+        analyze::features(self.img, &s.input, &s.lab, region, &self.ctx)
     }
 
     /// Chromium's verdict on the image as an icon (a baseline).
@@ -166,11 +145,7 @@ impl<'a, 's> Job<'a, 's> {
                 got: out.len(),
             });
         }
-        let applied = match transform {
-            Transform::Auto => self.analyse().decision.transform,
-            t => t,
-        };
-        if applied.needs_mask() {
+        if transform.needs_mask() {
             self.ensure_region();
         }
         let s = &*self.s;
@@ -179,11 +154,10 @@ impl<'a, 's> Job<'a, 's> {
             region,
             inverted: &s.inverted,
         });
-        let o = transforms::run(applied, &s.input, &self.ctx, cache);
+        let o = transforms::run(transform, &s.input, &self.ctx, cache);
         image::encode(&o.planes, out);
         self.s.out = o.planes;
         Ok(Outcome {
-            applied,
             cap: o.cap,
             gain: o.gain,
             note: o.note,

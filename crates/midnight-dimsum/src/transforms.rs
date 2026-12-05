@@ -1,9 +1,9 @@
 //! Image transforms on linear planes. Ported from `src/transforms.js`
-//! (tag 0.1.0). Each takes linear planes and a context and returns new
+//! (commit 8b7a67b). Each takes linear planes and a context and returns new
 //! linear planes; alpha is kept.
 //!
-//! Baselines reproduce what shipping software does; candidates are ours. v3
-//! (`TextInvert`) is the chosen direction.
+//! Baselines reproduce what shipping software does; candidates are ours.
+//! v0.0.4 (`TextInvert`) is the algorithm.
 
 use core::fmt;
 
@@ -35,20 +35,14 @@ pub enum Transform {
     Rolloff,
     /// Page matte: invert the page, roll off the rest.
     Matte,
-    /// Whatever `classify_v0` picks.
-    Auto,
-    /// Algorithm v1.
-    Night,
-    /// Algorithm v2.
-    Whites,
-    /// Algorithm v3.
+    /// Algorithm v0.0.4.
     TextInvert,
-    /// v3 without the per-channel cap on photos.
+    /// v0.0.4 without the per-channel cap on photos.
     TextInvertNoCap,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 12] = [
+    pub const ALL: [Transform; 9] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -56,9 +50,6 @@ impl Transform {
         Transform::InvertRange,
         Transform::Rolloff,
         Transform::Matte,
-        Transform::Auto,
-        Transform::Night,
-        Transform::Whites,
         Transform::TextInvert,
         Transform::TextInvertNoCap,
     ];
@@ -73,9 +64,6 @@ impl Transform {
             Transform::InvertRange => "invertRange",
             Transform::Rolloff => "rolloff",
             Transform::Matte => "matte",
-            Transform::Auto => "auto",
-            Transform::Night => "night",
-            Transform::Whites => "whites",
             Transform::TextInvert => "textInvert",
             Transform::TextInvertNoCap => "textInvertNoCap",
         }
@@ -110,13 +98,6 @@ pub enum Note {
         /// Share of pixels the channel cap touched, when it is on.
         channel_capped: Option<f64>,
     },
-    WhitesPhoto {
-        white_share: f64,
-    },
-    Whites {
-        white_share: f64,
-        brightness: f64,
-    },
 }
 
 impl fmt::Display for Note {
@@ -141,18 +122,6 @@ impl fmt::Display for Note {
                     write!(f, ", channel-capped {}", pct(*c))?;
                 }
                 Ok(())
-            }
-            Note::WhitesPhoto { white_share } => write!(f, "photo, white {}", pct(*white_share)),
-            Note::Whites {
-                white_share,
-                brightness,
-            } => {
-                write!(
-                    f,
-                    "white {} → brightness({})",
-                    pct(*white_share),
-                    to_fixed(*brightness, 2)
-                )
             }
         }
     }
@@ -190,7 +159,7 @@ pub struct Cache<'a> {
 }
 
 /// `invertRange` outputs of one image, keyed by the context fields it reads.
-/// `matte`, `night`, `textInvert` and `invertRange` share them when several
+/// `matte`, `textInvert` and `invertRange` share them when several
 /// transforms run on one image (the bench runs all of them).
 #[derive(Debug, Clone, Default)]
 pub struct Inverted(RefCell<Vec<([u64; 8], Arc<Planes>)>>);
@@ -227,7 +196,7 @@ impl Inverted {
     }
 }
 
-/// Runs one transform (not `Auto`, which the caller resolves).
+/// Runs one transform.
 pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) -> Output {
     let cache = || cache.expect("transform needs the OKLab planes and the page mask");
     match t {
@@ -241,9 +210,6 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         }
         Transform::Rolloff => rolloff(p, ctx, RollOpts::default()),
         Transform::Matte => matte(p, ctx, cache(), Photo::Rolloff),
-        Transform::Auto => panic!("resolve Transform::Auto with classify_v0 first"),
-        Transform::Night => night(p, ctx, cache()),
-        Transform::Whites => whites(p, ctx, cache().lab),
         Transform::TextInvert => text_invert(p, ctx, cache(), true),
         Transform::TextInvertNoCap => text_invert(p, ctx, cache(), false),
     }
@@ -380,7 +346,7 @@ fn bin(y: f32) -> usize {
     ((y as f64 * BINS as f64).floor() as usize).min(BINS - 1)
 }
 
-/// The context v3 uses inside text zones (from `textInvert`): kept colours,
+/// The context v0.0.4 uses inside text zones (from `textInvert`): kept colours,
 /// inverted ink no brighter than white under brightness(`white`).
 pub fn text_invert_context(ctx: &Context, white_y: f64) -> Context {
     // OKLab L of a grey is the cube root of its luminance.
@@ -409,7 +375,6 @@ pub fn invert_range(
     out.reset_like(p);
     if let Some(region) = region
         && ctx.keep_color
-        && !ctx.settings.legacy_0_1_0
         && region.stats.is_page
     {
         return invert_range_unmixed(p, lab, ctx, region, out);
@@ -444,20 +409,11 @@ fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> [f64; 3] {
         // level): inverting a mid-tone colour only makes it muddier. A dark
         // colour is ink and takes the inverted lightness, so it stays
         // readable on the dark page.
-        let own = if ctx.settings.legacy_0_1_0 {
-            li
-        } else {
-            li.max(lr)
-        };
-        lr = (1.0 - w) * lr + w * own.min(tx_l);
+        lr = (1.0 - w) * lr + w * li.max(lr).min(tx_l);
     }
     // A near-grey pixel takes the page's colours only: its faint own tint
     // added to the page's would tint grey text.
-    let own = if ctx.settings.legacy_0_1_0 {
-        1.0
-    } else {
-        smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL))
-    };
+    let own = smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL));
     let a = own * ai + (1.0 - t) * bg_a + t * tx_a;
     let b = own * bi + (1.0 - t) * bg_b + t * tx_b;
     let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
@@ -672,10 +628,7 @@ pub fn rolloff_cap(ys: &[f32], alpha: &[f32], ctx: &Context, opt: RollOpts<'_>) 
 #[derive(Debug, Clone, Copy)]
 pub enum Photo {
     Rolloff,
-    Dim {
-        white_y: Option<f64>,
-        channel_cap: bool,
-    },
+    Dim { white_y: f64, channel_cap: bool },
 }
 
 /// `matte`: the page (and the text on it) is inverted into the page range,
@@ -747,14 +700,14 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
 }
 
 /// Options of `dim` (the JS `opt`).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct DimOpts<'a> {
     /// Per-pixel share handled by this curve (matte); alpha when `None`.
     pub weight: Option<&'a [f32]>,
     /// Luminance sum already contributed by other pixels.
     pub fixed_sum: Option<f64>,
-    /// Overrides `ctx.white_y`.
-    pub white_y: Option<f64>,
+    /// Where the highlights land, as linear luminance.
+    pub white_y: f64,
     pub channel_cap: bool,
 }
 
@@ -801,7 +754,7 @@ pub fn dim(
     for i in 0..n {
         s.y[i] = ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64) as f32;
     }
-    let white_y = opt.white_y.unwrap_or(ctx.white_y);
+    let white_y = opt.white_y;
     let f = Curve::new(ctx.max_y.min(white_y * 1.25), 0.6);
     s.hist.clear();
     s.hist.resize(BINS, 0.0);
@@ -878,47 +831,7 @@ pub fn dim(
     }
 }
 
-/// Algorithm v1: paper and the ink on it are inverted into the page's range,
-/// photos are dimmed. Images without paper are dimmed whole, except dark
-/// neutral glyphs on transparency, which are inverted.
-pub fn night(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    let n = p.len();
-    let lab = cache.lab;
-    let (mut transparent, mut opaque_l, mut opaque_c) = (0usize, 0f64, 0f64);
-    for i in 0..n {
-        if (p.a[i] as f64) < 0.5 {
-            transparent += 1;
-        } else {
-            opaque_l += lab.l[i] as f64;
-            opaque_c += lab.chroma(i);
-        }
-    }
-    let opaque = n - transparent;
-    let dim_plain = || dim_output(p, ctx, DimOpts::default());
-    if transparent as f64 > 0.4 * n as f64 && opaque > 0 {
-        let o = opaque as f64;
-        return if opaque_l / o < 0.35 && opaque_c / o < 0.05 {
-            Output::plain((*cache.inverted.get(p, lab, ctx, cache.region)).clone())
-        } else {
-            dim_plain()
-        };
-    }
-    if cache.region.stats.is_page {
-        matte(
-            p,
-            ctx,
-            cache,
-            Photo::Dim {
-                white_y: None,
-                channel_cap: false,
-            },
-        )
-    } else {
-        dim_plain()
-    }
-}
-
-/// Algorithm v3: invert the text zones, dim everything else so its
+/// Algorithm v0.0.4: invert the text zones, dim everything else so its
 /// highlights land at a white level that drops as the image gets lighter.
 pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: bool) -> Output {
     let s = &ctx.settings;
@@ -953,7 +866,7 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
             &ctx3,
             cache,
             Photo::Dim {
-                white_y: Some(white_y),
+                white_y,
                 channel_cap,
             },
         )
@@ -962,13 +875,14 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
             p,
             &ctx3,
             DimOpts {
-                white_y: Some(white_y),
+                weight: None,
+                fixed_sum: None,
+                white_y,
                 channel_cap,
-                ..DimOpts::default()
             },
         )
     };
-    if region.stats.is_page && !s.legacy_0_1_0 {
+    if region.stats.is_page {
         // Solid ink (a filled button) inverts to a large light area: it
         // drops to the mostly-white level, which text keeps only for
         // readability.
@@ -988,72 +902,6 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
         channel_capped: channel_cap.then_some(out.capped.unwrap_or(0.0)),
     });
     out
-}
-
-/// Algorithm v2: no inversion. When an image has a big peak of white on top
-/// of darker content, only the whites are dimmed; otherwise it is a photo
-/// and gets `dim`.
-pub fn whites(p: &Planes, ctx: &Context, lab: &Lab) -> Output {
-    let s = &ctx.settings;
-    let n = p.len();
-    let mut e_plane = vec![0f32; n];
-    let (mut opaque, mut white, mut dark) = (0usize, 0usize, 0usize);
-    for i in 0..n {
-        let e = linear_to_srgb(
-            ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64)
-                .max(0.0),
-        );
-        e_plane[i] = e as f32;
-        if (p.a[i] as f64) < 0.5 {
-            continue;
-        }
-        opaque += 1;
-        if e >= 0.9 && lab.chroma(i) < 0.06 {
-            white += 1;
-        } else if e < 0.5 {
-            dark += 1;
-        }
-    }
-    let share = |k: usize| {
-        if opaque > 0 {
-            k as f64 / opaque as f64
-        } else {
-            0.0
-        }
-    };
-    let (white_share, dark_share) = (share(white), share(dark));
-    // A white peak needs something darker on it, unless white is most of the image.
-    if white_share < s.white_share || (dark_share < 0.02 && white_share < 0.5) {
-        let mut out = dim_output(p, ctx, DimOpts::default());
-        out.note = Some(Note::WhitesPhoto { white_share });
-        return out;
-    }
-    let t = smoothstep((white_share - s.white_share) / (0.9 - s.white_share));
-    let w = s.white + (s.white_mostly - s.white) * t;
-    let k = s.white_knee.min(w * 0.9) * (1.0 - t);
-    let slope = (w - k) / (1.0 - k);
-    let mut out = Planes::default();
-    out.reset_like(p);
-    for i in 0..n {
-        let e = e_plane[i] as f64;
-        let y = srgb_to_linear(e);
-        let ratio = if e <= k || y <= 0.0 {
-            1.0
-        } else {
-            srgb_to_linear(k + (e - k) * slope) / y
-        };
-        out.r[i] = (p.r[i] as f64 * ratio) as f32;
-        out.g[i] = (p.g[i] as f64 * ratio) as f32;
-        out.b[i] = (p.b[i] as f64 * ratio) as f32;
-    }
-    Output {
-        planes: out,
-        note: Some(Note::Whites {
-            white_share,
-            brightness: w,
-        }),
-        ..Output::default()
-    }
 }
 
 #[cfg(test)]

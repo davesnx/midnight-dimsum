@@ -458,20 +458,6 @@ for (const [name, launch] of [
         await bounded(tab.close(), "closing the tab");
       });
 
-      test("a theme switch puts the originals back, and back again", { timeout: 120000 }, async () => {
-        await browser.storage({});
-        const tab = await open("theme");
-        await settle(tab);
-        expectDimmed(await shown(tab, "#th"), "screenshot.png", BLACK);
-        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
-        await tab.waitForFunction(() => document.getElementById("th").getAttribute("data-md") === "skip");
-        assert.deepEqual(await original(tab, "#th"), ORIGINAL_IMG);
-        await tab.evaluate(() => document.documentElement.classList.add("dark"));
-        await tab.waitForFunction(() => document.getElementById("th").getAttribute("data-md") === "done");
-        expectDimmed(await shown(tab, "#th"), "screenshot.png", BLACK);
-        await bounded(tab.close(), "closing the tab");
-      });
-
       test("hover tint on the post (as on X): the image stays visible during and after hover", { timeout: 120000 }, async () => {
         await browser.storage({});
         const tab = await open("xhover");
@@ -513,28 +499,6 @@ for (const [name, launch] of [
         await bounded(tab.close(), "closing the tab");
       });
 
-      test("a theme switch while the image is in flight leaves the original", { timeout: 120000 }, async () => {
-        await browser.storage({});
-        const tab = await open("themeslow");
-        await tab.waitForTimeout(2200);
-        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
-        await settle(tab);
-        await tab.waitForTimeout(1500);
-        assert.deepEqual(await original(tab, "#slow"), ORIGINAL_IMG);
-        await bounded(tab.close(), "closing the tab");
-      });
-
-      test("a theme class on a wrapper, with a colour transition, is followed", { timeout: 120000 }, async () => {
-        await browser.storage({});
-        const tab = await open("wrapper");
-        await settle(tab);
-        expectDimmed(await shown(tab, "#w"), "screenshot.png", BLACK);
-        await tab.evaluate(() => document.getElementById("wrap").classList.remove("dark"));
-        await tab.waitForFunction(() => document.getElementById("w").getAttribute("data-md") === "skip", null, { timeout: 5000 });
-        assert.deepEqual(await original(tab, "#w"), ORIGINAL_IMG);
-        await bounded(tab.close(), "closing the tab");
-      });
-
       test("an APNG with a large chunk before acTL is left as it is", { timeout: 120000 }, async () => {
         await browser.storage({});
         const tab = await open("animatedlate");
@@ -545,12 +509,13 @@ for (const [name, launch] of [
 
       test("a background URL with $& and $' comes back unchanged", { timeout: 120000 }, async () => {
         await browser.storage({});
-        const tab = await open("theme");
+        const tab = await open("dollar");
         await settle(tab);
-        const before = await tab.$eval("#dollar", (el) => el.getAttribute("data-md"));
-        assert.equal(before, "done");
-        await tab.evaluate(() => document.documentElement.classList.remove("dark"));
-        await tab.waitForFunction(() => document.getElementById("dollar").getAttribute("data-md") === "skip");
+        assert.equal(await state(tab, "#dollar"), "done");
+        await tab.hover("#dollar");
+        const button = await waitButton(tab, (b) => b.text === "dimmed");
+        await tab.mouse.click(button.x, button.y);
+        await waitButton(tab, (b) => b.text === "original");
         const url = await tab.$eval("#dollar", (el) => el.style.backgroundImage);
         assert.ok(url.endsWith(`photo.png?d=$&$')`) || url.endsWith(`photo.png?d=$&$'")`), url);
         await bounded(tab.close(), "closing the tab");

@@ -1,6 +1,6 @@
 {
   "name": "midnight-dimsum",
-  "version": "0.1.0",
+  "version": "0.0.4",
   "private": true,
   "description": "Dims some images, so your feed doesn't wake you up at midnight. Node and Bun.",
   "type": "module",
