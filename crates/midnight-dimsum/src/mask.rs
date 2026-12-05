@@ -30,7 +30,8 @@ pub struct MaskOptions {
     pub border_min: f64,
     /// ... must carry ink covering at least this share of the page.
     pub border_ink: f64,
-    /// Holes below this share of the image always join the page.
+    /// Holes below this share of the image join the page, unless they have
+    /// photo texture (an avatar, a thumbnail; see `TEXTURE_SPREAD`).
     pub small_hole: f64,
     /// A thick hole larger than this share is never ink (a dark panel).
     pub max_ink: f64,
@@ -413,8 +414,8 @@ struct Holes<'a> {
     /// With `colour_vote`: every hole judged so far, its members in `kept`.
     judged: Vec<Judged>,
     kept: Vec<u32>,
-    /// Per quantised colour: pixel counts in `dominant`, tally slots in
-    /// `settle` (zero between uses). Empty without `colour_vote`.
+    /// Per quantised colour: pixel counts in `colours`, tally slots in
+    /// `settle` (zero between uses).
     counts: Vec<u32>,
     touched: Vec<u32>,
 }
@@ -439,20 +440,32 @@ const VOTE_MIN: usize = 20;
 const VOTE_STEP: f64 = 0.03;
 /// ... covering at least this share of the hole's core (or drawn) pixels.
 const VOTE_SHARE: f64 = 0.5;
+/// A small hole that is thick, has fewer than `mark_flat` flat drawn pixels
+/// and colours this spread (see `Holes::colours`) has photo texture and is
+/// not ink, whatever its chroma. Text on a box, a diagram, a noisy flat fill
+/// or a panel of paper is spread over a few colours.
+const TEXTURE_SPREAD: f64 = 12.0;
+/// Holes with fewer core pixels than this (a 20 px blob) have no spread:
+/// in blurred glyphs and small logos, edges and gradients fill the core.
+const TEXTURE_CORE: usize = 256;
 
 impl Holes<'_> {
-    /// The quantised colour covering at least `VOTE_SHARE` of the hole's
-    /// core pixels (its drawn pixels when it has too few core pixels).
-    fn dominant(&mut self, count: usize) -> Option<u32> {
+    /// The quantised colours of the hole's core pixels (its drawn pixels
+    /// when it has too few core pixels): the one covering at least
+    /// `VOTE_SHARE` of them; and the spread of the core pixels and the
+    /// paper inside, as one more colour: the number of equally common
+    /// colours with the same chance that two pixels match (0 with fewer
+    /// than `TEXTURE_CORE` core pixels).
+    fn colours(&mut self, count: usize) -> (Option<u32>, f64) {
         let members = &self.members[..count];
         let (paperish, core) = (self.paperish, &self.core);
         let drawn = |i: &&u32| paperish[**i as usize] == 0;
-        let use_core = members
+        let cores = members
             .iter()
             .filter(drawn)
             .filter(|&&i| core[i as usize] != 0)
-            .count()
-            >= VOTE_MIN;
+            .count();
+        let use_core = cores >= VOTE_MIN;
         let q = |v: f32, off: f64| ((v as f64 + off) / VOTE_STEP).floor().clamp(0.0, 63.0) as u32;
         let mut total = 0;
         for &i in members.iter().filter(drawn) {
@@ -468,16 +481,27 @@ impl Holes<'_> {
             self.counts[key as usize] += 1;
             total += 1;
         }
-        let (mut best, mut top) = (0, 0);
+        let (mut best, mut top, mut matches) = (0, 0, 0.0);
         for &k in &self.touched {
             let c = self.counts[k as usize];
+            matches += c as f64 * c as f64;
             if c > top || (c == top && k < best) {
                 (best, top) = (k, c);
             }
             self.counts[k as usize] = 0;
         }
         self.touched.clear();
-        (total >= VOTE_MIN && top as f64 >= VOTE_SHARE * total as f64).then_some(best)
+        let dominant = total >= VOTE_MIN && top as f64 >= VOTE_SHARE * total as f64;
+        let paper = members
+            .iter()
+            .filter(|&&i| paperish[i as usize] != 0)
+            .count() as f64;
+        let spread = if cores >= TEXTURE_CORE {
+            (total as f64 + paper).powi(2) / (matches + paper * paper)
+        } else {
+            0.0
+        };
+        (dominant.then_some(best), spread)
     }
 
     /// The colour vote: holes of one dominant colour take the treatment that
@@ -589,14 +613,24 @@ impl Holes<'_> {
             } else {
                 o.ink_chroma
             };
-            let ink = drawn <= o.small_hole * n as f64
-                || (c.thick as f64) < o.thin_share * drawn
-                || (drawn <= o.max_ink * n as f64
-                    && c.chroma / drawn <= neutral
-                    && c.mid as f64 / drawn <= o.ink_midtones)
-                || (drawn <= o.max_ink * n as f64
-                    && c.count == c.drawn
-                    && c.flat as f64 >= o.mark_flat * drawn);
+            let (colour, spread) = if drawn <= o.max_ink * n as f64 {
+                self.colours(c.count)
+            } else {
+                (None, 0.0)
+            };
+            let thin = (c.thick as f64) < o.thin_share * drawn;
+            let small = drawn <= o.small_hole * n as f64;
+            let textured =
+                small && !thin && (c.flat as f64) < o.mark_flat * drawn && spread >= TEXTURE_SPREAD;
+            let ink = !textured
+                && (small
+                    || thin
+                    || (drawn <= o.max_ink * n as f64
+                        && c.chroma / drawn <= neutral
+                        && c.mid as f64 / drawn <= o.ink_midtones)
+                    || (drawn <= o.max_ink * n as f64
+                        && c.count == c.drawn
+                        && c.flat as f64 >= o.mark_flat * drawn));
             let graphic =
                 !ink && !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn;
             if graphic {
@@ -604,11 +638,6 @@ impl Holes<'_> {
                 self.graphic_members
                     .extend_from_slice(&self.members[..c.count]);
             } else if o.colour_vote {
-                let colour = if drawn <= o.max_ink * n as f64 {
-                    self.dominant(c.count)
-                } else {
-                    None
-                };
                 self.judged.push(Judged {
                     start: self.kept.len(),
                     len: c.count,
@@ -669,11 +698,7 @@ fn classify_holes(
         graphic_members: Vec::new(),
         judged: Vec::new(),
         kept: Vec::new(),
-        counts: if o.colour_vote {
-            vec![0; 1 << 18]
-        } else {
-            Vec::new()
-        },
+        counts: vec![0; 1 << 18],
         touched: Vec::new(),
     };
 

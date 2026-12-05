@@ -1002,3 +1002,157 @@ fn text_invert_keeps_a_framed_sky_a_photo() {
     let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
     assert!(!text_zone(&r), "framed sky is not a page");
 }
+
+/// A 960 x 960 white page with text lines at the top, `patch` elsewhere.
+/// 0.4 % of it (`small_hole`) is 3686 px.
+fn text_page(mut patch: impl FnMut(u32, u32) -> Option<Px>) -> Img {
+    image(960, 960, |x, y| {
+        if y < 120 && y % 12 < 3 && x > 10 && x < 950 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        patch(x, y).unwrap_or(rgb(255, 255, 255))
+    })
+}
+
+/// Mean luminance of the output in the 5 x 5 square around (x, y).
+fn lum_at(r: &Run, w: usize, x: usize, y: usize) -> f64 {
+    let mut sum = 0.0;
+    for yy in y - 2..=y + 2 {
+        for xx in x - 2..=x + 2 {
+            let c = |k: usize| DECODE[r.rgba[4 * (yy * w + xx) + k] as usize] as f64;
+            sum += luminance(c(0), c(1), c(2));
+        }
+    }
+    sum / 25.0
+}
+
+/// textInvert dims a small photographic avatar in a page instead of
+/// turning it into a negative, and inverts the text around it
+#[test]
+fn text_invert_dims_a_small_photographic_avatar() {
+    let mut seed = Lcg(11);
+    let mut noise = move || (seed.next() % 33) as f64 - 16.0;
+    let (cx, cy) = (200.0, 300.0);
+    let img = text_page(|x, y| {
+        let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+        if dx.hypot(dy) > 30.0 {
+            return None;
+        }
+        let t = (dy + 30.0) / 60.0;
+        let c = if (dx / 16.0).powi(2) + ((dy - 4.0) / 20.0).powi(2) < 1.0 {
+            [225.0 - 40.0 * t, 172.0 - 40.0 * t, 140.0 - 35.0 * t]
+        } else {
+            let s = (dx / 4.0).sin();
+            [70.0 + 25.0 * s, 48.0 + 18.0 * s, 36.0 + 10.0 * s]
+        };
+        Some(rgb(
+            (c[0] + noise()) as i32,
+            (c[1] + noise()) as i32,
+            (c[2] + noise()) as i32,
+        ))
+    });
+    let mask = region(&img);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "the page is found");
+    let text = &r.rgba[(13 * 960 + 13) * 4..][..3];
+    assert!(text[1] > 120, "text turns light: {text:?}");
+    assert_eq!(mask.closed[304 * 960 + 200], 0, "the avatar is photo");
+    let (skin, hair) = (lum_at(&r, 960, 200, 304), lum_at(&r, 960, 175, 300));
+    assert!(
+        skin > 2.0 * hair,
+        "skin {skin} stays lighter than hair {hair}"
+    );
+}
+
+/// textInvert dims a small grey high-contrast photo in a page instead of
+/// turning it into a negative
+#[test]
+fn text_invert_dims_a_small_grey_photo() {
+    let mut seed = Lcg(13);
+    let mut noise = move || (seed.next() % 41) as f64 - 20.0;
+    let img = text_page(|x, y| {
+        if !(600..656).contains(&x) || !(300..356).contains(&y) {
+            return None;
+        }
+        let s = ((x - 600) as f64 / 6.0).sin() * ((y - 300) as f64 / 9.0).sin();
+        let v = (110.0 + 85.0 * (3.0 * s).tanh() + noise()) as i32;
+        Some(rgb(v, v, v))
+    });
+    let mask = region(&img);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "the page is found");
+    let text = &r.rgba[(13 * 960 + 13) * 4..][..3];
+    assert!(text[1] > 120, "text turns light: {text:?}");
+    assert_eq!(mask.closed[314 * 960 + 609], 0, "the photo is photo");
+    let (light, dark) = (lum_at(&r, 960, 609, 314), lum_at(&r, 960, 628, 314));
+    assert!(
+        light > 2.0 * dark,
+        "light {light} stays lighter than dark {dark}"
+    );
+}
+
+/// pageRegion keeps small flat icons and bold strokes with JPEG-like noise
+/// as ink
+#[test]
+fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
+    let mut seed = Lcg(17);
+    let mut noise = move |a: u32| (seed.next() % (2 * a + 1)) as i32 - a as i32;
+    let img = text_page(|x, y| {
+        let (x, y) = (x as i32, y as i32);
+        let n = noise(5);
+        let icon =
+            |x0: i32, y0: i32, s: i32| (x0..x0 + s).contains(&x) && (y0..y0 + s).contains(&y);
+        if icon(100, 600, 20) {
+            return Some(rgb(29, 155, 240));
+        }
+        if (x - 160).pow(2) + (y - 610).pow(2) < 100 {
+            return Some(rgb(224, 36, 94));
+        }
+        if icon(200, 600, 24) {
+            return Some(rgb(23 + n, 186 + n, 125 + n));
+        }
+        if icon(260, 600, 30) {
+            let v = 120 + (y - 600) * 3 + n;
+            return Some(rgb(v, v, v + 10));
+        }
+        for (k, ink) in [[0, 0, 0], [29, 155, 240], [200, 40, 40]]
+            .iter()
+            .enumerate()
+        {
+            let (gx, gy) = (400 + 80 * k as i32, 600);
+            let bar = |x0: i32, y0: i32, w: i32, h: i32, pad: i32| {
+                (x0 - pad..x0 + w + pad).contains(&x) && (y0 - pad..y0 + h + pad).contains(&y)
+            };
+            let glyph = |pad| {
+                bar(gx, gy, 12, 50, pad)
+                    || bar(gx + 36, gy, 12, 50, pad)
+                    || bar(gx, gy + 19, 48, 12, pad)
+            };
+            if glyph(0) {
+                return Some(rgb(ink[0] + n, ink[1] + n, ink[2] + n));
+            }
+            if glyph(1) {
+                let m = |c: i32| (c + 255) / 2 + n;
+                return Some(rgb(m(ink[0]), m(ink[1]), m(ink[2])));
+            }
+        }
+        if (700..760).contains(&y) && y % 12 < 3 && (100..800).contains(&x) && x % 4 != 0 {
+            return Some(rgb(40 + n, 40 + n, 40 + n));
+        }
+        None
+    });
+    let mask = region(&img);
+    let at = |x: usize, y: usize| mask.closed[y * 960 + x];
+    for (name, x, y) in [
+        ("blue icon", 110, 610),
+        ("red disc", 160, 610),
+        ("noisy green icon", 212, 612),
+        ("grey gradient icon", 275, 615),
+        ("black glyph", 406, 625),
+        ("blue glyph", 486, 625),
+        ("red glyph", 566, 625),
+        ("noisy text", 101, 701),
+    ] {
+        assert_eq!(at(x, y), 1, "{name} is ink");
+    }
+}
