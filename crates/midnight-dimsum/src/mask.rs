@@ -54,7 +54,9 @@ pub struct MaskOptions {
     /// A hole up to `max_ink` with no paper inside and at least this share
     /// of flat drawn pixels is a flat mark (a chart bar, a badge, an avatar
     /// disc), judged ink whatever its size or colour; the colour vote may
-    /// still overrule it. Above 1 the rule is off.
+    /// still overrule it. It is no evidence of a page: its pixels do not
+    /// count toward `min_ink` (a map's legend bar is such a mark). Above 1
+    /// the rule is off.
     pub mark_flat: f64,
     /// Holes of one dominant colour get one treatment: the one covering more
     /// of their pixels (see `Holes::settle`).
@@ -470,6 +472,8 @@ struct Judged {
     /// Mean OKLab chroma of the drawn pixels.
     chroma: f64,
     ink: bool,
+    /// Ink only as a flat mark: not counted toward `min_ink`.
+    mark: bool,
     /// Dominant colour, when the hole has one and may vote.
     colour: Option<u32>,
 }
@@ -560,7 +564,9 @@ impl Holes<'_> {
                 None => (j.ink, j.thick, j.dark, j.drawn),
             };
             if ink {
-                self.dark_ink += j.dark;
+                if !j.mark {
+                    self.dark_ink += j.dark;
+                }
                 let is_solid =
                     2 * dark > drawn && thick as f64 >= self.o.solid_share * drawn as f64;
                 for &m in &self.kept[j.start..j.start + j.len] {
@@ -630,14 +636,16 @@ impl Holes<'_> {
             } else {
                 o.ink_chroma
             };
-            let ink = drawn <= o.small_hole * n as f64
+            let text = drawn <= o.small_hole * n as f64
                 || (c.thick as f64) < o.thin_share * drawn
                 || (drawn <= o.max_ink * n as f64
                     && c.chroma / drawn <= neutral
-                    && c.mid as f64 / drawn <= o.ink_midtones)
-                || (drawn <= o.max_ink * n as f64
-                    && c.count == c.drawn
-                    && c.flat as f64 >= o.mark_flat * drawn);
+                    && c.mid as f64 / drawn <= o.ink_midtones);
+            let mark = !text
+                && drawn <= o.max_ink * n as f64
+                && c.count == c.drawn
+                && c.flat as f64 >= o.mark_flat * drawn;
+            let ink = text || mark;
             let graphic =
                 !ink && !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn;
             if graphic {
@@ -658,11 +666,14 @@ impl Holes<'_> {
                     thick: c.thick,
                     chroma: c.chroma / drawn,
                     ink,
+                    mark,
                     colour,
                 });
                 self.kept.extend_from_slice(&self.members[..c.count]);
             } else if ink {
-                self.dark_ink += c.dark;
+                if !mark {
+                    self.dark_ink += c.dark;
+                }
                 for &m in &self.members[..c.count] {
                     out[m as usize] = 1;
                 }

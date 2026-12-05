@@ -957,3 +957,34 @@ fn text_invert_leaves_no_dark_rim_on_a_pale_tinted_photo() {
         }
     }
 }
+
+/// A flat colour mark (a map's legend bar) is no evidence of a page: white
+/// around a photo with only such a bar is dimmed with the photo, while the
+/// same image with a line of text is a page
+#[test]
+fn text_invert_needs_more_than_a_flat_colour_mark_to_find_a_page() {
+    let scene = |text: bool| {
+        let mut seed = Lcg(4);
+        image(200, 150, move |x, y| {
+            if text && (6..9).contains(&y) && (20..180).contains(&x) && x % 4 != 0 {
+                return rgb(0, 0, 0);
+            }
+            if (130..140).contains(&y) && (40..160).contains(&x) {
+                return rgb(30, 60, 140);
+            }
+            if (20..180).contains(&x) && (20..115).contains(&y) {
+                let v = 60 + (seed.next() % 60) as i32;
+                return rgb(v + 30, v, v - 20);
+            }
+            rgb(255, 255, 255)
+        })
+    };
+    let is_page = |img: &Img| {
+        let mut s = Scratch::new();
+        midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s)
+            .analyse()
+            .is_page
+    };
+    assert!(is_page(&scene(true)), "white with text and a bar is a page");
+    assert!(!is_page(&scene(false)), "a bar alone does not make a page");
+}
