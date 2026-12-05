@@ -882,7 +882,7 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
             },
         )
     };
-    if region.stats.is_page && !s.legacy_0_1_0 {
+    if region.stats.is_page {
         // Solid ink (a filled button) inverts to a large light area: it
         // drops to the mostly-white level, which text keeps only for
         // readability.
