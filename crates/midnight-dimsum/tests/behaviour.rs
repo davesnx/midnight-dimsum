@@ -357,6 +357,32 @@ fn page_region_rejects_a_white_shirt_touching_the_border_with_a_small_badge() {
     assert!(!region(&shirt).stats.is_page);
 }
 
+/// textInvert inverts a filled button darker than the text around it
+#[test]
+fn text_invert_inverts_a_filled_button_darker_than_text() {
+    let img = image(200, 120, |x, y| {
+        let button = (130..170).contains(&x) && (80..100).contains(&y);
+        let text = y % 12 < 2 && y < 60 && x > 10 && x < 190 && x % 4 != 0;
+        if button || text {
+            rgb(0, 0, 0)
+        } else {
+            rgb(255, 255, 255)
+        }
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let y = |x: usize, row: usize| {
+        let i = 4 * (row * 200 + x);
+        let c = |k: usize| DECODE[r.rgba[i + k] as usize] as f64;
+        luminance(c(0), c(1), c(2))
+    };
+    let (text, button) = (y(50, 0), y(150, 90));
+    assert!(text > 0.25, "text keeps its level: {text}");
+    assert!(
+        button < 0.6 * text && button > 0.05,
+        "button {button}, text {text}"
+    );
+}
+
 /// textInvert lightens dark coloured text and keeps its hue
 #[test]
 fn text_invert_lightens_dark_coloured_text_and_keeps_its_hue() {
@@ -368,7 +394,7 @@ fn text_invert_lightens_dark_coloured_text_and_keeps_its_hue() {
         }
     });
     let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
-    let i = 4 * (2 * 200 + 100);
+    let i = 4 * (26 * 200 + 100);
     let c = |k: usize| DECODE[r.rgba[i + k] as usize] as f64;
     let y = luminance(c(0), c(1), c(2));
     assert!(y > 0.08, "readable on black: luminance {y}");

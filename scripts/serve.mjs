@@ -97,8 +97,13 @@ const server = http.createServer(async (req, res) => {
     const file = path.normalize(path.join(root, decodeURIComponent(url.pathname)));
     if (!file.startsWith(root + path.sep)) return send(res, 403, "forbidden", "text/plain");
     let target = file;
-    if ((await stat(target).catch(() => null))?.isDirectory())
+    if ((await stat(target).catch(() => null))?.isDirectory()) {
+      if (!url.pathname.endsWith("/")) {
+        res.writeHead(301, { location: `${url.pathname}/${url.search}` });
+        return res.end();
+      }
       target = path.join(target, "index.html");
+    }
     if (!existsSync(target)) return send(res, 404, "not found", "text/plain");
     const type = types[path.extname(target).toLowerCase()] || "application/octet-stream";
     return send(res, 200, await readFile(target), type);

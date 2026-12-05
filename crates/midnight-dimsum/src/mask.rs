@@ -54,6 +54,12 @@ pub struct MaskOptions {
     pub colour_vote: bool,
     /// White enclosed by a graphic is page only as one area this large.
     pub enclosed_min: f64,
+    /// Mostly dark ink whose core (what survives the `thin_radius` erosion)
+    /// covers at least this share of its drawn pixels is solid: a filled
+    /// button, a bar, a dark panel, which inversion turns into a light area. Coloured holes of one dominant colour are judged
+    /// together; neutral ones (black text and a black button) one by one.
+    /// Needs `colour_vote`.
+    pub solid_share: f64,
     /// Matte blur radius in pixels.
     pub feather: usize,
 }
@@ -79,6 +85,7 @@ impl Default for MaskOptions {
             mark_flat: 0.5,
             colour_vote: true,
             enclosed_min: 0.01,
+            solid_share: 0.5,
             feather: 1,
         }
     }
@@ -133,6 +140,9 @@ pub struct Region {
     pub closed: Vec<u8>,
     /// `closed`, feathered.
     pub soft: Vec<f32>,
+    /// Solid ink in the page (see `MaskOptions::solid_share`); all zero when
+    /// not a page.
+    pub solid: Vec<u8>,
     /// Pixels within [`SEAM`] px of the page's boundary (`closed` dilated
     /// and not eroded); empty when there is no page.
     pub seam: Vec<u8>,
@@ -208,7 +218,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let paperish: Vec<u8> = (0..n)
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
-    let (mut closed, ink_frac) = classify_holes(&edge, &paperish, w, h, lab, o);
+    let (mut closed, mut solid, ink_frac) = classify_holes(&edge, &paperish, w, h, lab, o);
     let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
     let border_light_frac = if border > 0 {
         border_light as f64 / border as f64
@@ -220,6 +230,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let is_page = tail > 0 && paper_share >= o.paper_share && ink_frac >= o.min_ink && anchored;
     if !is_page {
         closed.fill(0);
+        solid.fill(0);
     }
     let soft = feather(&closed, w, h, o.feather);
     let seam = if is_page {
@@ -246,6 +257,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         edge,
         closed,
         soft,
+        solid,
         seam,
         stats,
     }
@@ -338,6 +350,7 @@ struct Judged {
     len: usize,
     drawn: usize,
     dark: usize,
+    thick: usize,
     /// Mean OKLab chroma of the drawn pixels.
     chroma: f64,
     ink: bool,
@@ -395,14 +408,15 @@ impl Holes<'_> {
     /// The colour vote: holes of one dominant colour take the treatment that
     /// covers more of their drawn pixels. Dark neutral ink (text) stays ink,
     /// so a dark photo never drags text into the dim.
-    fn settle(&mut self, out: &mut [u8]) {
-        // Ink and photo pixels per colour; `counts` maps a colour to its slot + 1.
-        let mut tally: Vec<(usize, usize)> = Vec::new();
+    fn settle(&mut self, out: &mut [u8], solid: &mut [u8]) {
+        // Ink and photo pixels per colour, and the core and dark pixels of
+        // all of them; `counts` maps a colour to its slot + 1.
+        let mut tally: Vec<(usize, usize, usize, usize)> = Vec::new();
         for j in &self.judged {
             let Some(k) = j.colour else { continue };
             let slot = &mut self.counts[k as usize];
             if *slot == 0 {
-                tally.push((0, 0));
+                tally.push((0, 0, 0, 0));
                 *slot = tally.len() as u32;
             }
             let t = &mut tally[*slot as usize - 1];
@@ -411,20 +425,31 @@ impl Holes<'_> {
             } else {
                 t.1 += j.drawn;
             }
+            t.2 += j.thick;
+            t.3 += j.dark;
         }
         for j in &self.judged {
-            let ink = match j.colour {
+            let (ink, thick, dark, drawn) = match j.colour {
                 Some(k) => {
-                    let (ink_px, photo_px) = tally[self.counts[k as usize] as usize - 1];
-                    ink_px >= photo_px
-                        || (j.ink && 2 * j.dark > j.drawn && j.chroma <= self.o.ink_chroma)
+                    let (ink_px, photo_px, thick, dark) =
+                        tally[self.counts[k as usize] as usize - 1];
+                    let ink = ink_px >= photo_px
+                        || (j.ink && 2 * j.dark > j.drawn && j.chroma <= self.o.ink_chroma);
+                    if j.chroma > self.o.ink_chroma {
+                        (ink, thick, dark, ink_px + photo_px)
+                    } else {
+                        (ink, j.thick, j.dark, j.drawn)
+                    }
                 }
-                None => j.ink,
+                None => (j.ink, j.thick, j.dark, j.drawn),
             };
             if ink {
                 self.dark_ink += j.dark;
+                let is_solid =
+                    2 * dark > drawn && thick as f64 >= self.o.solid_share * drawn as f64;
                 for &m in &self.kept[j.start..j.start + j.len] {
                     out[m as usize] = 1;
+                    solid[m as usize] = u8::from(is_solid);
                 }
             }
         }
@@ -509,6 +534,7 @@ impl Holes<'_> {
                     len: c.count,
                     drawn: c.drawn,
                     dark: c.dark,
+                    thick: c.thick,
                     chroma: c.chroma / drawn,
                     ink,
                     colour,
@@ -535,11 +561,12 @@ fn classify_holes(
     h: usize,
     lab: &Lab,
     o: &MaskOptions,
-) -> (Vec<u8>, f64) {
+) -> (Vec<u8>, Vec<u8>, f64) {
     let n = w * h;
     let mut out = edge.to_vec();
+    let mut solid = vec![0u8; n];
     if !edge.contains(&1) {
-        return (out, 0.0);
+        return (out, solid, 0.0);
     }
     let rest: Vec<u8> = (0..n)
         .map(|i| u8::from(edge[i] == 0 && paperish[i] == 0))
@@ -615,9 +642,9 @@ fn classify_holes(
         holes.scan(&mut seen, true, &mut out);
     }
     if o.colour_vote {
-        holes.settle(&mut out);
+        holes.settle(&mut out, &mut solid);
     }
-    (out, holes.dark_ink as f64 / n as f64)
+    (out, solid, holes.dark_ink as f64 / n as f64)
 }
 
 /// Square structuring element, separable. Outside the image counts as "set"
