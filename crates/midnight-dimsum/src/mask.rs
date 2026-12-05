@@ -8,7 +8,7 @@
 //! (`.workplace/docs/portable-core-language.md`, Parallelism).
 
 use crate::color::{js_round, linear_to_oklab, toe};
-use crate::image::Planes;
+use crate::image::{Planes, Rgba, shrink};
 
 /// Thresholds (`DEFAULT_MASK`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,6 +131,8 @@ pub struct RegionStats {
     pub closed_frac: f64,
     pub border_light_frac: f64,
     pub paper_share: f64,
+    /// Toe lightness of the paper (the mode of `edge`).
+    pub paper_l: f64,
     pub ink_frac: f64,
     pub is_page: bool,
 }
@@ -163,13 +165,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
     let l = &lab.l;
-    let light: Vec<u8> = (0..n)
-        .map(|i| {
-            u8::from(
-                p.a[i] as f64 > 0.5 && l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max,
-            )
-        })
-        .collect();
+    let light: Vec<u8> = (0..n).map(|i| u8::from(is_light(p, lab, o, i))).collect();
 
     let mut edge = vec![0u8; n];
     let mut queue = vec![0u32; n];
@@ -238,13 +234,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     }
     let soft = feather(&closed, w, h, o.feather);
     let seam = if is_page {
-        let grown = dilate(&closed, w, h, SEAM);
-        let shrunk = erode(&closed, w, h, SEAM);
-        grown
-            .iter()
-            .zip(&shrunk)
-            .map(|(&g, &s)| u8::from(g != 0 && s == 0))
-            .collect()
+        seam_band(&closed, w, h)
     } else {
         Vec::new()
     };
@@ -254,6 +244,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         closed_frac: count(&closed) / n as f64,
         border_light_frac,
         paper_share,
+        paper_l,
         ink_frac,
         is_page,
     };
@@ -265,6 +256,94 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         seam,
         stats,
     }
+}
+
+fn is_light(p: &Planes, lab: &Lab, o: &MaskOptions, i: usize) -> bool {
+    p.a[i] as f64 > 0.5 && lab.l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max
+}
+
+fn seam_band(closed: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let grown = dilate(closed, w, h, SEAM);
+    let shrunk = erode(closed, w, h, SEAM);
+    grown
+        .iter()
+        .zip(&shrunk)
+        .map(|(&g, &s)| u8::from(g != 0 && s == 0))
+        .collect()
+}
+
+/// Long side at which [`page_region_fixed`] computes the mask. The
+/// thresholds in pixels (`step`, `thin_radius`, flatness, `feather`, [`SEAM`])
+/// are tuned at this size.
+pub const MASK_SIDE: u32 = 480;
+
+/// [`page_region`] made independent of the image size: an image larger than
+/// [`MASK_SIDE`] is shrunk to it, and the masks are scaled back up. At full
+/// size, paper-coloured pixels within one shrunk pixel of the paper join it,
+/// so thin lines on the paper keep no halo. `p` and `lab` are `img` at full
+/// size.
+pub fn page_region_fixed(img: Rgba<'_>, p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
+    let (w, h) = (img.width(), img.height());
+    let long = w.max(h);
+    if long <= MASK_SIDE {
+        return page_region(p, lab, o);
+    }
+    let side =
+        |v: u32| ((v as u64 * MASK_SIDE as u64 + long as u64 / 2) / long as u64).max(1) as u32;
+    let (sw, sh) = (side(w), side(h));
+    let mut small = Planes::default();
+    shrink(img, sw, sh, &mut small);
+    let mut small_lab = Lab::default();
+    lab_planes(&small, &mut small_lab);
+    let r = page_region(&small, &small_lab, o);
+    let (sw, sh, w, h) = (sw as usize, sh as usize, w as usize, h as usize);
+    let up = |m: &[u8]| upscale(m, sw, sh, w, h);
+    let (mut edge, mut closed) = (up(&r.edge), up(&r.closed));
+    let near_edge = up(&dilate(&r.edge, sw, sh, 1));
+    let near_closed = up(&dilate(&r.closed, sw, sh, 1));
+    for i in 0..w * h {
+        let light = is_light(p, lab, o, i);
+        let paper = light && (lab.l[i] as f64 - r.stats.paper_l).abs() <= o.paper_band;
+        edge[i] = u8::from((edge[i] != 0 && light) || (near_edge[i] != 0 && paper));
+        closed[i] |= u8::from(near_closed[i] != 0 && paper);
+    }
+    let soft = feather(&closed, w, h, o.feather);
+    let seam = if r.stats.is_page {
+        seam_band(&closed, w, h)
+    } else {
+        Vec::new()
+    };
+    Region {
+        edge,
+        solid: up(&r.solid),
+        closed,
+        soft,
+        seam,
+        stats: r.stats,
+    }
+}
+
+fn upscale(m: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> Vec<u8> {
+    let axis = |len: usize, slen: usize| -> Vec<(usize, usize, f32)> {
+        (0..len)
+            .map(|x| {
+                let u = ((x as f64 + 0.5) * slen as f64 / len as f64 - 0.5).max(0.0);
+                let x0 = (u as usize).min(slen - 1);
+                (x0, (x0 + 1).min(slen - 1), (u - x0 as f64) as f32)
+            })
+            .collect()
+    };
+    let (xs, ys) = (axis(w, sw), axis(h, sh));
+    let mut out = vec![0u8; w * h];
+    for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
+        for (x, &(x0, x1, fx)) in xs.iter().enumerate() {
+            let v = |yy: usize, xx: usize| m[yy * sw + xx] as f32;
+            let top = v(y0, x0) + fx * (v(y0, x1) - v(y0, x0));
+            let bottom = v(y1, x0) + fx * (v(y1, x1) - v(y1, x0));
+            out[y * w + x] = u8::from(top + fy * (bottom - top) >= 0.5);
+        }
+    }
+    out
 }
 
 /// Lightness mode of the masked pixels and the share within `band` of it.

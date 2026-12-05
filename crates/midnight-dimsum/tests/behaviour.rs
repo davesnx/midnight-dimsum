@@ -838,3 +838,51 @@ fn text_invert_leaves_no_light_rim_on_anti_aliased_coloured_edges() {
         }
     }
 }
+
+/// textInvert gives a page the same treatment at any size: a light grey
+/// photo on the paper, joined to it at the top by a fade a fixed share of
+/// the height tall, gets the same treatment at 400 and at 1600 px (the
+/// paper fill compares neighbours per pixel, and a 4x taller fade has 4x
+/// smaller steps)
+#[test]
+fn text_invert_treats_a_page_the_same_at_any_size() {
+    let scene = |w: u32, h: u32| {
+        let mut seed = Lcg(11);
+        image(w, h, move |x, y| {
+            let (u, v) = (x as f64 / w as f64, y as f64 / h as f64);
+            let text = (0.05..0.25).contains(&v)
+                && (v * 20.0).fract() < 0.3
+                && (0.05..0.95).contains(&u)
+                && (u * 50.0).fract() < 0.6;
+            if text {
+                return rgb(0, 0, 0);
+            }
+            if v < 0.3 || v > 0.95 || !(0.1..0.9).contains(&u) {
+                return rgb(255, 255, 255);
+            }
+            let t = ((v - 0.3) / 0.005).min(1.0);
+            let g = (255.0 - 35.0 * t) as i32 + (seed.next() % 3) as i32;
+            rgb(g, g, g)
+        })
+    };
+    let photo_level = |w: u32, h: u32| {
+        let img = scene(w, h);
+        let mut s = Scratch::new();
+        let mut job = midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s);
+        let is_page = job.analyse().is_page;
+        let mut out = vec![0u8; img.data.len()];
+        job.process(Transform::TextInvert, &mut out)
+            .expect("process");
+        let (w, h) = (w as usize, h as usize);
+        let px: Vec<f64> = (h * 6 / 10..h * 9 / 10)
+            .flat_map(|y| (w / 4..w * 3 / 4).map(move |x| y * w + x))
+            .map(|i| out[i * 4 + 1] as f64)
+            .collect();
+        (is_page, px.iter().sum::<f64>() / px.len() as f64)
+    };
+    let (small_page, small) = photo_level(400, 300);
+    let (large_page, large) = photo_level(1600, 1200);
+    assert!(small_page, "the white top with text is a page");
+    assert_eq!(large_page, small_page, "page decision at 1600 px");
+    close(large, small, 6.0, "photo level at 1600 px vs 400 px");
+}
