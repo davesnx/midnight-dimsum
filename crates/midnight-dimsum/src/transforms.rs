@@ -671,18 +671,30 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
     };
     // Seam band: boundary pixels are often light (anti-aliasing, JPEG
     // ringing) and get attached to the photo; dimming keeps them light next
-    // to a page that turned black. There the darker treatment wins.
+    // to a page that turned black. A mix of paper and photo is mid-grey under
+    // both treatments, so the nearest photo pixel past the band competes too:
+    // the darkest of the three wins.
     let seam = &region.seam;
     let rp = &roll.planes;
     let mut out = Planes::default();
     out.reset_like(p);
+    let w = p.width as usize;
+    let lum = |q: &Planes, k: usize| ctx.lum(q.r[k] as f64, q.g[k] as f64, q.b[k] as f64);
     for i in 0..n {
         if !seam.is_empty() && seam[i] != 0 {
-            let lum = |q: &Planes| ctx.lum(q.r[i] as f64, q.g[i] as f64, q.b[i] as f64);
-            let src = if lum(inv) <= lum(rp) { inv } else { rp };
-            out.r[i] = src.r[i];
-            out.g[i] = src.g[i];
-            out.b[i] = src.b[i];
+            let (mut src, mut k) = if lum(inv, i) <= lum(rp, i) {
+                (inv, i)
+            } else {
+                (rp, i)
+            };
+            if let Some(c) = nearest_photo(&region.closed, seam, w, i) {
+                if lum(rp, c) < lum(src, k) {
+                    (src, k) = (rp, c);
+                }
+            }
+            out.r[i] = src.r[k];
+            out.g[i] = src.g[k];
+            out.b[i] = src.b[k];
             continue;
         }
         let k = m[i] as f64;
@@ -697,6 +709,25 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
         capped: roll.capped,
         note: None,
     }
+}
+
+/// The nearest photo pixel (not page, not seam) within twice the seam width
+/// of `i`, so one is found from either side of the band.
+fn nearest_photo(closed: &[u8], seam: &[u8], w: usize, i: usize) -> Option<usize> {
+    let h = closed.len() / w;
+    let r = 2 * crate::mask::SEAM + 1;
+    let (x0, y0) = (i % w, i / w);
+    let mut best: Option<(usize, usize)> = None;
+    for y in y0.saturating_sub(r)..=(y0 + r).min(h - 1) {
+        for x in x0.saturating_sub(r)..=(x0 + r).min(w - 1) {
+            let j = y * w + x;
+            let d = x.abs_diff(x0).pow(2) + y.abs_diff(y0).pow(2);
+            if closed[j] == 0 && seam[j] == 0 && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, j));
+            }
+        }
+    }
+    best.map(|(_, j)| j)
 }
 
 /// Options of `dim` (the JS `opt`).

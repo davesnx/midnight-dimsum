@@ -664,6 +664,63 @@ fn text_invert_leaves_no_light_seam_between_page_and_photo() {
     }
 }
 
+/// pageRegion keeps a dull, dark bluish photo out of the page: dark ink is
+/// truly grey, a portrait in a navy coat is not
+#[test]
+fn page_region_keeps_a_dull_dark_photo_out_of_the_page() {
+    let mut seed = Lcg(7);
+    let mut rand = || (seed.next() % 24) as i32;
+    let img = image(200, 120, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (130..180).contains(&x) && (30..100).contains(&y) {
+            let v = rand();
+            return if (x + y) % 3 == 0 {
+                rgb(95 + v, 100 + v, 115 + v)
+            } else {
+                rgb(15 + v, 22 + v, 45 + v)
+            };
+        }
+        rgb(255, 255, 255)
+    });
+    let r = region(&img);
+    assert!(r.stats.is_page, "the white card is a page");
+    let inside = (40..90)
+        .flat_map(|y| (140..170).map(move |x| y * 200 + x))
+        .filter(|&i| r.closed[i] != 0)
+        .count();
+    assert_eq!(inside, 0, "photo pixels taken as ink");
+}
+
+/// textInvert ends a photo on the page without a mid-grey rim: a pixel
+/// mixing paper and photo is no lighter than the photo next to it
+#[test]
+fn text_invert_leaves_no_grey_rim_where_paper_and_a_dark_photo_mix() {
+    let mut seed = Lcg(5);
+    let mut rand = || (seed.next() % 20) as i32;
+    let img = image(200, 120, |x, y| {
+        if (5..8).contains(&y) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (20..100).contains(&x) && y > 20 && y < 110 {
+            let v = 90 + rand();
+            return rgb(v + 10, v, v - 10);
+        }
+        if x == 100 && y > 20 && y < 110 {
+            return rgb(160, 160, 160);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let at = |x: usize, y: usize| r.rgba[(y * 200 + x) * 4 + 1] as i32;
+    for y in (30..100).step_by(10) {
+        let photo = (93..97).map(|x| at(x, y)).max().unwrap();
+        let rim = at(100, y);
+        assert!(rim <= photo, "rim {rim} vs photo {photo} at y={y}");
+    }
+}
+
 /// textInvert gives every bar of one colour the same treatment, whatever its size
 #[test]
 fn text_invert_treats_flat_chart_bars_of_one_colour_alike() {

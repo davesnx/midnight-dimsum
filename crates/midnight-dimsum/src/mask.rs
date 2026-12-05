@@ -40,6 +40,9 @@ pub struct MaskOptions {
     pub thin_share: f64,
     /// A neutral hole (mean chroma below this) ...
     pub ink_chroma: f64,
+    /// ... or below this when mostly dark: dark grey ink is truly grey, a
+    /// dull photo (a portrait in a navy coat) is not ...
+    pub ink_chroma_dark: f64,
     /// ... with fewer mid-tone pixels than this is ink.
     pub ink_midtones: f64,
     /// A non-ink hole this flat is a graphic.
@@ -80,6 +83,7 @@ impl Default for MaskOptions {
             thin_radius: 2,
             thin_share: 0.35,
             ink_chroma: 0.05,
+            ink_chroma_dark: 0.02,
             ink_midtones: 0.4,
             graphic_flat: 0.5,
             mark_flat: 0.5,
@@ -150,7 +154,7 @@ pub struct Region {
 }
 
 /// Width in pixels of the band along the page/photo boundary where `matte`
-/// takes the darker of the two treatments.
+/// takes the darkest of the two treatments and the nearest photo pixel.
 pub const SEAM: usize = 2;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
@@ -509,10 +513,15 @@ impl Holes<'_> {
                 }
             }
             let drawn = c.drawn as f64;
+            let neutral = if 2 * c.dark > c.drawn {
+                o.ink_chroma_dark
+            } else {
+                o.ink_chroma
+            };
             let ink = drawn <= o.small_hole * n as f64
                 || (c.thick as f64) < o.thin_share * drawn
                 || (drawn <= o.max_ink * n as f64
-                    && c.chroma / drawn <= o.ink_chroma
+                    && c.chroma / drawn <= neutral
                     && c.mid as f64 / drawn <= o.ink_midtones)
                 || (drawn <= o.max_ink * n as f64
                     && c.count == c.drawn
