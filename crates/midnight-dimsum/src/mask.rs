@@ -160,7 +160,8 @@ pub const SEAM: usize = 2;
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
 /// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
 /// A transparent image is judged as shown on the white page it was made
-/// for: transparency is paper, and dark content on it is ink.
+/// for: transparency is paper, and dark content on it is ink. Paper inside
+/// a thin frame (see [`frame`]) counts as touching the border.
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
@@ -175,6 +176,13 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let light: Vec<u8> = (0..n)
         .map(|i| u8::from(l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max))
         .collect();
+
+    let [top, bottom, left, right] = frame(lab, &light, w, h, o.step);
+    let in_frame = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        y < top || y >= h - bottom || x < left || x >= w - right
+    };
+    let framed: Vec<u8> = (0..n).map(|i| u8::from(in_frame(i))).collect();
 
     let mut edge = vec![0u8; n];
     let mut queue = vec![0u32; n];
@@ -191,16 +199,17 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
             }
         }
     };
-    for x in 0..w {
-        seed(x);
-        if h > 1 {
-            seed((h - 1) * w + x);
+    let (iw, ih) = (w - left - right, h - top - bottom);
+    for x in left..w - right {
+        seed(top * w + x);
+        if ih > 1 {
+            seed((h - 1 - bottom) * w + x);
         }
     }
-    for y in 1..h.saturating_sub(1) {
-        seed(y * w);
-        if w > 1 {
-            seed(y * w + w - 1);
+    for y in top + 1..(h - bottom).saturating_sub(1) {
+        seed(y * w + left);
+        if iw > 1 {
+            seed(y * w + w - 1 - right);
         }
     }
     let s2 = o.step * o.step;
@@ -208,7 +217,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         let i = queue[head] as usize;
         head += 1;
         for (inside, j) in neighbours(i, w, n) {
-            if !inside || edge[j] != 0 || light[j] == 0 {
+            if !inside || edge[j] != 0 || light[j] == 0 || framed[j] != 0 {
                 continue;
             }
             let dl = lab.l[i] as f64 - lab.l[j] as f64;
@@ -227,7 +236,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let paperish: Vec<u8> = (0..n)
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
-    let (mut closed, mut solid, ink_frac) = classify_holes(&edge, &paperish, w, h, lab, o);
+    let (mut closed, mut solid, ink_frac) = classify_holes(&edge, &framed, &paperish, w, h, lab, o);
     let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
     let border_light_frac = if border > 0 {
         border_light as f64 / border as f64
@@ -270,6 +279,49 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         seam,
         stats,
     }
+}
+
+/// Rows (top, bottom) and columns (left, right) of a thin frame: on each
+/// side, uniform lines that are not paper, followed by a line that mostly
+/// is. A side without one, or whose lines stay uniform and dark past
+/// `min(w, h) / 40` (at least 3), has none.
+fn frame(lab: &Lab, light: &[u8], w: usize, h: usize, tol: f64) -> [usize; 4] {
+    let max = (w.min(h) / 40).max(3).min(w.min(h).saturating_sub(1));
+    let side = |line: &dyn Fn(usize, usize) -> usize, len: usize| {
+        for d in 0..=max {
+            let px = |k: usize| line(d, k);
+            if 2 * (0..len).filter(|&k| light[px(k)] != 0).count() >= len {
+                return d;
+            }
+            let mean = |v: &[f32]| (0..len).map(|k| v[px(k)] as f64).sum::<f64>() / len as f64;
+            let (ml, ma, mb) = (mean(&lab.l), mean(&lab.a), mean(&lab.b));
+            let near = (0..len)
+                .filter(|&k| {
+                    let i = px(k);
+                    let (dl, da, db) = (
+                        lab.l[i] as f64 - ml,
+                        lab.a[i] as f64 - ma,
+                        lab.b[i] as f64 - mb,
+                    );
+                    dl * dl + da * da + db * db <= tol * tol
+                })
+                .count();
+            if 10 * near < 9 * len {
+                return 0;
+            }
+        }
+        0
+    };
+    let sides = [
+        side(&|d, k| d * w + k, w),
+        side(&|d, k| (h - 1 - d) * w + k, w),
+        side(&|d, k| k * w + d, h),
+        side(&|d, k| k * w + w - 1 - d, h),
+    ];
+    if sides[0] + sides[1] >= h || sides[2] + sides[3] >= w {
+        return [0; 4];
+    }
+    sides
 }
 
 /// `lab` of the image composited (in sRGB, as browsers do) over white.
@@ -582,8 +634,12 @@ impl Holes<'_> {
 // the hole is judged by what is drawn on the paper. A non-ink hole that is a
 // flat graphic gets a second pass: its large paper-coloured areas are page,
 // and its drawn pixels are split into their own components and judged again.
+// Frame pixels belong to no hole, so a frame does not join the holes along
+// it into one. A frame touching ink is ink; one touching only paper carries
+// no text and is dimmed.
 fn classify_holes(
     edge: &[u8],
+    framed: &[u8],
     paperish: &[u8],
     w: usize,
     h: usize,
@@ -597,7 +653,7 @@ fn classify_holes(
         return (out, solid, 0.0);
     }
     let rest: Vec<u8> = (0..n)
-        .map(|i| u8::from(edge[i] == 0 && paperish[i] == 0))
+        .map(|i| u8::from(edge[i] == 0 && paperish[i] == 0 && framed[i] == 0))
         .collect();
     let mut holes = Holes {
         w,
@@ -621,7 +677,8 @@ fn classify_holes(
         touched: Vec::new(),
     };
 
-    holes.scan(&mut edge.to_vec(), false, &mut out);
+    let mut seen: Vec<u8> = edge.iter().zip(framed).map(|(&e, &f)| e | f).collect();
+    holes.scan(&mut seen, false, &mut out);
     if !holes.graphics.is_empty() {
         let mut seen = vec![1u8; n];
         let mut white = vec![0u8; n];
@@ -671,6 +728,28 @@ fn classify_holes(
     }
     if o.colour_vote {
         holes.settle(&mut out, &mut solid);
+    }
+    let stack = &mut holes.stack;
+    let mut top = 0;
+    for i in (0..n).filter(|&i| framed[i] != 0) {
+        let touches_ink = neighbours(i, w, n)
+            .iter()
+            .any(|&(inside, j)| inside && framed[j] == 0 && edge[j] == 0 && out[j] != 0);
+        if touches_ink {
+            out[i] = 1;
+            stack[top] = i as u32;
+            top += 1;
+        }
+    }
+    while top > 0 {
+        top -= 1;
+        for (inside, j) in neighbours(stack[top] as usize, w, n) {
+            if inside && framed[j] != 0 && out[j] == 0 {
+                out[j] = 1;
+                stack[top] = j as u32;
+                top += 1;
+            }
+        }
     }
     (out, solid, holes.dark_ink as f64 / n as f64)
 }

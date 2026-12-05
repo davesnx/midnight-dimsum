@@ -933,3 +933,72 @@ fn text_invert_keeps_a_white_logo_on_a_transparent_background_light() {
         }
     }
 }
+
+/// Dashed text lines on `paper`, inside a `frame` px border of `border`.
+fn framed_text(paper: [i32; 3], frame: u32, border: [i32; 3]) -> Img {
+    image(200, 120, |x, y| {
+        if x < frame || y < frame || x >= 200 - frame || y >= 120 - frame {
+            let [r, g, b] = border;
+            return rgb(r, g, b);
+        }
+        if (6..9).contains(&(y % 12)) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        let [r, g, b] = paper;
+        rgb(r, g, b)
+    })
+}
+
+fn text_zone(r: &Run) -> bool {
+    let Some(midnight_dimsum::Note::TextInvert { text_zone, .. }) = &r.outcome.note else {
+        panic!("no textInvert note");
+    };
+    text_zone.is_some()
+}
+
+/// textInvert finds the page inside a thin dark frame: the text inverts and
+/// the frame stays dark, no bright ring
+#[test]
+fn text_invert_finds_a_page_inside_a_thin_dark_frame() {
+    let img = framed_text([255, 255, 255], 2, [60, 60, 60]);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "framed text is a page");
+    let px = |x: usize, y: usize| &r.rgba[(y * 200 + x) * 4..][..3];
+    assert!(px(13, 19)[0] > 120, "text turns light: {:?}", px(13, 19));
+    assert!(px(100, 12)[0] < 10, "paper turns dark: {:?}", px(100, 12));
+    for (x, y) in [(0, 0), (1, 60), (100, 0), (100, 119), (199, 60), (198, 118)] {
+        let p = px(x, y);
+        assert!(
+            p.iter().all(|&c| c <= 60),
+            "frame pixel ({x}, {y}) stays dark: {p:?}"
+        );
+    }
+}
+
+/// textInvert treats beige paper (#f5efe0) like white paper
+#[test]
+fn text_invert_finds_a_page_on_beige_paper() {
+    let img = framed_text([0xf5, 0xef, 0xe0], 0, [0, 0, 0]);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "beige text is a page");
+    let px = |x: usize, y: usize| &r.rgba[(y * 200 + x) * 4..][..3];
+    assert!(px(13, 19)[0] > 120, "text turns light: {:?}", px(13, 19));
+    assert!(px(100, 12)[0] < 10, "paper turns dark: {:?}", px(100, 12));
+}
+
+/// A smooth light sky with wires inside a thin dark frame stays a photo
+#[test]
+fn text_invert_keeps_a_framed_sky_a_photo() {
+    let img = image(200, 120, |x, y| {
+        if x < 2 || y < 2 || x >= 198 || y >= 118 {
+            return rgb(60, 60, 60);
+        }
+        if (x + 2 * y) % 50 == 0 {
+            return rgb(20, 20, 20);
+        }
+        let v = 185 + (y as i32 * 70) / 120;
+        rgb(v - 6, v - 3, v)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(!text_zone(&r), "framed sky is not a page");
+}
