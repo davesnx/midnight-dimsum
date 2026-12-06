@@ -9,6 +9,7 @@
 import http from "node:http";
 import { readFile, writeFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -57,6 +58,18 @@ const send = (res, code, data, type = "application/json; charset=utf-8") => {
   res.end(typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data));
 };
 
+const pkgDir = "/bench/pkg/";
+const pkgEntry = `${pkgDir}midnight_dimsum_bench.js`;
+let build = null;
+const buildWasm = () =>
+  (build ??= new Promise((resolve) => {
+    execFile("make", ["wasm"], { cwd: root, maxBuffer: 1 << 24 }, (err, stdout, stderr) => {
+      build = null;
+      if (err) console.error(stderr);
+      resolve(err ? `${err.message}\n${stderr}` : null);
+    });
+  }));
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x");
@@ -93,6 +106,12 @@ const server = http.createServer(async (req, res) => {
       await writeFile(path.join(corpus, "dataset.json"), JSON.stringify(data, null, 1) + "\n");
       return send(res, 200, { ok: true, rows: data.rows?.length ?? 0 });
     }
+
+    if (url.pathname === pkgEntry) {
+      const failure = await buildWasm();
+      if (failure)
+        return send(res, 200, `throw new Error(${JSON.stringify(`make wasm failed:\n${failure}`)});\n`, types[".js"]);
+    } else if (url.pathname.startsWith(pkgDir) && build) await build;
 
     const file = path.normalize(path.join(root, decodeURIComponent(url.pathname)));
     if (!file.startsWith(root + path.sep)) return send(res, 403, "forbidden", "text/plain");

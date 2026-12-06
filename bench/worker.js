@@ -1,5 +1,5 @@
 // Decodes, downsizes and processes one image off the main thread.
-import { processImage } from "./dimsum.js";
+const engine = import("./dimsum.js");
 
 const bitmaps = new Map(); // url@maxSide -> ImageData, reused across settings
 
@@ -28,6 +28,7 @@ async function load(url, maxSide) {
 self.onmessage = async (e) => {
   const { job, url, maxSide, settings, ids, feedWidth, viewport, ref } = e.data;
   try {
+    const { processImage } = await engine;
     const { data, natural } = await load(url, maxSide);
     // Feeds show images at the column width, cropped to ~1.5x that height.
     const shownH = Math.min((feedWidth * data.height) / data.width, feedWidth * 1.5);

@@ -1,7 +1,7 @@
 // The algorithm, as wasm (crates/midnight-dimsum-bench, built by `make wasm` into
 // bench/pkg/). Same exports as the old src/ modules the bench used.
 
-import init, { Engine, catalog } from "./pkg/midnight_dimsum_bench.js";
+const { default: init, Engine, catalog } = await import("./pkg/midnight_dimsum_bench.js");
 
 await init();
 

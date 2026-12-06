@@ -71,7 +71,7 @@ fmt-check: ## Check that the Rust code is formatted
 .PHONY: wasm
 wasm: ## Build the bench's wasm module and its JS glue into bench/pkg/
 	cargo build -p midnight-dimsum-bench --target wasm32-unknown-unknown --profile wasm
-	wasm-bindgen --target web --no-typescript --out-dir $(PKG) $(WASM)
+	@[ $(PKG)/midnight_dimsum_bench_bg.wasm -nt $(WASM) ] || wasm-bindgen --target web --no-typescript --out-dir $(PKG) $(WASM)
 	@ls -l $(PKG)/*.wasm
 
 .PHONY: fetch-corpus
