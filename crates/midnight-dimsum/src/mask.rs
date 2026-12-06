@@ -175,13 +175,23 @@ pub struct Region {
 /// Width in pixels of the band along the page/photo boundary where `matte`
 /// takes the darkest of the two treatments and the nearest photo pixel; on
 /// the photo side the inverted treatment competes only up to
-/// [`SEAM_CHROMA`].
+/// [`SEAM_CHROMA`], and not on paper mixed with a pale tinted photo (see
+/// [`SEAM_DARK`]).
 pub const SEAM: usize = 2;
 
 /// Paper mixed with grey or black ink is near-neutral: a seam pixel on the
 /// photo side with more OKLab chroma than this is photo (a pale sky at a
-/// photo's edge), and inverting it would leave a dark tinted rim.
+/// photo's edge), and inverting it would leave a dark tinted rim. A photo
+/// whose mean chroma is above this is tinted.
 pub const SEAM_CHROMA: f64 = 0.015;
+
+/// OKLab lightness below which a pixel is ink. Paper mixed with a pale
+/// tinted photo (a sky at L 0.8 or more) is near-neutral, as the paper
+/// dilutes its chroma below [`SEAM_CHROMA`]. A seam pixel on the photo side
+/// with a pixel above [`SEAM_CHROMA`] and no ink within [`SEAM`] px looks
+/// like that mix; `matte` keeps a connected stretch of such near-neutral
+/// pixels on a tinted photo as photo when most of the stretch looks so.
+pub const SEAM_DARK: f64 = 0.7;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
 /// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.

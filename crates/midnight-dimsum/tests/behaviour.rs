@@ -1613,6 +1613,97 @@ fn text_invert_leaves_no_dark_rim_on_a_pale_tinted_photo() {
     }
 }
 
+/// textInvert keeps a clean outline on a pale tinted photo whose edge is
+/// anti-aliased: half paper and half sky, the edge row is near-neutral
+/// (chroma about 0.01), yet it belongs to the tinted photo, so it is dimmed
+/// like the sky below it and no black notch bites into the sky (the avatar
+/// of hn-50648050)
+#[test]
+fn text_invert_dims_the_anti_aliased_edge_of_a_pale_sky() {
+    let mut seed = Lcg(9);
+    let img = image(200, 150, |x, y| {
+        if (5..30).contains(&y) && y % 8 < 3 && (10..190).contains(&x) && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (40..160).contains(&x) && (50..140).contains(&y) {
+            let v = (seed.next() % 5) as i32;
+            let sky = [205 + v, 220 + v, 228 + v];
+            return if y == 50 {
+                rgb((255 + sky[0]) / 2, (255 + sky[1]) / 2, (255 + sky[2]) / 2)
+            } else {
+                rgb(sky[0], sky[1], sky[2])
+            };
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(
+        matches!(
+            r.outcome.note,
+            Some(Note::TextInvert {
+                text_zone: Some(_),
+                ..
+            })
+        ),
+        "the white page with text is a page"
+    );
+    let green = |x: usize, y: usize| r.rgba[(y * 200 + x) * 4 + 1] as i32;
+    for x in (45..155).step_by(5) {
+        let inside = green(x, 60);
+        for y in [50, 51] {
+            let edge = green(x, y);
+            assert!(
+                edge >= inside - 12,
+                "edge {edge} vs sky {inside} at x={x} y={y}"
+            );
+        }
+    }
+}
+
+/// textInvert gives a thin pale line one treatment along its length: a
+/// grey line drawn on the page from the edge of a pale tinted photo is not
+/// that photo mixed with paper, so its end next to the photo is inverted
+/// like the rest (the ground line of dataisbeautiful-1y5iuot)
+#[test]
+fn text_invert_keeps_a_pale_line_touching_a_tinted_photo_in_one_piece() {
+    let mut seed = Lcg(9);
+    let img = image(200, 150, |x, y| {
+        if (5..30).contains(&y) && y % 8 < 3 && (10..190).contains(&x) && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (40..120).contains(&x) && (50..140).contains(&y) {
+            let v = (seed.next() % 5) as i32;
+            return rgb(205 + v, 220 + v, 228 + v);
+        }
+        if (120..190).contains(&x) && (80..82).contains(&y) {
+            return rgb(215, 215, 215);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(
+        matches!(
+            r.outcome.note,
+            Some(Note::TextInvert {
+                text_zone: Some(_),
+                ..
+            })
+        ),
+        "the white page with text is a page"
+    );
+    let green = |x: usize, y: usize| r.rgba[(y * 200 + x) * 4 + 1] as i32;
+    let far = green(160, 80);
+    for x in 120..188 {
+        for y in [80, 81] {
+            let line = green(x, y);
+            assert!(
+                (line - far).abs() <= 12,
+                "line {line} vs its far end {far} at x={x} y={y}"
+            );
+        }
+    }
+}
+
 /// A flat colour mark (a map's legend bar) is no evidence of a page: white
 /// around a photo with only such a bar is dimmed with the photo, while the
 /// same image with a line of text is a page

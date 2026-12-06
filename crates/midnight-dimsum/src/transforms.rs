@@ -691,17 +691,23 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
     // both treatments, so the nearest photo pixel past the band competes too:
     // the darkest of the three wins. On the photo side the inverted pixel
     // competes only when near-neutral (`SEAM_CHROMA`): a tinted pixel there
-    // is photo, not paper mixed with ink.
+    // is photo, not paper mixed with ink. Paper mixed with a pale tinted
+    // photo is near-neutral too and stays photo (`diluted_rims`).
     let seam = &region.seam;
     let rp = &roll.planes;
     let mut out = Planes::default();
     out.reset_like(p);
     let w = p.width as usize;
     let lum = |q: &Planes, k: usize| ctx.lum(q.r[k] as f64, q.g[k] as f64, q.b[k] as f64);
+    let diluted = if seam.is_empty() {
+        Vec::new()
+    } else {
+        diluted_rims(region, cache.lab, w)
+    };
     for i in 0..n {
         if !seam.is_empty() && seam[i] != 0 {
-            let paperlike =
-                region.closed[i] != 0 || cache.lab.chroma(i) <= crate::mask::SEAM_CHROMA;
+            let neutral = cache.lab.chroma(i) <= crate::mask::SEAM_CHROMA;
+            let paperlike = region.closed[i] != 0 || (neutral && diluted[i] == 0);
             let (mut src, mut k) = if paperlike && lum(inv, i) <= lum(rp, i) {
                 (inv, i)
             } else {
@@ -729,6 +735,87 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
         capped: roll.capped,
         note: None,
     }
+}
+
+/// Marks the near-neutral photo-side seam pixels that are paper mixed with
+/// a pale tinted photo. A photo is tinted when its mean chroma is above
+/// [`crate::mask::SEAM_CHROMA`]; its near-neutral seam pixels are judged in
+/// connected stretches, and a stretch is that mix when most of its pixels
+/// have the tint and no [`crate::mask::SEAM_DARK`] ink within
+/// [`crate::mask::SEAM`] px. One decision per photo and per stretch keeps
+/// an outline or a thin line in one treatment where the chroma wavers
+/// around the limit.
+fn diluted_rims(region: &crate::mask::Region, lab: &crate::mask::Lab, w: usize) -> Vec<u8> {
+    let (closed, seam) = (&region.closed, &region.seam);
+    let n = closed.len();
+    let limit = crate::mask::SEAM_CHROMA;
+    let mut tinted = vec![false; n];
+    components(
+        w,
+        n,
+        |i| closed[i] == 0,
+        |photo| {
+            let sum: f64 = photo.iter().map(|&i| lab.chroma(i)).sum();
+            if sum / photo.len() as f64 > limit {
+                photo.iter().for_each(|&i| tinted[i] = true);
+            }
+        },
+    );
+    let mixed = |i: usize| {
+        near(w, n, i, |j| closed[j] == 0 && lab.chroma(j) > limit)
+            && !near(w, n, i, |j| (lab.l[j] as f64) < crate::mask::SEAM_DARK)
+    };
+    let mut out = vec![0u8; n];
+    components(
+        w,
+        n,
+        |i| tinted[i] && seam[i] != 0 && lab.chroma(i) <= limit,
+        |stretch| {
+            if 2 * stretch.iter().filter(|&&i| mixed(i)).count() > stretch.len() {
+                stretch.iter().for_each(|&i| out[i] = 1);
+            }
+        },
+    );
+    out
+}
+
+/// Calls `f` with each 8-connected area of pixels for which `member` holds.
+fn components(w: usize, n: usize, member: impl Fn(usize) -> bool, mut f: impl FnMut(&[usize])) {
+    let h = n / w;
+    let mut seen = vec![false; n];
+    let mut part = Vec::new();
+    for start in 0..n {
+        if seen[start] || !member(start) {
+            continue;
+        }
+        seen[start] = true;
+        part.clear();
+        part.push(start);
+        let mut head = 0;
+        while head < part.len() {
+            let (x, y) = (part[head] % w, part[head] / w);
+            head += 1;
+            for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                    let j = yy * w + xx;
+                    if !seen[j] && member(j) {
+                        seen[j] = true;
+                        part.push(j);
+                    }
+                }
+            }
+        }
+        f(&part);
+    }
+}
+
+/// Whether `f` holds for a pixel within [`crate::mask::SEAM`] px of `i`.
+fn near(w: usize, n: usize, i: usize, f: impl Fn(usize) -> bool) -> bool {
+    let h = n / w;
+    let r = crate::mask::SEAM;
+    let (x0, y0) = (i % w, i / w);
+    (y0.saturating_sub(r)..=(y0 + r).min(h - 1))
+        .any(|y| (x0.saturating_sub(r)..=(x0 + r).min(w - 1)).any(|x| f(y * w + x)))
 }
 
 /// The nearest photo pixel (not page, not seam) within twice the seam width
