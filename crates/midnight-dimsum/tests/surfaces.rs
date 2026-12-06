@@ -209,3 +209,44 @@ fn result_does_not_depend_on_scale() {
     let b = large.run(Transform::Surfaces).0.mean_lum();
     assert!((a - b).abs() / a.max(b) < 0.02, "1x {a} vs 2x {b}");
 }
+
+#[test]
+fn agreement_keeps_a_clean_page_inverted() {
+    let img = page(240, 160);
+    let ((tx, ty), (px, py)) = text_and_paper(&img);
+    let (out, note) = img.run(Transform::SurfacesAgree);
+    let paper = out.at(px, py);
+    let text = out.at(tx, ty);
+    assert!(paper.iter().all(|&c| c <= 12), "paper {paper:?}");
+    assert!(text.iter().all(|&c| c >= 80), "text {text:?}");
+    let Some(Note::Surfaces { inverted, .. }) = note else {
+        panic!("note {note:?}");
+    };
+    assert!(inverted > 0.9, "inverted share {inverted}");
+}
+
+#[test]
+fn page_with_ink_only_at_its_edge_is_dimmed_whole() {
+    let (w, h) = (240, 160);
+    let img = Img::new(w, h, |x, y| {
+        let word = (40..200).contains(&x) && (3..5).contains(&y) && (x * 7 / 5) % 37 < 30;
+        if word { INK } else { PAPER }
+    });
+    let (out, _) = img.run(Transform::Surfaces);
+    let paper = out.at(w / 2, h / 2);
+    assert!(paper.iter().all(|&c| c <= 12), "surfaces paper {paper:?}");
+    let (out, note) = img.run(Transform::SurfacesAgree);
+    let Some(Note::Surfaces { inverted, .. }) = note else {
+        panic!("note {note:?}");
+    };
+    assert_eq!(inverted, 0.0);
+    let dimmed = out.at(w / 2, h / 2);
+    assert!(dimmed.iter().all(|&c| c >= 60), "agree paper {dimmed:?}");
+    for y in 0..h {
+        for x in 0..w {
+            if img.at(x, y) == PAPER {
+                assert_eq!(out.at(x, y), dimmed, "paper at ({x}, {y})");
+            }
+        }
+    }
+}

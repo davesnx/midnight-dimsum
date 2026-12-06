@@ -41,10 +41,13 @@ pub enum Transform {
     TextInvertNoCap,
     /// Experiment: flat surfaces of any colour, inverted or dimmed by area.
     Surfaces,
+    /// Experiment: `Surfaces`, inverting a colour only when variants of the
+    /// image agree.
+    SurfacesAgree,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 10] = [
+    pub const ALL: [Transform; 11] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -55,6 +58,7 @@ impl Transform {
         Transform::TextInvert,
         Transform::TextInvertNoCap,
         Transform::Surfaces,
+        Transform::SurfacesAgree,
     ];
 
     /// The id used by the bench.
@@ -70,6 +74,7 @@ impl Transform {
             Transform::TextInvert => "textInvert",
             Transform::TextInvertNoCap => "textInvertNoCap",
             Transform::Surfaces => "surfaces",
+            Transform::SurfacesAgree => "surfacesAgree",
         }
     }
 
@@ -236,6 +241,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::TextInvert => text_invert(p, ctx, cache(), true),
         Transform::TextInvertNoCap => text_invert(p, ctx, cache(), false),
         Transform::Surfaces => crate::surfaces::surfaces(p, ctx, cache()),
+        Transform::SurfacesAgree => crate::surfaces::surfaces_agree(p, ctx, cache()),
     }
 }
 

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::color::{smoothstep, srgb_to_linear};
 use crate::context::Context;
-use crate::image::{Planes, shrink};
+use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, Region, RegionStats, dilate, erode, lab_planes, mask_size, neighbours};
 use crate::transforms::{
     Cache, Inverted, Note, Output, Photo, invert_pixel, keep_weight, lower_solid, matte,
@@ -62,32 +62,36 @@ const EDGE_STEP: f64 = 0.2;
 /// Width in mask pixels of the band where `phi` crosses 0.5 and the darker
 /// treatment wins.
 const SEAM: usize = 2;
+/// `surfacesAgree` dims a group whole when another run inverts less than
+/// this share of the group's pixels it sees.
+const AGREE: f64 = 0.5;
+/// Side of the scaled run, as a share of the base run's side.
+const SCALE: f64 = 0.75;
+/// Share of the side removed on each edge for the cropped run.
+const CROP: f64 = 0.06;
 
 const NONE: u32 = u32::MAX;
 
 /// The `surfaces` transform.
 pub fn surfaces(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
+    render(p, ctx, cache, false)
+}
+
+/// `surfaces`, inverting a colour group only when the analysis of a scaled
+/// copy and of a crop of the image also inverts it.
+pub fn surfaces_agree(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
+    render(p, ctx, cache, true)
+}
+
+fn render(p: &Planes, ctx: &Context, cache: Cache<'_>, agree: bool) -> Output {
     let (_, level) = white_level(p, ctx);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
-    let mut small = match mask_size(p.width, p.height) {
-        Some((sw, sh)) => {
-            let mut s = Planes::default();
-            shrink(cache.img, sw, sh, &mut s);
-            s
-        }
-        None => p.clone(),
-    };
-    let [br, bg, bb] = ctx.bg_lin.map(|c| c as f32);
-    for i in 0..small.len() {
-        let a = small.a[i];
-        small.r[i] = a * small.r[i] + (1.0 - a) * br;
-        small.g[i] = a * small.g[i] + (1.0 - a) * bg;
-        small.b[i] = a * small.b[i] + (1.0 - a) * bb;
+    let small = grid(p, cache.img, mask_size(p.width, p.height), ctx);
+    let mut m = analyse(&small, &ctx3, white_y);
+    if agree {
+        agreement(&mut m, &small, cache.img, ctx, &ctx3, white_y);
     }
-    let mut lab = Lab::default();
-    lab_planes(&small, &mut lab);
-    let m = phi_mask(&small, &lab, &ctx3, white_y);
     let (sw, sh) = (small.width as usize, small.height as usize);
     let (w, h) = (p.width as usize, p.height as usize);
     let closed: Vec<u8> = m.phi.iter().map(|&v| u8::from(v >= 0.5)).collect();
@@ -128,6 +132,102 @@ pub fn surfaces(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     out
 }
 
+fn grid(p: &Planes, img: Rgba<'_>, size: Option<(u32, u32)>, ctx: &Context) -> Planes {
+    let mut small = match size {
+        Some((sw, sh)) => {
+            let mut s = Planes::default();
+            shrink(img, sw, sh, &mut s);
+            s
+        }
+        None => p.clone(),
+    };
+    let [br, bg, bb] = ctx.bg_lin.map(|c| c as f32);
+    for i in 0..small.len() {
+        let a = small.a[i];
+        small.r[i] = a * small.r[i] + (1.0 - a) * br;
+        small.g[i] = a * small.g[i] + (1.0 - a) * bg;
+        small.b[i] = a * small.b[i] + (1.0 - a) * bb;
+    }
+    small
+}
+
+fn analyse(small: &Planes, ctx: &Context, white_y: f64) -> Mask {
+    let mut lab = Lab::default();
+    lab_planes(small, &mut lab);
+    phi_mask(small, &lab, ctx, white_y)
+}
+
+fn agreement(
+    m: &mut Mask,
+    small: &Planes,
+    img: Rgba<'_>,
+    ctx: &Context,
+    ctx3: &Context,
+    white_y: f64,
+) {
+    let (sw, sh) = (small.width as usize, small.height as usize);
+    let (hw, hh) = (
+        ((sw as f64 * SCALE) as usize).max(1),
+        ((sh as f64 * SCALE) as usize).max(1),
+    );
+    let scaled = grid(small, img, Some((hw as u32, hh as u32)), ctx);
+    let scaled = analyse(&scaled, ctx3, white_y);
+    let (x0, y0) = ((sw as f64 * CROP) as usize, (sh as f64 * CROP) as usize);
+    let (cw, ch) = (sw - 2 * x0, sh - 2 * y0);
+    let mut crop = Planes::default();
+    crop.reset(cw as u32, ch as u32);
+    for y in 0..ch {
+        for x in 0..cw {
+            let (i, j) = ((y + y0) * sw + x + x0, y * cw + x);
+            crop.r[j] = small.r[i];
+            crop.g[j] = small.g[i];
+            crop.b[j] = small.b[i];
+            crop.a[j] = small.a[i];
+        }
+    }
+    let crop = analyse(&crop, ctx3, white_y);
+    let n = m.phi.len();
+    let runs: [Vec<Option<bool>>; 2] = [
+        (0..n)
+            .map(|i| {
+                let (x, y) = (i % sw, i / sw);
+                Some(scaled.phi[(y * hh / sh) * hw + x * hw / sw] >= 0.5)
+            })
+            .collect(),
+        (0..n)
+            .map(|i| {
+                let (x, y) = (i % sw, i / sw);
+                let inside = x >= x0 && y >= y0 && x < x0 + cw && y < y0 + ch;
+                inside.then(|| crop.phi[(y - y0) * cw + x - x0] >= 0.5)
+            })
+            .collect(),
+    ];
+    let mut off = vec![false; m.groups];
+    for run in runs {
+        let (mut seen, mut inverted) = (vec![0usize; m.groups], vec![0usize; m.groups]);
+        for i in 0..n {
+            let g = m.group[i];
+            if g == NONE || m.phi[i] < 0.5 {
+                continue;
+            }
+            if let Some(inv) = run[i] {
+                seen[g as usize] += 1;
+                inverted[g as usize] += usize::from(inv);
+            }
+        }
+        for g in 0..m.groups {
+            off[g] |= (inverted[g] as f64) < AGREE * seen[g] as f64;
+        }
+    }
+    for i in 0..n {
+        if m.group[i] != NONE && off[m.group[i] as usize] {
+            m.phi[i] = 0.0;
+            m.paper[i] = 0;
+            m.solid[i] = 0;
+        }
+    }
+}
+
 /// `phi` and the masks derived from it, at mask size.
 struct Mask {
     phi: Vec<f32>,
@@ -135,6 +235,7 @@ struct Mask {
     paper: Vec<u8>,
     /// Pixels of dark surfaces that are inverted.
     solid: Vec<u8>,
+    group: Vec<u32>,
     groups: usize,
     photo: usize,
 }
@@ -434,6 +535,7 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
         phi: vec![0.0; n],
         paper: vec![0; n],
         solid: vec![0; n],
+        group: vec![NONE; n],
         groups: ng,
         photo: 0,
     };
@@ -444,6 +546,7 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
             continue;
         }
         let g = group[s as usize] as usize;
+        m.group[i] = g as u32;
         m.phi[i] = phi_of[g];
         if surf[i] != NONE && phi_of[g] > 0.0 {
             if dark[g] {
