@@ -12,6 +12,8 @@ MAX_SIDE     ?= 480
 BASE         ?= origin/main
 ## Iterations per stage in make bench
 ITERS        ?= 5
+## Port for make serve
+PORT         ?= 8719
 ## Android SDK with the NDK
 ANDROID_HOME ?= $(HOME)/Android/Sdk
 ## JDK with javac, for Gradle
@@ -89,8 +91,8 @@ $(PAM_DIR):
 	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
 
 .PHONY: serve
-serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:8719/bench/
-	npm run serve
+serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:PORT/bench/ (uses PORT)
+	node scripts/serve.mjs --port $(PORT)
 
 .PHONY: bench
 bench: | $(PAM_DIR) ## Time the v0.0.4 pixel stages in Rust (uses ITERS)
