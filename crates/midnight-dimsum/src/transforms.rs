@@ -16,7 +16,7 @@ use crate::image::{Planes, Rgba};
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::mask::{Lab, Region};
+use crate::mask::{Lab, Region, RegionStats};
 
 /// The transforms of `TRANSFORMS` in the bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,10 +44,16 @@ pub enum Transform {
     /// Experiment: `Surfaces`, inverting a colour only when variants of the
     /// image agree.
     SurfacesAgree,
+    /// Experiment: one gain for the whole image, white to mid grey.
+    Grey,
+    /// Experiment: the whole image is page for `TextInvert`.
+    InvertAll,
+    /// Experiment: `InvertAll` when the page covers the image, else `Grey`.
+    Whole,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 11] = [
+    pub const ALL: [Transform; 14] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -59,6 +65,9 @@ impl Transform {
         Transform::TextInvertNoCap,
         Transform::Surfaces,
         Transform::SurfacesAgree,
+        Transform::Grey,
+        Transform::InvertAll,
+        Transform::Whole,
     ];
 
     /// The id used by the bench.
@@ -75,6 +84,9 @@ impl Transform {
             Transform::TextInvertNoCap => "textInvertNoCap",
             Transform::Surfaces => "surfaces",
             Transform::SurfacesAgree => "surfacesAgree",
+            Transform::Grey => "grey",
+            Transform::InvertAll => "invertAll",
+            Transform::Whole => "whole",
         }
     }
 
@@ -91,6 +103,7 @@ impl Transform {
                 | Transform::CssInvertHue
                 | Transform::ChromiumHsl
                 | Transform::Rolloff
+                | Transform::Grey
         )
     }
 }
@@ -114,6 +127,12 @@ pub enum Note {
         inverted: f64,
         /// Share of the image dimmed as photo.
         photo: f64,
+    },
+    Whole {
+        /// Inverted whole (else grey).
+        inverted: bool,
+        /// Share of the image the page mask covers.
+        page: f64,
     },
 }
 
@@ -149,6 +168,12 @@ impl fmt::Display for Note {
                 "surfaces {groups}, inverted {}, photo {}",
                 pct(*inverted),
                 pct(*photo)
+            ),
+            Note::Whole { inverted, page } => write!(
+                f,
+                "{}, page {}",
+                if *inverted { "invert all" } else { "grey" },
+                pct(*page)
             ),
         }
     }
@@ -242,6 +267,19 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::TextInvertNoCap => text_invert(p, ctx, cache(), false),
         Transform::Surfaces => crate::surfaces::surfaces(p, ctx, cache()),
         Transform::SurfacesAgree => crate::surfaces::surfaces_agree(p, ctx, cache()),
+        Transform::Grey => grey(p, ctx),
+        Transform::InvertAll => invert_all(p, ctx, cache()),
+        Transform::Whole => {
+            let page = cache().region.stats.closed_frac;
+            let inverted = page >= WHOLE_PAGE;
+            let mut out = if inverted {
+                invert_all(p, ctx, cache())
+            } else {
+                grey(p, ctx)
+            };
+            out.note = Some(Note::Whole { inverted, page });
+            out
+        }
     }
 }
 
@@ -960,6 +998,53 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context) -> (f64, f64) {
     };
     let t = smoothstep((light_share - 0.3) / 0.6);
     (light_share, s.white + (s.white_mostly - s.white) * t)
+}
+
+/// Where `grey` puts white, as a brightness() factor.
+const GREY: f64 = 0.5;
+/// `whole` inverts an image whose page covers at least this share of it.
+const WHOLE_PAGE: f64 = 0.97;
+
+/// `grey`: `dim` with the white level at [`GREY`].
+fn grey(p: &Planes, ctx: &Context) -> Output {
+    dim_output(
+        p,
+        ctx,
+        DimOpts {
+            weight: None,
+            fixed_sum: None,
+            white_y: srgb_to_linear(GREY),
+            channel_cap: true,
+        },
+    )
+}
+
+/// `text_invert` with every pixel in the page.
+fn invert_all(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
+    let n = p.len();
+    let region = Region {
+        edge: cache.region.edge.clone(),
+        closed: vec![1; n],
+        soft: vec![1.0; n],
+        solid: cache.region.solid.clone(),
+        seam: Vec::new(),
+        stats: RegionStats {
+            closed_frac: 1.0,
+            is_page: true,
+            ..cache.region.stats
+        },
+    };
+    let inverted = Inverted::default();
+    text_invert(
+        p,
+        ctx,
+        Cache {
+            region: &region,
+            inverted: &inverted,
+            ..cache
+        },
+        true,
+    )
 }
 
 /// Solid ink (a filled button) inverts to a large light area: it drops to

@@ -1,6 +1,6 @@
 //! The `surfaces` transform on synthetic images, through the public API.
 
-use midnight_dimsum::color::{DECODE, luminance};
+use midnight_dimsum::color::{DECODE, luminance, srgb_to_linear};
 use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
 
 struct Img {
@@ -249,4 +249,73 @@ fn page_with_ink_only_at_its_edge_is_dimmed_whole() {
             }
         }
     }
+}
+
+#[test]
+fn grey_puts_white_at_mid_grey_and_keeps_black() {
+    let img = Img::new(120, 80, |x, _| if x < 60 { PAPER } else { [0, 0, 0] });
+    let (out, _) = img.run(Transform::Grey);
+    let white = out.at(30, 40);
+    assert!(
+        white.iter().all(|&c| c.abs_diff(128) <= 8),
+        "white {white:?}"
+    );
+    assert_eq!(out.at(90, 40), [0, 0, 0]);
+}
+
+#[test]
+fn invert_all_darkens_the_page_and_caps_the_text() {
+    let img = page(240, 160);
+    let ((tx, ty), (px, py)) = text_and_paper(&img);
+    let (out, _) = img.run(Transform::InvertAll);
+    let paper = out.at(px, py);
+    assert!(paper.iter().all(|&c| c <= 12), "paper {paper:?}");
+    let cap = srgb_to_linear(Settings::default().white);
+    let text = out.lum(tx, ty);
+    assert!(
+        text > 0.1 && text <= cap + 1e-3,
+        "text {:?}",
+        out.at(tx, ty)
+    );
+    for y in 0..img.h {
+        for x in 0..img.w {
+            assert!(out.lum(x, y) <= cap + 1e-3, "({x}, {y}) {:?}", out.at(x, y));
+        }
+    }
+}
+
+#[test]
+fn whole_is_invert_all_on_a_page_and_grey_on_a_photo() {
+    let text = page(240, 160);
+    let mut s = 12345u32;
+    let mut rand = move || {
+        s = s.wrapping_mul(1103515245).wrapping_add(12345) & 0x7fff_ffff;
+        (s >> 16) as u8
+    };
+    let noise: Vec<[u8; 3]> = (0..240 * 160).map(|_| [rand(), rand(), rand()]).collect();
+    let half = Img::new(240, 160, |x, y| {
+        if x < 120 {
+            noise[(y * 240 + x) as usize]
+        } else {
+            text.at(x, y)
+        }
+    });
+    let (whole, note) = text.run(Transform::Whole);
+    assert_eq!(whole.data, text.run(Transform::InvertAll).0.data);
+    assert!(
+        matches!(note, Some(Note::Whole { inverted: true, .. })),
+        "{note:?}"
+    );
+    let (whole, note) = half.run(Transform::Whole);
+    assert_eq!(whole.data, half.run(Transform::Grey).0.data);
+    assert!(
+        matches!(
+            note,
+            Some(Note::Whole {
+                inverted: false,
+                ..
+            })
+        ),
+        "{note:?}"
+    );
 }

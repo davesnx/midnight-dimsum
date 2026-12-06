@@ -179,6 +179,9 @@ pub fn transform_label(t: Transform) -> (&'static str, &'static str) {
         Transform::TextInvertNoCap => ("v0.0.4 without photo channel cap", "candidate"),
         Transform::Surfaces => ("Surfaces (experiment)", "candidate"),
         Transform::SurfacesAgree => ("Surfaces + agreement (experiment)", "candidate"),
+        Transform::Grey => ("Grey (experiment)", "candidate"),
+        Transform::InvertAll => ("Invert all + dim (experiment)", "candidate"),
+        Transform::Whole => ("Whole image: grey or invert (experiment)", "candidate"),
     }
 }
 
