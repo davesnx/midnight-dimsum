@@ -1306,7 +1306,6 @@ fn text_invert_keeps_text_readable_on_a_pale_blue_callout() {
 
 /// textInvert treats a pale blue callout as tinted paper above `MASK_SIDE`
 #[test]
-#[ignore = "docs/26: above MASK_SIDE the shrink blurs the text on the #b3d4fc block, it is not tinted (contrast 2.67)"]
 fn text_invert_keeps_text_readable_on_a_pale_blue_callout_above_mask_side() {
     for side in [600, 1000] {
         assert_text_readable_on_block(side, [0xdb, 0xea, 0xfe]);
@@ -1592,7 +1591,6 @@ fn text_invert_keeps_a_thin_arc_on_a_tinted_block_coloured() {
 
 /// The same above `MASK_SIDE`
 #[test]
-#[ignore = "docs/26: above MASK_SIDE the block with text is photo, dimmed to [100, 95, 60], not tinted"]
 fn text_invert_keeps_a_thin_arc_on_a_tinted_block_coloured_above_mask_side() {
     for side in [600, 1000] {
         assert_thin_arc_keeps_its_colour(side);
@@ -1625,7 +1623,6 @@ fn text_invert_keeps_a_logo_with_dark_coloured_lettering_coloured() {
 
 /// The same above `MASK_SIDE`
 #[test]
-#[ignore = "docs/26: above MASK_SIDE the badge is photo, dimmed to [100, 95, 60] and its lettering to [3, 10, 53]"]
 fn text_invert_keeps_a_logo_with_dark_coloured_lettering_coloured_above_mask_side() {
     for side in [600, 1000] {
         assert_logo_keeps_its_colour(side);
@@ -1670,4 +1667,138 @@ fn text_invert_keeps_pastel_bars_and_yellow_marks_coloured() {
             );
         }
     }
+}
+
+/// textInvert dims a grey high-contrast photo of about 5 % of the page
+/// (above `small_hole`) instead of turning it into a negative (docs/20)
+#[test]
+fn text_invert_dims_a_large_grey_photo() {
+    for side in SIDES {
+        large_grey_photo(side, false);
+    }
+}
+
+/// textInvert dims the same photo crossed by thin dark lines (hair, cables,
+/// branches): the lines are dimmed with the photo, not inverted as text
+#[test]
+fn text_invert_dims_thin_dark_lines_in_a_grey_photo() {
+    for side in SIDES {
+        large_grey_photo(side, true);
+    }
+}
+
+fn large_grey_photo(side: u32, lines: bool) {
+    let mut seed = Lcg(19);
+    let mut noise = move || (seed.next() % 41) as f64 - 20.0;
+    let img = text_page(side, |x, y| {
+        if !(500..716).contains(&x) || !(300..516).contains(&y) {
+            return None;
+        }
+        let (u, v) = ((x - 500) as f64, (y - 300) as f64);
+        if lines && ((u + 2.0 * v) % 37.0 < 1.5 || (3.0 * u - v + 400.0) % 53.0 < 1.5) {
+            let d = (25.0 + noise() / 2.0) as i32;
+            return Some(rgb(d, d, d));
+        }
+        let s = (u / 7.0).sin() * (v / 11.0).sin();
+        let light = 40.0 * (u + v) / 432.0 - 20.0 + 25.0 * (u / 2.3).sin() * (v / 3.1).cos();
+        let g = (105.0 + 75.0 * (20.0 * s).tanh() + light + noise()) as i32;
+        Some(rgb(g, g, g))
+    });
+    let mask = fixed_region(&img);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let w = side as usize;
+    assert!(text_zone(&r), "{side}: the page is found");
+    let text = &r.rgba[(13 * w + 13) * 4..][..3];
+    assert!(text[1] > 120, "{side}: text turns light: {text:?}");
+    let ((x0, y0), (x1, y1)) = (framed(side, 502, 302), framed(side, 714, 514));
+    let inverted = (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| y * w + x))
+        .filter(|&i| mask.closed[i] != 0)
+        .count();
+    assert_eq!(inverted, 0, "{side}: no photo pixel is page");
+    if !lines {
+        let ((lx, ly), (dx, dy)) = (framed(side, 511, 317), framed(side, 533, 317));
+        let (light, dark) = (lum_at(&r, w, lx, ly), lum_at(&r, w, dx, dy));
+        assert!(
+            light > 2.0 * dark,
+            "{side}: light {light} stays lighter than dark {dark}"
+        );
+    }
+}
+
+/// textInvert keeps black text readable on a vivid yellow box (docs/22)
+#[test]
+fn text_invert_keeps_text_readable_on_vivid_yellow() {
+    for side in SIDES {
+        assert_text_readable_on_block(side, [0xff, 0xd4, 0x00]);
+    }
+}
+
+/// textInvert keeps text joined to a grey textured blob as ink: dark text
+/// lines on the paper that touch the blob are not dimmed with it (decision
+/// 39, rejected: the texture rule for large holes lost such letters)
+#[test]
+fn text_invert_keeps_text_touching_a_textured_blob_as_ink() {
+    for side in SIDES {
+        let mut seed = Lcg(23);
+        let mut noise = move || (seed.next() % 41) as f64 - 20.0;
+        let img = text_page(side, |x, y| {
+            let line = (520..592).contains(&y) && y % 12 < 6 && (440..780).contains(&x);
+            if line || ((600..606).contains(&x) && (500..592).contains(&y)) {
+                return Some(rgb(0, 0, 0));
+            }
+            if !(500..716).contains(&x) || !(300..516).contains(&y) {
+                return None;
+            }
+            let (u, v) = ((x - 500) as f64, (y - 300) as f64);
+            let s = (u / 7.0).sin() * (v / 11.0).sin();
+            let light = 40.0 * (u + v) / 432.0 - 20.0 + 25.0 * (u / 2.3).sin() * (v / 3.1).cos();
+            let g = (105.0 + 75.0 * (20.0 * s).tanh() + light + noise()) as i32;
+            Some(rgb(g, g, g))
+        });
+        let mask = fixed_region(&img);
+        let w = side as usize;
+        for (x, y) in [(457, 530), (761, 554), (603, 586)] {
+            let (x, y) = framed(side, x, y);
+            assert_eq!(
+                mask.closed[y * w + x],
+                1,
+                "{side}: text at ({x}, {y}) is ink"
+            );
+        }
+    }
+}
+
+/// textInvert keeps a gold block with navy lettering coloured: where navy
+/// meets gold, the anti-aliased mix is near grey, but it is no grey ink and
+/// does not make the block tinted paper (docs/23, the WB shield)
+#[test]
+fn text_invert_keeps_navy_lettering_on_a_gold_block_coloured() {
+    let run = |letters: bool| {
+        let img = image(400, 400, |x, y| {
+            let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
+            if y < 40 && line(10, 390) {
+                return rgb(0, 0, 0);
+            }
+            if (40..360).contains(&x) && (200..260).contains(&y) {
+                if letters && (204..256).contains(&y) && y % 8 == 4 && (60..340).contains(&x) {
+                    return match x % 4 {
+                        0 => rgb(230, 170, 30),
+                        2 => rgb(20, 30, 110),
+                        _ => rgb(125, 100, 70),
+                    };
+                }
+                return rgb(230, 170, 30);
+            }
+            rgb(255, 255, 255)
+        });
+        process(&img, &x_lights_out(), Transform::TextInvert, 0.3)
+    };
+    let (lettered, bare) = (run(true), run(false));
+    assert!(text_zone(&lettered), "the page is found");
+    let ((got, _), (before, _)) = (out_px(&lettered, 400, 50, 230), out_px(&bare, 400, 50, 230));
+    assert!(
+        (0..3).all(|c| (got[c] - before[c]).abs() <= 2),
+        "block {got:?}, without lettering {before:?}"
+    );
 }

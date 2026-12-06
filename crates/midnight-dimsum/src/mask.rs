@@ -9,7 +9,9 @@
 
 use std::borrow::Cow;
 
-use crate::color::{js_round, linear_to_oklab, linear_to_srgb, srgb_to_linear, toe};
+use crate::color::{
+    js_round, linear_to_oklab, linear_to_srgb, oklab_to_linear, srgb_to_linear, toe, toe_inv,
+};
 use crate::image::{Planes, Rgba, shrink};
 
 /// Thresholds (`DEFAULT_MASK`).
@@ -510,7 +512,21 @@ struct Component {
     mid: usize,
     dark: usize,
     text: usize,
+    /// Dark pixels in a stroke on paper (see [`ground`]).
+    lettering: usize,
     thick: usize,
+    /// Flatness of every drawn pixel ...
+    all: Flatness,
+    /// ... and of the background layer (see `Holes::layer`).
+    ground: Flatness,
+}
+
+/// Of a set of drawn pixels: how many, how many of them have their
+/// flatness judged, and how many of those are flat.
+#[derive(Default, Clone, Copy)]
+struct Flatness {
+    count: usize,
+    judged: usize,
     flat: usize,
 }
 
@@ -532,6 +548,11 @@ struct Holes<'a> {
     n: usize,
     paperish: &'a [u8],
     core: Vec<u8>,
+    /// Per pixel, the ground of a thin stroke (see [`ground`]).
+    ground: Vec<Option<u32>>,
+    /// The layers of the holes' drawn pixels: `GROUND_LAYER`, or
+    /// `STROKE_LAYER` in a thin stroke or next to one.
+    layer: Vec<u8>,
     lab: &'a Lab,
     o: &'a MaskOptions,
     stack: Vec<u32>,
@@ -567,25 +588,45 @@ struct Judged {
     colour: Option<u32>,
 }
 
+/// Values of `Holes::layer`.
+const GROUND_LAYER: u8 = 1;
+const STROKE_LAYER: u8 = 2;
+
 /// Holes with fewer drawn pixels than this have no dominant colour.
 const VOTE_MIN: usize = 20;
 /// Dominant colour: OKLab (toe) quantised to this step ...
 const VOTE_STEP: f64 = 0.03;
 /// ... covering at least this share of the hole's core (or drawn) pixels.
 const VOTE_SHARE: f64 = 0.5;
-/// A small hole that is thick, has fewer than `mark_flat` flat drawn pixels
-/// and colours this spread (see `Holes::colours`) has photo texture and is
-/// not ink, whatever its chroma. Text on a box, a diagram, a noisy flat fill
-/// or a panel of paper is spread over a few colours.
+/// A hole that is thick, has fewer than `mark_flat` flat drawn pixels and
+/// colours this spread (see `Holes::colours`) has photo texture and is not
+/// ink, whatever its chroma. Text on a box, a diagram, a noisy flat fill or
+/// a panel of paper is spread over a few colours. Above `small_hole`, a hole
+/// lettered on the paper (`TINT_TEXT` of its drawn pixels dark and in a
+/// stroke whose ground is paper) keeps the other rules: text drawn over a
+/// textured blob stays ink.
 const TEXTURE_SPREAD: f64 = 12.0;
 /// An ink hole carries text when at least this share of its drawn pixels is
-/// text: dark, near neutral (OKLab chroma up to `MaskOptions::ink_chroma`),
-/// in a thin stroke (see `STROKE`) and in the hole's core, so an outline
-/// around a legend swatch is not text. Coloured ink is kept, not inverted,
-/// so it needs no dark ground.
+/// text: dark, in a thin stroke (see `STROKE`) and in the hole's core, so an
+/// outline around a legend swatch is not text, and of neutral ink once
+/// unmixed from its ground (see `Holes::neutral_ink`). Coloured ink is kept,
+/// not inverted, so it needs no dark ground.
 const TINT_TEXT: f64 = 0.03;
-/// Text strokes are at most `2 * STROKE - 1` px across.
+/// A hole whose pixels in or next to a stroke are at least this share of
+/// its drawn pixels is a ground carrying strokes: the mark and texture rules
+/// take its flatness from its background layer (see `Holes::layer`). The
+/// graphic rule keeps every drawn pixel, so the line art of a whole panel
+/// does not make it a graphic.
+const STROKE_SHARE: f64 = 0.2;
+/// Strokes are at most `2 * STROKE - 1` px across ...
 const STROKE: isize = 2;
+/// ... and darker (toe L) than their ground on both sides by this much.
+const STROKE_CONTRAST: f64 = 0.2;
+/// Most an unmixed text pixel may stray (sRGB, per channel) from a mix of
+/// its ground and a grey ink ...
+const INK_TOLERANCE: f64 = 0.05;
+/// ... whose sRGB value is at most this.
+const INK_GREY: f64 = 0.4;
 /// Holes with fewer core pixels than this (a 20 px blob) have no spread:
 /// in blurred glyphs and small logos, edges and gradients fill the core.
 const TEXTURE_CORE: usize = 256;
@@ -706,9 +747,15 @@ impl Holes<'_> {
         }
     }
 
-    /// A dark pixel in a thin stroke: light within `STROKE` px on both
-    /// sides, along its row or its column.
-    fn in_stroke(&self, i: usize) -> bool {
+    /// A dark pixel in a thin stroke of neutral ink: neutral once unmixed
+    /// from its ground (see [`ground`]); without one, near neutral itself
+    /// with light (toe L 0.6) within `STROKE` px on both sides along its row
+    /// or its column. Never a blend of two opposite colours (see
+    /// `Holes::is_blend`).
+    fn is_text(&self, i: usize) -> bool {
+        if self.is_blend(i) {
+            return false;
+        }
         let (w, x) = (self.w as isize, (i % self.w) as isize);
         let light = |j: isize| self.lab.l[j as usize] as f64 >= 0.6;
         let row = |d: isize| (0..w).contains(&(x + d)) && light(i as isize + d);
@@ -717,7 +764,62 @@ impl Holes<'_> {
             (0..self.n as isize).contains(&j) && light(j)
         };
         let lit = |f: &dyn Fn(isize) -> bool, s: isize| (1..=STROKE).any(|d| f(s * d));
-        (lit(&row, -1) && lit(&row, 1)) || (lit(&col, -1) && lit(&col, 1))
+        let lit = (lit(&row, -1) && lit(&row, 1)) || (lit(&col, -1) && lit(&col, 1));
+        match self.ground[i] {
+            Some(g) => self.neutral_ink(i, g as usize),
+            None => lit && self.lab.chroma(i) <= self.o.ink_chroma,
+        }
+    }
+
+    /// Whether two of the 8 neighbours of `i` have colour (chroma above
+    /// `MaskOptions::ink_chroma`) of opposite hues (negative a/b dot
+    /// product): at the edge of navy letters on a gold shield, the mix of
+    /// the two is near grey without being grey ink.
+    fn is_blend(&self, i: usize) -> bool {
+        let (w, h) = (self.w as isize, (self.n / self.w) as isize);
+        let (x, y) = ((i % self.w) as isize, (i / self.w) as isize);
+        let mut hues = [(0.0f64, 0.0f64); 8];
+        let mut k = 0;
+        for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+            let (xx, yy) = (x + dx, y + dy);
+            if (dx, dy) == (0, 0) || !(0..w).contains(&xx) || !(0..h).contains(&yy) {
+                continue;
+            }
+            let j = (yy * w + xx) as usize;
+            if self.lab.chroma(j) > self.o.ink_chroma {
+                let hue = (self.lab.a[j] as f64, self.lab.b[j] as f64);
+                if hues[..k].iter().any(|p| p.0 * hue.0 + p.1 * hue.1 < 0.0) {
+                    return true;
+                }
+                hues[k] = hue;
+                k += 1;
+            }
+        }
+        false
+    }
+
+    /// Whether a stroke pixel is grey ink over its ground `g`: in sRGB, a
+    /// mix `s * g + t` of the ground and a grey whose own value `t / (1 -
+    /// s)` is at most `INK_GREY`, within `INK_TOLERANCE`. Anti-aliased black
+    /// text on a vivid yellow box is a dark yellow, not near neutral.
+    fn neutral_ink(&self, i: usize, g: usize) -> bool {
+        let srgb = |k: usize| {
+            let Lab { l, a, b } = self.lab;
+            let [r, gr, bl] = oklab_to_linear(toe_inv(l[k] as f64), a[k] as f64, b[k] as f64);
+            [r, gr, bl].map(|c| linear_to_srgb(c.clamp(0.0, 1.0)))
+        };
+        let (p, q) = (srgb(i), srgb(g));
+        let mean = |v: [f64; 3]| v.iter().sum::<f64>() / 3.0;
+        let (mp, mq) = (mean(p), mean(q));
+        let var: f64 = q.iter().map(|c| (c - mq).powi(2)).sum();
+        if var < 1e-3 {
+            return self.lab.chroma(i) <= self.o.ink_chroma;
+        }
+        let s = (0..3).map(|c| (p[c] - mp) * (q[c] - mq)).sum::<f64>() / var;
+        let t = mp - s * mq;
+        (0.0..1.0).contains(&s)
+            && t <= INK_GREY * (1.0 - s)
+            && (0..3).all(|c| (p[c] - s * q[c] - t).abs() <= INK_TOLERANCE)
     }
 
     fn same(&self, i: usize, j: usize) -> bool {
@@ -730,6 +832,13 @@ impl Holes<'_> {
     fn is_flat(&self, i: usize) -> bool {
         (i % self.w == self.w - 1 || self.same(i, i + 1))
             && (i + self.w >= self.n || self.same(i, i + self.w))
+    }
+
+    /// `is_flat` for the background layer; not judged next to a stroke.
+    fn is_flat_ground(&self, i: usize) -> Option<bool> {
+        let stroke = |j: usize| j < self.n && self.layer[j] == STROKE_LAYER;
+        let edge = i % self.w == self.w - 1;
+        ((edge || !stroke(i + 1)) && !stroke(i + self.w)).then(|| self.is_flat(i))
     }
 
     /// Labels the components of pixels not yet `seen`; `split` keeps graphics
@@ -757,19 +866,20 @@ impl Holes<'_> {
                     if li > 0.3 && li < 0.75 {
                         c.mid += 1;
                     }
+                    c.all.add(Some(self.is_flat(i)));
+                    if self.layer[i] == GROUND_LAYER {
+                        c.ground.add(self.is_flat_ground(i));
+                    }
                     if li < 0.6 {
                         c.dark += 1;
-                        if self.core[i] != 0
-                            && self.lab.chroma(i) <= o.ink_chroma
-                            && self.in_stroke(i)
-                        {
+                        if self.ground[i].is_some_and(|g| self.paperish[g as usize] != 0) {
+                            c.lettering += 1;
+                        }
+                        if self.core[i] != 0 && self.is_text(i) {
                             c.text += 1;
                         }
                     }
                     c.thick += self.core[i] as usize;
-                    if self.is_flat(i) {
-                        c.flat += 1;
-                    }
                 }
                 for (inside, j) in neighbours(i, w, n) {
                     if inside && seen[j] == 0 {
@@ -785,6 +895,13 @@ impl Holes<'_> {
             } else {
                 o.ink_chroma
             };
+            let strokes = c.drawn - c.ground.count;
+            let t = if c.ground.judged > 0 && strokes as f64 >= STROKE_SHARE * drawn {
+                c.ground
+            } else {
+                c.all
+            };
+            let judged = t.judged as f64;
             let (colour, spread) = if drawn <= o.max_ink * n as f64 {
                 self.colours(c.count)
             } else {
@@ -792,8 +909,11 @@ impl Holes<'_> {
             };
             let thin = (c.thick as f64) < o.thin_share * drawn;
             let small = drawn <= o.small_hole * n as f64;
-            let textured =
-                small && !thin && (c.flat as f64) < o.mark_flat * drawn && spread >= TEXTURE_SPREAD;
+            let lettered = c.lettering as f64 >= TINT_TEXT * drawn;
+            let textured = (small || !lettered)
+                && !thin
+                && (t.flat as f64) < o.mark_flat * judged
+                && spread >= TEXTURE_SPREAD;
             let text = !textured
                 && (small
                     || thin
@@ -803,10 +923,10 @@ impl Holes<'_> {
             let mark = !text
                 && drawn <= o.max_ink * n as f64
                 && c.count == c.drawn
-                && c.flat as f64 >= o.mark_flat * drawn;
+                && t.flat as f64 >= o.mark_flat * judged;
             let ink = text || mark;
             let graphic =
-                !ink && !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn;
+                !ink && !split && c.count > c.drawn && c.all.flat as f64 >= o.graphic_flat * drawn;
             if graphic {
                 self.graphics.push((self.graphic_members.len(), c.count));
                 self.graphic_members
@@ -837,6 +957,38 @@ impl Holes<'_> {
     }
 }
 
+impl Flatness {
+    fn add(&mut self, flat: Option<bool>) {
+        self.count += 1;
+        self.judged += usize::from(flat.is_some());
+        self.flat += usize::from(flat == Some(true));
+    }
+}
+
+/// The ground of a pixel in a thin stroke: along its row or its column,
+/// pixels within `STROKE` px on both sides at least `STROKE_CONTRAST`
+/// lighter; the lightest of them. A hole's flatness is measured outside
+/// strokes (text on a block, lines on a photo), so the strokes do not decide
+/// whether the block is flat.
+fn ground(lab: &Lab, w: usize, i: usize) -> Option<usize> {
+    let (n, x) = (lab.l.len() as isize, (i % w) as isize);
+    let li = lab.l[i] as f64 + STROKE_CONTRAST;
+    let side = |step: isize, sign: isize| {
+        (1..=STROKE)
+            .map(|d| sign * d)
+            .filter(|&d| step != 1 || (0..w as isize).contains(&(x + d)))
+            .map(|d| i as isize + d * step)
+            .filter(|j| (0..n).contains(j) && lab.l[*j as usize] as f64 >= li)
+            .max_by(|&a, &b| lab.l[a as usize].total_cmp(&lab.l[b as usize]))
+    };
+    [1, w as isize]
+        .into_iter()
+        .filter_map(|step| Some((side(step, -1)?, side(step, 1)?)))
+        .flat_map(|(a, b)| [a, b])
+        .max_by(|&a, &b| lab.l[a as usize].total_cmp(&lab.l[b as usize]))
+        .map(|j| j as usize)
+}
+
 // Paper-coloured pixels enclosed by ink take no part in a hole's statistics:
 // the hole is judged by what is drawn on the paper. A non-ink hole that is a
 // flat graphic gets a second pass: its large paper-coloured areas are page,
@@ -863,11 +1015,27 @@ fn classify_holes(
     let rest: Vec<u8> = (0..n)
         .map(|i| u8::from(edge[i] == 0 && paperish[i] == 0 && framed[i] == 0))
         .collect();
+    let grounds: Vec<Option<u32>> = (0..n)
+        .map(|i| (rest[i] != 0).then(|| ground(lab, w, i)).flatten())
+        .map(|g| g.map(|g| g as u32))
+        .collect();
+    let stroke: Vec<u8> = grounds.iter().map(|g| u8::from(g.is_some())).collect();
+    let layer = dilate(&stroke, w, h, 1)
+        .iter()
+        .zip(&rest)
+        .map(|(&s, &r)| match (r, s) {
+            (0, _) => 0,
+            (_, 0) => GROUND_LAYER,
+            _ => STROKE_LAYER,
+        })
+        .collect();
     let mut holes = Holes {
         w,
         n,
         paperish,
         core: erode(&rest, w, h, o.thin_radius),
+        ground: grounds,
+        layer,
         lab,
         o,
         stack: vec![0; n],
