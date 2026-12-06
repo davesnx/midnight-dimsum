@@ -7,7 +7,7 @@ use midnight_dimsum::color::{
 };
 use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode};
-use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
+use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region, page_region_fixed};
 use midnight_dimsum::transforms::{self, Curve, RollOpts};
 use midnight_dimsum::{Metrics, Note, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
@@ -1047,15 +1047,33 @@ fn text_invert_keeps_a_framed_sky_a_photo() {
     assert!(!text_zone(&r), "framed sky is not a page");
 }
 
-/// A 960 x 960 white page with text lines at the top, `patch` elsewhere.
-/// 0.4 % of it (`small_hole`) is 3686 px.
-fn text_page(mut patch: impl FnMut(u32, u32) -> Option<Px>) -> Img {
-    image(960, 960, |x, y| {
-        if y < 120 && y % 12 < 3 && x > 10 && x < 950 && x % 4 != 0 {
+/// Longest sides the page tests run at: below `MASK_SIDE`, a little above
+/// it and twice it.
+const SIDES: [u32; 3] = [400, 600, 1000];
+
+/// A `side` x `side` white page with 3 px text lines in its top eighth, and
+/// `patch` elsewhere. `patch` draws in a 960 x 960 frame scaled to `side`,
+/// so each patch keeps its share of the page: 0.4 % of it (`small_hole`) is
+/// 3686 px of the frame.
+fn text_page(side: u32, mut patch: impl FnMut(u32, u32) -> Option<Px>) -> Img {
+    image(side, side, |x, y| {
+        if y < side / 8 && y % 12 < 3 && x > 10 && x < side - 10 && x % 4 != 0 {
             return rgb(0, 0, 0);
         }
-        patch(x, y).unwrap_or(rgb(255, 255, 255))
+        patch(x * 960 / side, y * 960 / side).unwrap_or(rgb(255, 255, 255))
     })
+}
+
+/// The pixel of a `text_page` of `side` at (x, y) of the 960 frame.
+fn framed(side: u32, x: usize, y: usize) -> (usize, usize) {
+    let f = |v: usize| v * side as usize / 960;
+    (f(x), f(y))
+}
+
+/// The page mask the transforms use: shrunk to `MASK_SIDE` above it.
+fn fixed_region(img: &Img) -> Region {
+    let p = planes(img);
+    page_region_fixed(img.rgba(), &p, &lab(&p), &MaskOptions::default())
 }
 
 /// Mean luminance of the output in the 5 x 5 square around (x, y).
@@ -1074,10 +1092,16 @@ fn lum_at(r: &Run, w: usize, x: usize, y: usize) -> f64 {
 /// turning it into a negative, and inverts the text around it
 #[test]
 fn text_invert_dims_a_small_photographic_avatar() {
+    for side in SIDES {
+        avatar(side);
+    }
+}
+
+fn avatar(side: u32) {
     let mut seed = Lcg(11);
     let mut noise = move || (seed.next() % 33) as f64 - 16.0;
     let (cx, cy) = (200.0, 300.0);
-    let img = text_page(|x, y| {
+    let img = text_page(side, |x, y| {
         let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
         if dx.hypot(dy) > 30.0 {
             return None;
@@ -1095,16 +1119,18 @@ fn text_invert_dims_a_small_photographic_avatar() {
             (c[2] + noise()) as i32,
         ))
     });
-    let mask = region(&img);
+    let mask = fixed_region(&img);
     let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
-    assert!(text_zone(&r), "the page is found");
-    let text = &r.rgba[(13 * 960 + 13) * 4..][..3];
-    assert!(text[1] > 120, "text turns light: {text:?}");
-    assert_eq!(mask.closed[304 * 960 + 200], 0, "the avatar is photo");
-    let (skin, hair) = (lum_at(&r, 960, 200, 304), lum_at(&r, 960, 175, 300));
+    let w = side as usize;
+    assert!(text_zone(&r), "{side}: the page is found");
+    let text = &r.rgba[(13 * w + 13) * 4..][..3];
+    assert!(text[1] > 120, "{side}: text turns light: {text:?}");
+    let ((sx, sy), (hx, hy)) = (framed(side, 200, 304), framed(side, 175, 300));
+    assert_eq!(mask.closed[sy * w + sx], 0, "{side}: the avatar is photo");
+    let (skin, hair) = (lum_at(&r, w, sx, sy), lum_at(&r, w, hx, hy));
     assert!(
         skin > 2.0 * hair,
-        "skin {skin} stays lighter than hair {hair}"
+        "{side}: skin {skin} stays lighter than hair {hair}"
     );
 }
 
@@ -1112,9 +1138,15 @@ fn text_invert_dims_a_small_photographic_avatar() {
 /// turning it into a negative
 #[test]
 fn text_invert_dims_a_small_grey_photo() {
+    for side in SIDES {
+        grey_photo(side);
+    }
+}
+
+fn grey_photo(side: u32) {
     let mut seed = Lcg(13);
     let mut noise = move || (seed.next() % 41) as f64 - 20.0;
-    let img = text_page(|x, y| {
+    let img = text_page(side, |x, y| {
         if !(600..656).contains(&x) || !(300..356).contains(&y) {
             return None;
         }
@@ -1122,16 +1154,18 @@ fn text_invert_dims_a_small_grey_photo() {
         let v = (110.0 + 85.0 * (3.0 * s).tanh() + noise()) as i32;
         Some(rgb(v, v, v))
     });
-    let mask = region(&img);
+    let mask = fixed_region(&img);
     let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
-    assert!(text_zone(&r), "the page is found");
-    let text = &r.rgba[(13 * 960 + 13) * 4..][..3];
-    assert!(text[1] > 120, "text turns light: {text:?}");
-    assert_eq!(mask.closed[314 * 960 + 609], 0, "the photo is photo");
-    let (light, dark) = (lum_at(&r, 960, 609, 314), lum_at(&r, 960, 628, 314));
+    let w = side as usize;
+    assert!(text_zone(&r), "{side}: the page is found");
+    let text = &r.rgba[(13 * w + 13) * 4..][..3];
+    assert!(text[1] > 120, "{side}: text turns light: {text:?}");
+    let ((lx, ly), (dx, dy)) = (framed(side, 609, 314), framed(side, 628, 314));
+    assert_eq!(mask.closed[ly * w + lx], 0, "{side}: the photo is photo");
+    let (light, dark) = (lum_at(&r, w, lx, ly), lum_at(&r, w, dx, dy));
     assert!(
         light > 2.0 * dark,
-        "light {light} stays lighter than dark {dark}"
+        "{side}: light {light} stays lighter than dark {dark}"
     );
 }
 
@@ -1139,9 +1173,15 @@ fn text_invert_dims_a_small_grey_photo() {
 /// as ink
 #[test]
 fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
+    for side in SIDES {
+        noisy_icons(side);
+    }
+}
+
+fn noisy_icons(side: u32) {
     let mut seed = Lcg(17);
     let mut noise = move |a: u32| (seed.next() % (2 * a + 1)) as i32 - a as i32;
-    let img = text_page(|x, y| {
+    let img = text_page(side, |x, y| {
         let (x, y) = (x as i32, y as i32);
         let n = noise(5);
         let icon =
@@ -1185,8 +1225,11 @@ fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
         }
         None
     });
-    let mask = region(&img);
-    let at = |x: usize, y: usize| mask.closed[y * 960 + x];
+    let mask = fixed_region(&img);
+    let at = |x: usize, y: usize| {
+        let (x, y) = framed(side, x, y);
+        mask.closed[y * side as usize + x]
+    };
     for (name, x, y) in [
         ("blue icon", 110, 610),
         ("red disc", 160, 610),
@@ -1197,16 +1240,16 @@ fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
         ("red glyph", 566, 625),
         ("noisy text", 101, 701),
     ] {
-        assert_eq!(at(x, y), 1, "{name} is ink");
+        assert_eq!(at(x, y), 1, "{side}: {name} is ink");
     }
 }
 
-/// A 480 x 400 white page (no larger than `MASK_SIDE`): text lines at the
-/// top, and a `fill` block (40..360 x 200..260) with text lines of its own.
-fn block_page(fill: [i32; 3]) -> Img {
-    image(480, 400, |x, y| {
+/// A `side` x `5 side / 6` white page: 3 px text lines at the top, and a
+/// `fill` block (40..360 x 200..260) with text lines of its own.
+fn block_page(side: u32, fill: [i32; 3]) -> Img {
+    image(side, side * 5 / 6, |x, y| {
         let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
-        if y < 40 && line(10, 470) || (204..256).contains(&y) && line(60, 340) {
+        if y < 40 && line(10, side - 10) || (204..256).contains(&y) && line(60, 340) {
             return rgb(0, 0, 0);
         }
         if (40..360).contains(&x) && (200..260).contains(&y) {
@@ -1217,30 +1260,30 @@ fn block_page(fill: [i32; 3]) -> Img {
 }
 
 /// Output luminance at (x, y) of a `block_page` run.
-fn lum_block(r: &Run, x: usize, y: usize) -> f64 {
-    let c = |k: usize| DECODE[r.rgba[4 * (y * 480 + x) + k] as usize] as f64;
+fn lum_block(r: &Run, side: u32, x: usize, y: usize) -> f64 {
+    let c = |k: usize| DECODE[r.rgba[4 * (y * side as usize + x) + k] as usize] as f64;
     luminance(c(0), c(1), c(2))
 }
 
 #[track_caller]
-fn assert_text_readable_on_block(fill: [i32; 3]) {
+fn assert_text_readable_on_block(side: u32, fill: [i32; 3]) {
     let r = process(
-        &block_page(fill),
+        &block_page(side, fill),
         &x_lights_out(),
         Transform::TextInvert,
         0.3,
     );
-    assert!(text_zone(&r), "the page is found");
-    let (page_text, block) = (lum_block(&r, 14, 1), lum_block(&r, 50, 230));
-    let block_text = lum_block(&r, 62, 205);
+    assert!(text_zone(&r), "{side}: the page is found");
+    let lum = |x, y| lum_block(&r, side, x, y);
+    let (page_text, block, block_text) = (lum(14, 1), lum(50, 230), lum(62, 205));
     let contrast = (block.max(block_text) + 0.05) / (block.min(block_text) + 0.05);
     assert!(
         contrast >= 3.0,
-        "{fill:?}: text {block_text} on block {block}, contrast {contrast}"
+        "{side} {fill:?}: text {block_text} on block {block}, contrast {contrast}"
     );
     assert!(
         block <= page_text,
-        "{fill:?}: block {block} brighter than the text level {page_text}"
+        "{side} {fill:?}: block {block} brighter than the text level {page_text}"
     );
 }
 
@@ -1248,24 +1291,42 @@ fn assert_text_readable_on_block(fill: [i32; 3]) {
 /// and the black text on it stays readable
 #[test]
 fn text_invert_keeps_text_readable_on_a_pale_yellow_highlight() {
-    assert_text_readable_on_block([0xff, 0xf3, 0xa0]);
-    assert_text_readable_on_block([0xff, 0xff, 0x00]);
+    for side in SIDES {
+        assert_text_readable_on_block(side, [0xff, 0xf3, 0xa0]);
+        assert_text_readable_on_block(side, [0xff, 0xff, 0x00]);
+    }
 }
 
 /// textInvert treats a pale blue callout as tinted paper
 #[test]
 fn text_invert_keeps_text_readable_on_a_pale_blue_callout() {
-    assert_text_readable_on_block([0xdb, 0xea, 0xfe]);
-    assert_text_readable_on_block([0xb3, 0xd4, 0xfc]);
+    assert_text_readable_on_block(400, [0xdb, 0xea, 0xfe]);
+    assert_text_readable_on_block(400, [0xb3, 0xd4, 0xfc]);
+}
+
+/// textInvert treats a pale blue callout as tinted paper above `MASK_SIDE`
+#[test]
+#[ignore = "docs/26: above MASK_SIDE the shrink blurs the text on the #b3d4fc block, it is not tinted (contrast 2.67)"]
+fn text_invert_keeps_text_readable_on_a_pale_blue_callout_above_mask_side() {
+    for side in [600, 1000] {
+        assert_text_readable_on_block(side, [0xdb, 0xea, 0xfe]);
+        assert_text_readable_on_block(side, [0xb3, 0xd4, 0xfc]);
+    }
 }
 
 /// textInvert keeps coloured text, a coloured mark and a pale block without
 /// text on plain paper as before tinted paper (decision 40)
 #[test]
 fn text_invert_keeps_coloured_marks_without_text_on_them() {
-    let img = image(600, 400, |x, y| {
+    for side in SIDES {
+        coloured_marks(side);
+    }
+}
+
+fn coloured_marks(side: u32) {
+    let img = image(side, 400, |x, y| {
         let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
-        if y < 40 && line(10, 590) {
+        if y < 40 && line(10, side - 10) {
             return rgb(0, 0, 0);
         }
         if (200..240).contains(&y) && line(60, 340) {
@@ -1280,9 +1341,9 @@ fn text_invert_keeps_coloured_marks_without_text_on_them() {
         rgb(255, 255, 255)
     });
     let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
-    assert!(text_zone(&r), "the page is found");
+    assert!(text_zone(&r), "{side}: the page is found");
     let px = |x: usize, y: usize| {
-        let i = 4 * (y * 600 + x);
+        let i = 4 * (y * side as usize + x);
         [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]].map(i32::from)
     };
     for (name, x, y, before) in [
@@ -1293,13 +1354,19 @@ fn text_invert_keeps_coloured_marks_without_text_on_them() {
         let got = px(x, y);
         assert!(
             (0..3).all(|c| (got[c] - before[c]).abs() <= 2),
-            "{name}: {got:?}, before tinted paper {before:?}"
+            "{side} {name}: {got:?}, before tinted paper {before:?}"
         );
     }
     let [link, red, pale] = [px(62, 205), px(66, 306), px(200, 320)];
-    assert!(link[2] > link[0] + 40, "the link stays blue: {link:?}");
-    assert!(red[0] > 3 * red[1], "the mark stays red: {red:?}");
-    assert!(pale[0] > pale[2] + 40, "the block stays yellow: {pale:?}");
+    assert!(
+        link[2] > link[0] + 40,
+        "{side}: the link stays blue: {link:?}"
+    );
+    assert!(red[0] > 3 * red[1], "{side}: the mark stays red: {red:?}");
+    assert!(
+        pale[0] > pale[2] + 40,
+        "{side}: the block stays yellow: {pale:?}"
+    );
 }
 
 const LINK_BEFORE: [i32; 3] = [0, 75, 153];
@@ -1454,4 +1521,153 @@ fn text_invert_needs_more_than_a_flat_colour_mark_to_find_a_page() {
     };
     assert!(is_page(&scene(true)), "white with text and a bar is a page");
     assert!(!is_page(&scene(false)), "a bar alone does not make a page");
+}
+
+/// Output sRGB and luminance at (x, y) of a run on an image `w` px wide.
+fn out_px(r: &Run, w: u32, x: usize, y: usize) -> ([i32; 3], f64) {
+    let i = 4 * (y * w as usize + x);
+    let px = [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]];
+    let c = |k: usize| DECODE[px[k] as usize] as f64;
+    (px.map(i32::from), luminance(c(0), c(1), c(2)))
+}
+
+/// A `side` x 400 white page with 3 px text lines at the top and a
+/// `#fff3a0` block (40..360 x 200..260) carrying `strokes` in 3 px lines;
+/// `extra` draws over the paper.
+fn badge_page(side: u32, strokes: [i32; 3], extra: impl Fn(u32, u32) -> Option<Px>) -> Img {
+    image(side, 400, |x, y| {
+        let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
+        if y < 40 && line(10, side - 10) {
+            return rgb(0, 0, 0);
+        }
+        if (40..360).contains(&x) && (200..260).contains(&y) {
+            if (204..256).contains(&y) && line(60, 340) {
+                return rgb(strokes[0], strokes[1], strokes[2]);
+            }
+            return rgb(0xff, 0xf3, 0xa0);
+        }
+        extra(x, y).unwrap_or(rgb(255, 255, 255))
+    })
+}
+
+/// A thin light orange arc (2 px, radius 30, a quarter turn) leaving the
+/// right edge of a `badge_page` block.
+fn arc(x: u32, y: u32) -> Option<Px> {
+    let r = (x as f64 + 0.5 - 360.0).hypot(y as f64 + 0.5 - 230.0);
+    (x >= 360 && y < 230 && (r - 30.0).abs() < 1.0).then_some(rgb(253, 174, 97))
+}
+
+#[track_caller]
+fn assert_thin_arc_keeps_its_colour(side: u32) {
+    let run = |strokes| {
+        let img = badge_page(side, strokes, arc);
+        process(&img, &x_lights_out(), Transform::TextInvert, 0.3)
+    };
+    let (text, bare) = (run([0, 0, 0]), run([0xff, 0xf3, 0xa0]));
+    let (_, block) = out_px(&text, side, 50, 230);
+    for (x, y) in [(389, 229), (381, 208)] {
+        let ((got, lum), (before, _)) = (out_px(&text, side, x, y), out_px(&bare, side, x, y));
+        assert!(
+            block < 0.5 * lum,
+            "{side}: block {block} turns darker than the arc {lum}"
+        );
+        assert!(
+            (0..3).all(|c| (got[c] - before[c]).abs() <= 2),
+            "{side}: arc at ({x}, {y}) {got:?}, without text on the block {before:?}"
+        );
+        assert!(
+            got[0] > got[2] + 60,
+            "{side}: the arc stays orange: {got:?}"
+        );
+    }
+}
+
+/// textInvert tints only the thick part of a block that carries text: a thin
+/// arc of the same hole keeps its colour (decision 40, rejected: tinting the
+/// whole hole turned thin arcs dark)
+#[test]
+fn text_invert_keeps_a_thin_arc_on_a_tinted_block_coloured() {
+    assert_thin_arc_keeps_its_colour(400);
+}
+
+/// The same above `MASK_SIDE`
+#[test]
+#[ignore = "docs/26: above MASK_SIDE the block with text is photo, dimmed to [100, 95, 60], not tinted"]
+fn text_invert_keeps_a_thin_arc_on_a_tinted_block_coloured_above_mask_side() {
+    for side in [600, 1000] {
+        assert_thin_arc_keeps_its_colour(side);
+    }
+}
+
+#[track_caller]
+fn assert_logo_keeps_its_colour(side: u32) {
+    let img = badge_page(side, [20, 40, 140], |_, _| None);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "{side}: the page is found");
+    let ((badge, _), (stroke, _)) = (out_px(&r, side, 50, 230), out_px(&r, side, 62, 205));
+    assert!(
+        (0..3).all(|c| (badge[c] - PALE_BEFORE[c]).abs() <= 2),
+        "{side}: badge {badge:?}, before tinted paper {PALE_BEFORE:?}"
+    );
+    assert!(
+        stroke[2] > stroke[0] + 60,
+        "{side}: the lettering stays blue: {stroke:?}"
+    );
+}
+
+/// textInvert does not count dark coloured strokes as text: a pale logo badge
+/// with dark blue lettering keeps its colour (decision 40, rejected: counting
+/// dark coloured strokes made logos lose their colour)
+#[test]
+fn text_invert_keeps_a_logo_with_dark_coloured_lettering_coloured() {
+    assert_logo_keeps_its_colour(400);
+}
+
+/// The same above `MASK_SIDE`
+#[test]
+#[ignore = "docs/26: above MASK_SIDE the badge is photo, dimmed to [100, 95, 60] and its lettering to [3, 10, 53]"]
+fn text_invert_keeps_a_logo_with_dark_coloured_lettering_coloured_above_mask_side() {
+    for side in [600, 1000] {
+        assert_logo_keeps_its_colour(side);
+    }
+}
+
+/// textInvert keeps pastel chart bars and yellow marks without text on them
+/// near the text level with their hue (decision 40, rejected: a per-pixel
+/// lightness rule inverted them like paper)
+#[test]
+fn text_invert_keeps_pastel_bars_and_yellow_marks_coloured() {
+    let bars = [[0xb2, 0xdf, 0x8a], [0xfb, 0x9a, 0x99], [0xfd, 0xbf, 0x6f]];
+    for side in SIDES {
+        let img = image(side, 400, |x, y| {
+            let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
+            if y < 40 && line(10, side - 10) {
+                return rgb(0, 0, 0);
+            }
+            let k = (x as usize).wrapping_sub(40) / 60;
+            if k < bars.len() && (x - 40) % 60 < 30 && (320 - 40 * k as u32..380).contains(&y) {
+                let [r, g, b] = bars[k];
+                return rgb(r, g, b);
+            }
+            if (100..112).contains(&y) && ((300..312).contains(&x) || (330..342).contains(&x)) {
+                return rgb(0xff, 0xd7, 0x00);
+            }
+            rgb(255, 255, 255)
+        });
+        let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+        assert!(text_zone(&r), "{side}: the page is found");
+        let (_, text) = out_px(&r, side, 14, 1);
+        let marks = [(55, 370, 1), (115, 370, 0), (175, 370, 0), (305, 105, 0)];
+        for (x, y, top) in marks {
+            let (got, lum) = out_px(&r, side, x, y);
+            assert!(
+                lum > 0.4 * text,
+                "{side}: mark at ({x}, {y}) {got:?} luminance {lum}, text {text}"
+            );
+            assert!(
+                (0..3).all(|c| got[top] >= got[c]) && got[top] > got.iter().min().unwrap() + 40,
+                "{side}: mark at ({x}, {y}) keeps its hue: {got:?}"
+            );
+        }
+    }
 }
