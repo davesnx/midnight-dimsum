@@ -1,6 +1,6 @@
 //! RGBA8 views and planar linear images. Ported from `src/image.js` (commit 8b7a67b).
 
-use crate::color::{DECODE, encode8_f32};
+use crate::color::{DECODE, encode8_f32, srgb_to_linear};
 use crate::{Error, Result};
 
 /// Borrowed RGBA8 image: rows top to bottom, no padding, straight alpha.
@@ -113,6 +113,80 @@ pub fn decode(img: Rgba<'_>, out: &mut Planes) {
         *b = table[d[2] as usize];
         *a = (d[3] as f64 / 255.0) as f32;
     }
+}
+
+/// `img` reduced to `width` x `height` (no larger) in sRGB with the bicubic
+/// filter of ffmpeg's `scale` (B = 0, C = 0.6), which made the corpus the
+/// mask thresholds were tuned on. Colours are weighted by alpha, so
+/// transparent pixels lend theirs to no neighbour.
+pub fn shrink(img: Rgba<'_>, width: u32, height: u32, out: &mut Planes) {
+    out.reset(width, height);
+    let (sw, sh) = (img.width as usize, img.height as usize);
+    let (w, h) = (width as usize, height as usize);
+    let xs = taps(sw, w);
+    let mut rows = vec![[0f32; 5]; w * sh];
+    for y in 0..sh {
+        let src = &img.data[4 * y * sw..4 * (y + 1) * sw];
+        for (x, (start, weights)) in xs.iter().enumerate() {
+            let mut acc = [0f32; 5];
+            for (k, &wt) in weights.iter().enumerate() {
+                let j = 4 * (start + k);
+                let a = src[j + 3] as f32;
+                for c in 0..3 {
+                    acc[c] += wt * (src[j + c] as f32 * a / 255.0);
+                }
+                acc[3] += wt * a;
+                acc[4] += wt * 255.0;
+            }
+            rows[y * w + x] = acc;
+        }
+    }
+    for (y, (start, weights)) in taps(sh, h).iter().enumerate() {
+        for x in 0..w {
+            let mut acc = [0f32; 5];
+            for (k, &wt) in weights.iter().enumerate() {
+                let row = rows[(start + k) * w + x];
+                for c in 0..5 {
+                    acc[c] += wt * row[c];
+                }
+            }
+            let unweight = if acc[3] > 0.0 { acc[4] / acc[3] } else { 0.0 };
+            let [r, g, b] = [0, 1, 2].map(|c| (acc[c] * unweight / 255.0).clamp(0.0, 1.0) as f64);
+            let a = (acc[3] / 255.0).clamp(0.0, 1.0);
+            let i = y * w + x;
+            out.r[i] = srgb_to_linear(r) as f32;
+            out.g[i] = srgb_to_linear(g) as f32;
+            out.b[i] = srgb_to_linear(b) as f32;
+            out.a[i] = a;
+        }
+    }
+}
+
+fn taps(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
+    let scale = src as f64 / dst as f64;
+    let cubic = |x: f64| {
+        let x = x.abs();
+        if x < 1.0 {
+            (8.4 * x * x * x - 14.4 * x * x + 6.0) / 6.0
+        } else if x < 2.0 {
+            (-3.6 * x * x * x + 18.0 * x * x - 28.8 * x + 14.4) / 6.0
+        } else {
+            0.0
+        }
+    };
+    (0..dst)
+        .map(|o| {
+            let centre = (o as f64 + 0.5) * scale - 0.5;
+            let lo = (centre - 2.0 * scale).ceil().max(0.0) as usize;
+            let hi = ((centre + 2.0 * scale).floor() as usize).min(src - 1);
+            let mut weights: Vec<f64> = (lo..=hi)
+                .map(|j| cubic((j as f64 - centre) / scale))
+                .collect();
+            let sum: f64 = weights.iter().sum();
+            weights.iter_mut().for_each(|v| *v /= sum);
+            (lo, weights.into_iter().map(|v| v as f32).collect())
+        })
+        .collect()
 }
 
 /// Linear planes to RGBA8 (`encode`). `out` must hold `4 * p.len()` bytes.

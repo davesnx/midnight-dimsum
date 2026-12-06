@@ -116,7 +116,12 @@ impl<'a, 's> Job<'a, 's> {
     fn ensure_region(&mut self) {
         self.ensure_lab();
         if self.s.region.is_none() {
-            let r = mask::page_region(&self.s.input, &self.s.lab, &mask::MaskOptions::default());
+            let r = mask::page_region_fixed(
+                self.img,
+                &self.s.input,
+                &self.s.lab,
+                &mask::MaskOptions::default(),
+            );
             self.s.region = Some(r);
         }
     }

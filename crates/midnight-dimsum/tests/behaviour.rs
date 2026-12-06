@@ -9,7 +9,7 @@ use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode};
 use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region};
 use midnight_dimsum::transforms::{self, Curve, RollOpts};
-use midnight_dimsum::{Metrics, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Metrics, Note, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
 #[track_caller]
 fn close(a: f64, b: f64, eps: f64, msg: &str) {
@@ -910,6 +910,50 @@ fn text_invert_inverts_dark_text_on_a_transparent_background() {
     }
 }
 
+/// textInvert sees a transparent background as the page at any size: black
+/// text on transparency larger than `MASK_SIDE` inverts like black text on
+/// white paper, alpha kept
+#[test]
+fn text_invert_inverts_dark_text_on_a_large_transparent_background() {
+    let lines = |ground: Px| {
+        image(1000, 600, move |x, y| {
+            if (50..950).contains(&x) && x % 8 < 6 {
+                match y % 24 {
+                    0..4 => return rgb(0, 0, 0),
+                    4 => return [0, 0, 0, 128],
+                    _ => {}
+                }
+            }
+            ground
+        })
+    };
+    let img = lines([0, 0, 0, 0]);
+    let paper = lines(rgb(255, 255, 255));
+    let is_page = |img: &Img| {
+        let mut s = Scratch::new();
+        midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s)
+            .analyse()
+            .is_page
+    };
+    assert!(is_page(&img), "transparency with text is a page");
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    let on_paper = process(&paper, &x_lights_out(), Transform::TextInvert, 0.3);
+    let text = &on_paper.rgba[(1000 + 60) * 4..][..3];
+    assert!(text[0] > 120, "black text on paper turns light: {text:?}");
+    for i in 0..img.data.len() / 4 {
+        let px = &r.rgba[i * 4..][..4];
+        assert_eq!(px[3], img.data[i * 4 + 3], "alpha kept at {i}");
+        if px[3] > 0 {
+            for c in 0..3 {
+                assert!(
+                    (px[c] as i32 - text[c] as i32).abs() <= 2,
+                    "stroke pixel {i} {px:?} is the inverted text colour {text:?}"
+                );
+            }
+        }
+    }
+}
+
 /// textInvert keeps a white logo on a transparent background light
 #[test]
 fn text_invert_keeps_a_white_logo_on_a_transparent_background_light() {
@@ -1157,12 +1201,12 @@ fn page_region_keeps_noisy_icons_and_bold_strokes_as_ink() {
     }
 }
 
-/// A 600 x 400 white page: text lines at the top, and a `fill` block
-/// (40..360 x 200..260) with text lines of its own.
+/// A 480 x 400 white page (no larger than `MASK_SIDE`): text lines at the
+/// top, and a `fill` block (40..360 x 200..260) with text lines of its own.
 fn block_page(fill: [i32; 3]) -> Img {
-    image(600, 400, |x, y| {
+    image(480, 400, |x, y| {
         let line = |x0, x1| y % 12 < 3 && (x0..x1).contains(&x) && x % 4 != 0;
-        if y < 40 && line(10, 590) || (204..256).contains(&y) && line(60, 340) {
+        if y < 40 && line(10, 470) || (204..256).contains(&y) && line(60, 340) {
             return rgb(0, 0, 0);
         }
         if (40..360).contains(&x) && (200..260).contains(&y) {
@@ -1172,9 +1216,9 @@ fn block_page(fill: [i32; 3]) -> Img {
     })
 }
 
-/// Output luminance at (x, y) of a 600 px wide run.
-fn lum600(r: &Run, x: usize, y: usize) -> f64 {
-    let c = |k: usize| DECODE[r.rgba[4 * (y * 600 + x) + k] as usize] as f64;
+/// Output luminance at (x, y) of a `block_page` run.
+fn lum_block(r: &Run, x: usize, y: usize) -> f64 {
+    let c = |k: usize| DECODE[r.rgba[4 * (y * 480 + x) + k] as usize] as f64;
     luminance(c(0), c(1), c(2))
 }
 
@@ -1187,8 +1231,8 @@ fn assert_text_readable_on_block(fill: [i32; 3]) {
         0.3,
     );
     assert!(text_zone(&r), "the page is found");
-    let (page_text, block) = (lum600(&r, 14, 1), lum600(&r, 50, 230));
-    let block_text = lum600(&r, 62, 205);
+    let (page_text, block) = (lum_block(&r, 14, 1), lum_block(&r, 50, 230));
+    let block_text = lum_block(&r, 62, 205);
     let contrast = (block.max(block_text) + 0.05) / (block.min(block_text) + 0.05);
     assert!(
         contrast >= 3.0,
@@ -1261,3 +1305,153 @@ fn text_invert_keeps_coloured_marks_without_text_on_them() {
 const LINK_BEFORE: [i32; 3] = [0, 75, 153];
 const RED_BEFORE: [i32; 3] = [153, 24, 24];
 const PALE_BEFORE: [i32; 3] = [153, 142, 67];
+
+/// textInvert gives a page the same treatment at any size: a light grey
+/// photo on the paper, joined to it at the top by a fade a fixed share of
+/// the height tall, gets the same treatment at 400 and at 1600 px (the
+/// paper fill compares neighbours per pixel, and a 4x taller fade has 4x
+/// smaller steps)
+#[test]
+fn text_invert_treats_a_page_the_same_at_any_size() {
+    let scene = |w: u32, h: u32| {
+        let mut seed = Lcg(11);
+        image(w, h, move |x, y| {
+            let (u, v) = (x as f64 / w as f64, y as f64 / h as f64);
+            let text = (0.05..0.25).contains(&v)
+                && (v * 20.0).fract() < 0.3
+                && (0.05..0.95).contains(&u)
+                && (u * 50.0).fract() < 0.6;
+            if text {
+                return rgb(0, 0, 0);
+            }
+            if v < 0.3 || v > 0.95 || !(0.1..0.9).contains(&u) {
+                return rgb(255, 255, 255);
+            }
+            let t = ((v - 0.3) / 0.005).min(1.0);
+            let g = (255.0 - 35.0 * t) as i32 + (seed.next() % 3) as i32;
+            rgb(g, g, g)
+        })
+    };
+    let photo_level = |w: u32, h: u32| {
+        let img = scene(w, h);
+        let mut s = Scratch::new();
+        let mut job = midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s);
+        let is_page = job.analyse().is_page;
+        let mut out = vec![0u8; img.data.len()];
+        job.process(Transform::TextInvert, &mut out)
+            .expect("process");
+        let (w, h) = (w as usize, h as usize);
+        let px: Vec<f64> = (h * 6 / 10..h * 9 / 10)
+            .flat_map(|y| (w / 4..w * 3 / 4).map(move |x| y * w + x))
+            .map(|i| out[i * 4 + 1] as f64)
+            .collect();
+        (is_page, px.iter().sum::<f64>() / px.len() as f64)
+    };
+    let (small_page, small) = photo_level(400, 300);
+    let (large_page, large) = photo_level(1600, 1200);
+    assert!(small_page, "the white top with text is a page");
+    assert_eq!(large_page, small_page, "page decision at 1600 px");
+    close(large, small, 6.0, "photo level at 1600 px vs 400 px");
+}
+
+/// textInvert inverts only paper of one colour: a pastel photo (pale blue
+/// sky beside a pale pink wall, both light and nearly neutral) with a few
+/// grey marks is dimmed, while cream paper with the same marks is a page
+#[test]
+fn text_invert_inverts_paper_of_one_colour_only() {
+    let marks = |x: u32, y: u32| (40..44).contains(&(y % 50)) && (20..180).contains(&x);
+    let pastel = image(200, 150, |x, y| match () {
+        _ if marks(x, y) => rgb(90, 90, 90),
+        _ if x < 100 => rgb(200, 225, 240),
+        _ => rgb(243, 212, 210),
+    });
+    let cream = image(200, 150, |x, y| {
+        if marks(x, y) {
+            rgb(90, 90, 90)
+        } else {
+            rgb(245, 236, 215)
+        }
+    });
+    let is_page = |img: &Img| {
+        let mut s = Scratch::new();
+        midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s)
+            .analyse()
+            .is_page
+    };
+    assert!(is_page(&cream), "cream paper of one colour is a page");
+    assert!(!is_page(&pastel), "a sky beside a wall is not paper");
+    let r = process(&pastel, &x_lights_out(), Transform::TextInvert, 0.3);
+    let sky = r.rgba[(20 * 200 + 50) * 4 + 2];
+    assert!(sky > 100, "the sky is dimmed, not inverted: blue {sky}");
+}
+
+/// textInvert leaves no dark tinted rim on a pale photo: at the photo's
+/// edge, a sky-blue pixel (chroma about 0.03) is photo, not paper mixed with
+/// ink, so it is dimmed like the photo next to it rather than inverted
+#[test]
+fn text_invert_leaves_no_dark_rim_on_a_pale_tinted_photo() {
+    let mut seed = Lcg(9);
+    let img = image(200, 150, |x, y| {
+        if (5..30).contains(&y) && y % 8 < 3 && (10..190).contains(&x) && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        if (40..160).contains(&x) && (50..140).contains(&y) {
+            let v = (seed.next() % 7) as i32;
+            return rgb(200 + v, 225 + v, 240);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(
+        matches!(
+            r.outcome.note,
+            Some(Note::TextInvert {
+                text_zone: Some(_),
+                ..
+            })
+        ),
+        "the white page with text is a page"
+    );
+    let green = |x: usize, y: usize| r.rgba[(y * 200 + x) * 4 + 1] as i32;
+    for y in (60..130).step_by(10) {
+        let inside = green(50, y);
+        for x in [40, 41, 158, 159] {
+            let edge = green(x, y);
+            assert!(
+                edge >= inside - 12,
+                "edge {edge} vs photo {inside} at x={x} y={y}"
+            );
+        }
+    }
+}
+
+/// A flat colour mark (a map's legend bar) is no evidence of a page: white
+/// around a photo with only such a bar is dimmed with the photo, while the
+/// same image with a line of text is a page
+#[test]
+fn text_invert_needs_more_than_a_flat_colour_mark_to_find_a_page() {
+    let scene = |text: bool| {
+        let mut seed = Lcg(4);
+        image(200, 150, move |x, y| {
+            if text && (6..9).contains(&y) && (20..180).contains(&x) && x % 4 != 0 {
+                return rgb(0, 0, 0);
+            }
+            if (130..140).contains(&y) && (40..160).contains(&x) {
+                return rgb(30, 60, 140);
+            }
+            if (20..180).contains(&x) && (20..115).contains(&y) {
+                let v = 60 + (seed.next() % 60) as i32;
+                return rgb(v + 30, v, v - 20);
+            }
+            rgb(255, 255, 255)
+        })
+    };
+    let is_page = |img: &Img| {
+        let mut s = Scratch::new();
+        midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s)
+            .analyse()
+            .is_page
+    };
+    assert!(is_page(&scene(true)), "white with text and a bar is a page");
+    assert!(!is_page(&scene(false)), "a bar alone does not make a page");
+}

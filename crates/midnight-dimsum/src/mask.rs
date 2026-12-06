@@ -7,8 +7,10 @@
 //! connected components, so they can become parallel labelling later
 //! (`.workplace/docs/portable-core-language.md`, Parallelism).
 
+use std::borrow::Cow;
+
 use crate::color::{js_round, linear_to_oklab, linear_to_srgb, srgb_to_linear, toe};
-use crate::image::Planes;
+use crate::image::{Planes, Rgba, shrink};
 
 /// Thresholds (`DEFAULT_MASK`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,6 +25,10 @@ pub struct MaskOptions {
     pub paper_band: f64,
     /// ... for at least this share (snow and sky are spread out).
     pub paper_share: f64,
+    /// Those paper pixels are one colour: their RMS OKLab a/b distance from
+    /// their mean colour is at most this (a pastel photo's sky, wall and
+    /// umbrellas are not; cream paper is).
+    pub paper_spread: f64,
     /// Paper must carry dark ink covering this share of the image.
     pub min_ink: f64,
     /// Paper touching less than this share of the border (a white shirt at
@@ -51,7 +57,9 @@ pub struct MaskOptions {
     /// A hole up to `max_ink` with no paper inside and at least this share
     /// of flat drawn pixels is a flat mark (a chart bar, a badge, an avatar
     /// disc), judged ink whatever its size or colour; the colour vote may
-    /// still overrule it. Above 1 the rule is off.
+    /// still overrule it. It is no evidence of a page: its pixels do not
+    /// count toward `min_ink` (a map's legend bar is such a mark). Above 1
+    /// the rule is off.
     pub mark_flat: f64,
     /// Holes of one dominant colour get one treatment: the one covering more
     /// of their pixels (see `Holes::settle`).
@@ -76,6 +84,7 @@ impl Default for MaskOptions {
             step: 0.04,
             paper_band: 0.03,
             paper_share: 0.6,
+            paper_spread: 0.012,
             min_ink: 0.002,
             border_min: 0.1,
             border_ink: 0.05,
@@ -132,6 +141,8 @@ pub struct RegionStats {
     pub closed_frac: f64,
     pub border_light_frac: f64,
     pub paper_share: f64,
+    /// Toe lightness of the paper (the mode of `edge`).
+    pub paper_l: f64,
     pub ink_frac: f64,
     pub is_page: bool,
 }
@@ -160,8 +171,15 @@ pub struct Region {
 }
 
 /// Width in pixels of the band along the page/photo boundary where `matte`
-/// takes the darkest of the two treatments and the nearest photo pixel.
+/// takes the darkest of the two treatments and the nearest photo pixel; on
+/// the photo side the inverted treatment competes only up to
+/// [`SEAM_CHROMA`].
 pub const SEAM: usize = 2;
+
+/// Paper mixed with grey or black ink is near-neutral: a seam pixel on the
+/// photo side with more OKLab chroma than this is photo (a pale sky at a
+/// photo's edge), and inverting it would leave a dark tinted rim.
+pub const SEAM_CHROMA: f64 = 0.015;
 
 /// Splits an image into "page" (paper plus the ink on it, to be inverted)
 /// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
@@ -171,17 +189,10 @@ pub const SEAM: usize = 2;
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
-    let on_white;
-    let lab = if p.a.iter().all(|&a| a >= 1.0) {
-        lab
-    } else {
-        on_white = lab_on_white(p, lab);
-        &on_white
-    };
+    let on_white = lab_on_white(p, lab);
+    let lab: &Lab = &on_white;
     let l = &lab.l;
-    let light: Vec<u8> = (0..n)
-        .map(|i| u8::from(l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max))
-        .collect();
+    let light: Vec<u8> = (0..n).map(|i| u8::from(is_light(lab, o, i))).collect();
 
     let [top, bottom, left, right] = frame(lab, &light, w, h, o.step);
     let in_frame = |i: usize| {
@@ -242,6 +253,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let paperish: Vec<u8> = (0..n)
         .map(|i| u8::from(light[i] != 0 && (l[i] as f64 - paper_l).abs() <= o.paper_band))
         .collect();
+    let paper_spread = colour_spread(&edge, &paperish, lab);
     let (mut closed, mut solid, mut tinted, ink_frac) =
         classify_holes(&edge, &framed, &paperish, w, h, lab, o);
     let count = |m: &[u8]| m.iter().map(|&v| v as u64).sum::<u64>() as f64;
@@ -252,7 +264,11 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     };
     let anchored =
         border_light_frac >= o.border_min || ink_frac >= o.border_ink * count(&closed) / n as f64;
-    let is_page = tail > 0 && paper_share >= o.paper_share && ink_frac >= o.min_ink && anchored;
+    let is_page = tail > 0
+        && paper_share >= o.paper_share
+        && paper_spread <= o.paper_spread
+        && ink_frac >= o.min_ink
+        && anchored;
     if !is_page {
         closed.fill(0);
         solid.fill(0);
@@ -260,13 +276,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     }
     let soft = feather(&closed, w, h, o.feather);
     let seam = if is_page {
-        let grown = dilate(&closed, w, h, SEAM);
-        let shrunk = erode(&closed, w, h, SEAM);
-        grown
-            .iter()
-            .zip(&shrunk)
-            .map(|(&g, &s)| u8::from(g != 0 && s == 0))
-            .collect()
+        seam_band(&closed, w, h)
     } else {
         Vec::new()
     };
@@ -276,6 +286,7 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
         closed_frac: count(&closed) / n as f64,
         border_light_frac,
         paper_share,
+        paper_l,
         ink_frac,
         is_page,
     };
@@ -334,7 +345,10 @@ fn frame(lab: &Lab, light: &[u8], w: usize, h: usize, tol: f64) -> [usize; 4] {
 }
 
 /// `lab` of the image composited (in sRGB, as browsers do) over white.
-fn lab_on_white(p: &Planes, lab: &Lab) -> Lab {
+fn lab_on_white<'a>(p: &Planes, lab: &'a Lab) -> Cow<'a, Lab> {
+    if p.a.iter().all(|&a| a >= 1.0) {
+        return Cow::Borrowed(lab);
+    }
     let mut out = lab.clone();
     for i in (0..p.len()).filter(|&i| p.a[i] < 1.0) {
         let a = p.a[i] as f64;
@@ -343,6 +357,112 @@ fn lab_on_white(p: &Planes, lab: &Lab) -> Lab {
         out.l[i] = toe(l) as f32;
         out.a[i] = aa as f32;
         out.b[i] = b as f32;
+    }
+    Cow::Owned(out)
+}
+
+fn colour_spread(edge: &[u8], paperish: &[u8], lab: &Lab) -> f64 {
+    let (mut n, mut a, mut b, mut sq) = (0usize, 0f64, 0f64, 0f64);
+    for i in (0..edge.len()).filter(|&i| edge[i] != 0 && paperish[i] != 0) {
+        let (ai, bi) = (lab.a[i] as f64, lab.b[i] as f64);
+        n += 1;
+        a += ai;
+        b += bi;
+        sq += ai * ai + bi * bi;
+    }
+    if n == 0 {
+        return 0.0;
+    }
+    let n = n as f64;
+    (sq / n - (a / n).powi(2) - (b / n).powi(2)).max(0.0).sqrt()
+}
+
+fn is_light(lab: &Lab, o: &MaskOptions, i: usize) -> bool {
+    lab.l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max
+}
+
+fn seam_band(closed: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let grown = dilate(closed, w, h, SEAM);
+    let shrunk = erode(closed, w, h, SEAM);
+    grown
+        .iter()
+        .zip(&shrunk)
+        .map(|(&g, &s)| u8::from(g != 0 && s == 0))
+        .collect()
+}
+
+/// Long side at which [`page_region_fixed`] computes the mask. The
+/// thresholds in pixels (`step`, `thin_radius`, flatness, `feather`, [`SEAM`])
+/// are tuned at this size.
+pub const MASK_SIDE: u32 = 480;
+
+/// [`page_region`] made independent of the image size: an image larger than
+/// [`MASK_SIDE`] is shrunk to it, and the masks are scaled back up. At full
+/// size, paper-coloured pixels within one shrunk pixel of the paper join it,
+/// so thin lines on the paper keep no halo. `p` and `lab` are `img` at full
+/// size; transparent pixels are judged over white, as in [`page_region`].
+pub fn page_region_fixed(img: Rgba<'_>, p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
+    let (w, h) = (img.width(), img.height());
+    let long = w.max(h);
+    if long <= MASK_SIDE {
+        return page_region(p, lab, o);
+    }
+    let side =
+        |v: u32| ((v as u64 * MASK_SIDE as u64 + long as u64 / 2) / long as u64).max(1) as u32;
+    let (sw, sh) = (side(w), side(h));
+    let mut small = Planes::default();
+    shrink(img, sw, sh, &mut small);
+    let mut small_lab = Lab::default();
+    lab_planes(&small, &mut small_lab);
+    let r = page_region(&small, &small_lab, o);
+    let (sw, sh, w, h) = (sw as usize, sh as usize, w as usize, h as usize);
+    let up = |m: &[u8]| upscale(m, sw, sh, w, h);
+    let (mut edge, mut closed) = (up(&r.edge), up(&r.closed));
+    let near_edge = up(&dilate(&r.edge, sw, sh, 1));
+    let near_closed = up(&dilate(&r.closed, sw, sh, 1));
+    let lab: &Lab = &lab_on_white(p, lab);
+    for i in 0..w * h {
+        let light = is_light(lab, o, i);
+        let paper = light && (lab.l[i] as f64 - r.stats.paper_l).abs() <= o.paper_band;
+        edge[i] = u8::from((edge[i] != 0 && light) || (near_edge[i] != 0 && paper));
+        closed[i] |= u8::from(near_closed[i] != 0 && paper);
+    }
+    let soft = feather(&closed, w, h, o.feather);
+    let seam = if r.stats.is_page {
+        seam_band(&closed, w, h)
+    } else {
+        Vec::new()
+    };
+    Region {
+        edge,
+        solid: up(&r.solid),
+        tinted: up(&r.tinted),
+        closed,
+        soft,
+        seam,
+        stats: r.stats,
+    }
+}
+
+fn upscale(m: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> Vec<u8> {
+    let axis = |len: usize, slen: usize| -> Vec<(usize, usize, f32)> {
+        (0..len)
+            .map(|x| {
+                let u = ((x as f64 + 0.5) * slen as f64 / len as f64 - 0.5).max(0.0);
+                let x0 = (u as usize).min(slen - 1);
+                (x0, (x0 + 1).min(slen - 1), (u - x0 as f64) as f32)
+            })
+            .collect()
+    };
+    let (xs, ys) = (axis(w, sw), axis(h, sh));
+    let mut out = vec![0u8; w * h];
+    for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
+        for (x, &(x0, x1, fx)) in xs.iter().enumerate() {
+            let v = |yy: usize, xx: usize| m[yy * sw + xx] as f32;
+            let top = v(y0, x0) + fx * (v(y0, x1) - v(y0, x0));
+            let bottom = v(y1, x0) + fx * (v(y1, x1) - v(y1, x0));
+            out[y * w + x] = u8::from(top + fy * (bottom - top) >= 0.5);
+        }
     }
     out
 }
@@ -441,6 +561,8 @@ struct Judged {
     /// Mean OKLab chroma of the drawn pixels.
     chroma: f64,
     ink: bool,
+    /// Ink only as a flat mark: not counted toward `min_ink`.
+    mark: bool,
     /// Dominant colour, when the hole has one and may vote.
     colour: Option<u32>,
 }
@@ -563,7 +685,9 @@ impl Holes<'_> {
                 None => (j.ink, j.thick, j.dark, j.drawn),
             };
             if ink {
-                self.dark_ink += j.dark;
+                if !j.mark {
+                    self.dark_ink += j.dark;
+                }
                 let is_solid =
                     2 * dark > drawn && thick as f64 >= self.o.solid_share * drawn as f64;
                 for &m in &self.kept[j.start..j.start + j.len] {
@@ -670,15 +794,17 @@ impl Holes<'_> {
             let small = drawn <= o.small_hole * n as f64;
             let textured =
                 small && !thin && (c.flat as f64) < o.mark_flat * drawn && spread >= TEXTURE_SPREAD;
-            let ink = !textured
+            let text = !textured
                 && (small
                     || thin
                     || (drawn <= o.max_ink * n as f64
                         && c.chroma / drawn <= neutral
-                        && c.mid as f64 / drawn <= o.ink_midtones)
-                    || (drawn <= o.max_ink * n as f64
-                        && c.count == c.drawn
-                        && c.flat as f64 >= o.mark_flat * drawn));
+                        && c.mid as f64 / drawn <= o.ink_midtones));
+            let mark = !text
+                && drawn <= o.max_ink * n as f64
+                && c.count == c.drawn
+                && c.flat as f64 >= o.mark_flat * drawn;
+            let ink = text || mark;
             let graphic =
                 !ink && !split && c.count > c.drawn && c.flat as f64 >= o.graphic_flat * drawn;
             if graphic {
@@ -695,11 +821,14 @@ impl Holes<'_> {
                     thick: c.thick,
                     chroma: c.chroma / drawn,
                     ink,
+                    mark,
                     colour,
                 });
                 self.kept.extend_from_slice(&self.members[..c.count]);
             } else if ink {
-                self.dark_ink += c.dark;
+                if !mark {
+                    self.dark_ink += c.dark;
+                }
                 for &m in &self.members[..c.count] {
                     out[m as usize] = 1;
                 }
