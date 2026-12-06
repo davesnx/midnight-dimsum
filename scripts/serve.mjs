@@ -1,7 +1,7 @@
 // Bench server: static files plus a tiny JSON API that stores labels and
 // exported features under corpus/. No dependencies.
 //
-//   node scripts/serve.mjs [--port 4719] [--host 127.0.0.1]
+//   node scripts/serve.mjs [--port 8719] [--host 127.0.0.1]
 //
 // Any image dropped into corpus/images that is not in manifest.json shows up
 // in the bench with source "local".
@@ -15,7 +15,7 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const corpus = path.join(root, "corpus");
 const args = process.argv.slice(2);
-const port = Number(args[args.indexOf("--port") + 1]) || 4719;
+const port = Number(args[args.indexOf("--port") + 1]) || 8719;
 const host = args.includes("--host") ? args[args.indexOf("--host") + 1] : "127.0.0.1";
 
 const types = {

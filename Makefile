@@ -89,7 +89,7 @@ $(PAM_DIR):
 	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
 
 .PHONY: serve
-serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:4719/bench/
+serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:8719/bench/
 	npm run serve
 
 .PHONY: bench
