@@ -187,7 +187,8 @@ pub const SEAM_CHROMA: f64 = 0.015;
 /// and "photo" (to be dimmed). See `src/mask.js` at 0.0.4 for the reasoning.
 /// A transparent image is judged as shown on the white page it was made
 /// for: transparency is paper, and dark content on it is ink. Paper inside
-/// a thin frame (see [`frame`]) counts as touching the border.
+/// a thin frame (see [`frame`]) counts as touching the border. The frame
+/// itself is never ink, so its colour does not depend on what touches it.
 pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
@@ -305,15 +306,17 @@ pub fn page_region(p: &Planes, lab: &Lab, o: &MaskOptions) -> Region {
 
 /// Rows (top, bottom) and columns (left, right) of a thin frame: on each
 /// side, uniform lines that are not paper, followed by a line that mostly
-/// is. A side without one, or whose lines stay uniform and dark past
-/// `min(w, h) / 40` (at least 3), has none.
+/// is. A side whose uniform lines are followed by ink (text at the frame)
+/// counts when the opposite side has a frame of the same width. A side
+/// whose lines stay uniform and dark past `min(w, h) / 40` (at least 3) has
+/// none.
 fn frame(lab: &Lab, light: &[u8], w: usize, h: usize, tol: f64) -> [usize; 4] {
     let max = (w.min(h) / 40).max(3).min(w.min(h).saturating_sub(1));
     let side = |line: &dyn Fn(usize, usize) -> usize, len: usize| {
         for d in 0..=max {
             let px = |k: usize| line(d, k);
             if 2 * (0..len).filter(|&k| light[px(k)] != 0).count() >= len {
-                return d;
+                return (d, true);
             }
             let mean = |v: &[f32]| (0..len).map(|k| v[px(k)] as f64).sum::<f64>() / len as f64;
             let (ml, ma, mb) = (mean(&lab.l), mean(&lab.a), mean(&lab.b));
@@ -329,17 +332,22 @@ fn frame(lab: &Lab, light: &[u8], w: usize, h: usize, tol: f64) -> [usize; 4] {
                 })
                 .count();
             if 10 * near < 9 * len {
-                return 0;
+                return (d, false);
             }
         }
-        0
+        (0, false)
     };
-    let sides = [
+    let found = [
         side(&|d, k| d * w + k, w),
         side(&|d, k| (h - 1 - d) * w + k, w),
         side(&|d, k| k * w + d, h),
         side(&|d, k| k * w + w - 1 - d, h),
     ];
+    let sides: [usize; 4] = std::array::from_fn(|s| match (found[s], found[s ^ 1]) {
+        ((d, true), _) => d,
+        ((d, false), (e, true)) if d == e => d,
+        _ => 0,
+    });
     if sides[0] + sides[1] >= h || sides[2] + sides[3] >= w {
         return [0; 4];
     }
@@ -994,8 +1002,7 @@ fn ground(lab: &Lab, w: usize, i: usize) -> Option<usize> {
 // flat graphic gets a second pass: its large paper-coloured areas are page,
 // and its drawn pixels are split into their own components and judged again.
 // Frame pixels belong to no hole, so a frame does not join the holes along
-// it into one. A frame touching ink is ink; one touching only paper carries
-// no text and is dimmed.
+// it into one.
 fn classify_holes(
     edge: &[u8],
     framed: &[u8],
@@ -1100,28 +1107,6 @@ fn classify_holes(
     }
     if o.colour_vote {
         holes.settle(&mut out, &mut solid, &mut tinted);
-    }
-    let stack = &mut holes.stack;
-    let mut top = 0;
-    for i in (0..n).filter(|&i| framed[i] != 0) {
-        let touches_ink = neighbours(i, w, n)
-            .iter()
-            .any(|&(inside, j)| inside && framed[j] == 0 && edge[j] == 0 && out[j] != 0);
-        if touches_ink {
-            out[i] = 1;
-            stack[top] = i as u32;
-            top += 1;
-        }
-    }
-    while top > 0 {
-        top -= 1;
-        for (inside, j) in neighbours(stack[top] as usize, w, n) {
-            if inside && framed[j] != 0 && out[j] == 0 {
-                out[j] = 1;
-                stack[top] = j as u32;
-                top += 1;
-            }
-        }
     }
     (out, solid, tinted, holes.dark_ink as f64 / n as f64)
 }

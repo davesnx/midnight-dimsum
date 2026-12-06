@@ -1019,6 +1019,128 @@ fn text_invert_finds_a_page_inside_a_thin_dark_frame() {
     }
 }
 
+/// `framed_text` with `ink` drawn over it where `ink(x, y)` holds.
+fn framed_text_with(border: [i32; 3], ink: impl Fn(u32, u32) -> bool) -> Img {
+    let base = framed_text([255, 255, 255], 2, border);
+    image(200, 120, |x, y| {
+        if ink(x, y) && x >= 2 && y >= 2 && x < 198 && y < 118 {
+            return rgb(0, 0, 0);
+        }
+        let i = ((y * 200 + x) * 4) as usize;
+        let d = &base.data[i..i + 3];
+        rgb(d[0] as i32, d[1] as i32, d[2] as i32)
+    })
+}
+
+fn rgb_at(r: &Run, x: usize, y: usize) -> [u8; 3] {
+    let p = &r.rgba[(y * 200 + x) * 4..][..3];
+    [p[0], p[1], p[2]]
+}
+
+/// A frame keeps one colour whether or not an ink stroke touches it
+#[test]
+fn text_invert_gives_a_frame_the_same_colour_when_ink_touches_it() {
+    for border in [[60, 60, 60], [30, 60, 200]] {
+        let apart = framed_text_with(border, |_, _| false);
+        let touching = framed_text_with(border, |x, y| (100..103).contains(&x) && y < 30);
+        let a = process(&apart, &x_lights_out(), Transform::TextInvert, 0.3);
+        let t = process(&touching, &x_lights_out(), Transform::TextInvert, 0.3);
+        assert!(text_zone(&a) && text_zone(&t), "{border:?}: both are pages");
+        for (x, y) in [(0, 60), (50, 0), (98, 0), (104, 1), (199, 60), (100, 119)] {
+            assert_eq!(
+                rgb_at(&a, x, y),
+                rgb_at(&t, x, y),
+                "{border:?}: frame pixel ({x}, {y}) does not depend on the touching stroke"
+            );
+        }
+    }
+}
+
+/// Text that touches the frame on one side: the frame is still found on
+/// that side, so all four sides have one colour and the text inverts
+#[test]
+fn text_invert_finds_a_frame_that_text_touches_on_one_side() {
+    let img = framed_text_with([60, 60, 60], |x, y| x < 8 && y % 3 != 0);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "framed text is a page");
+    assert!(
+        rgb_at(&r, 13, 19)[0] > 120,
+        "text turns light: {:?}",
+        rgb_at(&r, 13, 19)
+    );
+    assert!(
+        rgb_at(&r, 100, 12)[0] < 10,
+        "paper turns dark: {:?}",
+        rgb_at(&r, 100, 12)
+    );
+    let right = rgb_at(&r, 199, 60);
+    assert!(
+        right.iter().all(|&c| c <= 60),
+        "right frame stays dark: {right:?}"
+    );
+    for (x, y) in [(0, 60), (1, 30), (100, 0), (100, 119)] {
+        assert_eq!(
+            rgb_at(&r, x, y),
+            right,
+            "frame pixel ({x}, {y}) matches the right side"
+        );
+    }
+}
+
+/// A 2 px blue border: the text inside is a page and the border stays a
+/// dark blue
+#[test]
+fn text_invert_finds_a_page_inside_a_blue_border() {
+    let img = framed_text([255, 255, 255], 2, [30, 60, 200]);
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "text in a blue border is a page");
+    assert!(
+        rgb_at(&r, 13, 19)[0] > 120,
+        "text turns light: {:?}",
+        rgb_at(&r, 13, 19)
+    );
+    assert!(
+        rgb_at(&r, 100, 12)[0] < 10,
+        "paper turns dark: {:?}",
+        rgb_at(&r, 100, 12)
+    );
+    for (x, y) in [(0, 60), (100, 1), (199, 60)] {
+        let [r, g, b] = rgb_at(&r, x, y);
+        assert!(
+            b > r && b > g && b <= 200,
+            "border pixel ({x}, {y}) stays dark blue: {r} {g} {b}"
+        );
+    }
+}
+
+/// A 6 px soft grey drop shadow on the right and bottom: the text is a page
+#[test]
+fn text_invert_finds_a_page_with_a_soft_drop_shadow() {
+    let img = image(200, 120, |x, y| {
+        let d = (x as i32 - 193).max(y as i32 - 113);
+        if d > 0 {
+            let v = 135 + 20 * d;
+            return rgb(v, v, v);
+        }
+        if (6..9).contains(&(y % 12)) && x > 10 && x < 190 && x % 4 != 0 {
+            return rgb(0, 0, 0);
+        }
+        rgb(255, 255, 255)
+    });
+    let r = process(&img, &x_lights_out(), Transform::TextInvert, 0.3);
+    assert!(text_zone(&r), "text with a drop shadow is a page");
+    assert!(
+        rgb_at(&r, 13, 19)[0] > 120,
+        "text turns light: {:?}",
+        rgb_at(&r, 13, 19)
+    );
+    assert!(
+        rgb_at(&r, 100, 12)[0] < 10,
+        "paper turns dark: {:?}",
+        rgb_at(&r, 100, 12)
+    );
+}
+
 /// textInvert treats beige paper (#f5efe0) like white paper
 #[test]
 fn text_invert_finds_a_page_on_beige_paper() {
