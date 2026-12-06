@@ -8,6 +8,8 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 PAM_DIR      ?= corpus/pam
 ## Longest side when decoding the corpus
 MAX_SIDE     ?= 480
+## Git ref that make changed compares against
+BASE         ?= origin/main
 ## Iterations per stage in make bench
 ITERS        ?= 5
 ## Android SDK with the NDK
@@ -20,6 +22,7 @@ export ANDROID_HOME
 WASM         := target/wasm32-unknown-unknown/wasm/midnight_dimsum_bench.wasm
 PKG          := bench/pkg
 GOLDEN_NOW   := target/golden-now
+CHANGED      := target/changed
 PKG_JS       := packages/midnight-dimsum
 WASM_JS      := target/wasm32-unknown-unknown/wasm/midnight_dimsum_js.wasm
 EXT          := extension/src
@@ -113,6 +116,15 @@ pkg-test: pkg | $(PAM_DIR) ## Test the JS package on Node (and Bun if installed)
 	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(GOLDEN_NOW)
 	cd $(PKG_JS) && node --test 'test/*.test.js'
 	@if command -v bun >/dev/null; then cd $(PKG_JS) && bun test --timeout 120000 test/; fi
+
+.PHONY: changed
+changed: | $(PAM_DIR) ## List corpus images whose output differs from BASE (held-out apart)
+	rm -rf $(CHANGED)
+	mkdir -p $(CHANGED)/src
+	git archive $(BASE) | tar -x -C $(CHANGED)/src
+	cd $(CHANGED)/src && CARGO_TARGET_DIR=$(CURDIR)/$(CHANGED)/target cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(abspath $(PAM_DIR)) $(CURDIR)/$(CHANGED)/before
+	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(CHANGED)/after
+	cargo run --release -q -p midnight-dimsum-bench --bin changed -- $(CHANGED)/before $(CHANGED)/after corpus/held-out.txt
 
 .PHONY: android
 android: ## Build the debug APK of the overlay app (Rust for arm64-v8a and x86_64)
