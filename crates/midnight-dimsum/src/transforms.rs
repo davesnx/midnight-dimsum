@@ -270,8 +270,15 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::Grey => grey(p, ctx),
         Transform::InvertAll => invert_all(p, ctx, cache()),
         Transform::Whole => {
-            let page = cache().region.stats.closed_frac;
-            let inverted = page >= WHOLE_PAGE;
+            let c = cache();
+            let page = c.region.stats.closed_frac;
+            let inverted = page >= WHOLE_PAGE && {
+                let f = crate::analyze::features(c.img, p, c.lab, c.region, ctx);
+                f.chromium
+                    .is_some_and(|cr| cr.chromatic_pixel_ratio <= WHOLE_CHROMATIC)
+                    && f.dark_frac <= WHOLE_DARK
+                    && f.flat_frac >= WHOLE_FLAT
+            };
             let mut out = if inverted {
                 invert_all(p, ctx, cache())
             } else {
@@ -1004,6 +1011,13 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context) -> (f64, f64) {
 const GREY: f64 = 0.5;
 /// `whole` inverts an image whose page covers at least this share of it.
 const WHOLE_PAGE: f64 = 0.97;
+/// ... and at most this share of its sampled pixels has colour (Chromium's
+/// chromatic pixel ratio).
+const WHOLE_CHROMATIC: f64 = 0.08;
+/// ... and at most this share of it is dark (filled ink, black panels).
+const WHOLE_DARK: f64 = 0.04;
+/// ... and at least this share of it is flat (no texture or photo).
+const WHOLE_FLAT: f64 = 0.6;
 
 /// `grey`: `dim` with the white level at [`GREY`].
 fn grey(p: &Planes, ctx: &Context) -> Output {

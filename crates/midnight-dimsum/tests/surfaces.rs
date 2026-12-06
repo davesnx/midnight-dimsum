@@ -286,7 +286,13 @@ fn invert_all_darkens_the_page_and_caps_the_text() {
 
 #[test]
 fn whole_is_invert_all_on_a_page_and_grey_on_a_photo() {
-    let text = page(240, 160);
+    let text = Img::new(240, 160, |x, y| {
+        if is_text(x, y, 0, 240, 0, 160) && y % 24 == 0 {
+            INK
+        } else {
+            PAPER
+        }
+    });
     let mut s = 12345u32;
     let mut rand = move || {
         s = s.wrapping_mul(1103515245).wrapping_add(12345) & 0x7fff_ffff;
@@ -318,4 +324,31 @@ fn whole_is_invert_all_on_a_page_and_grey_on_a_photo() {
         ),
         "{note:?}"
     );
+}
+
+#[test]
+fn whole_greys_a_comic_panel_that_is_all_page() {
+    let (w, h) = (240, 160);
+    let img = Img::new(w, h, |x, y| {
+        let fill = [(50, 50), (110, 110), (60, 120)].iter().any(|&(cx, cy)| {
+            let (dx, dy) = (x as i32 - cx, y as i32 - cy);
+            dx * dx + dy * dy < 22 * 22
+        });
+        if fill {
+            [0, 0, 0]
+        } else if (150..220).contains(&x) && (30..130).contains(&y) && (x + y) % 4 == 0 {
+            [60, 60, 60]
+        } else {
+            PAPER
+        }
+    });
+    let (out, note) = img.run(Transform::Whole);
+    let Some(Note::Whole { inverted, page }) = note else {
+        panic!("note {note:?}");
+    };
+    assert!(
+        page >= 0.97 && !inverted,
+        "page {page}, inverted {inverted}"
+    );
+    assert_eq!(out.data, img.run(Transform::Grey).0.data);
 }
