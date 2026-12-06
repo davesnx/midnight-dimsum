@@ -252,15 +252,23 @@ fn page_with_ink_only_at_its_edge_is_dimmed_whole() {
 }
 
 #[test]
-fn grey_puts_white_at_mid_grey_and_keeps_black() {
-    let img = Img::new(120, 80, |x, _| if x < 60 { PAPER } else { [0, 0, 0] });
-    let (out, _) = img.run(Transform::Grey);
-    let white = out.at(30, 40);
-    assert!(
-        white.iter().all(|&c| c.abs_diff(128) <= 8),
-        "white {white:?}"
-    );
+fn grey_puts_white_at_the_text_level_and_lower_when_the_image_is_mostly_white() {
+    let s = Settings::default();
+    let near = |got: [u8; 3], level: f64| {
+        let want = (level * 255.0).round() as u8;
+        assert!(
+            got.iter().all(|&c| c.abs_diff(want) <= 8),
+            "{got:?} vs {want}"
+        );
+    };
+    let patch = Img::new(120, 80, |x, _| if x < 12 { PAPER } else { [0, 0, 0] });
+    let (out, _) = patch.run(Transform::Grey);
+    near(out.at(6, 40), s.white);
     assert_eq!(out.at(90, 40), [0, 0, 0]);
+    let sheet = Img::new(120, 80, |x, _| if x < 114 { PAPER } else { [0, 0, 0] });
+    let (out, _) = sheet.run(Transform::Grey);
+    near(out.at(30, 40), s.white_mostly);
+    assert_eq!(out.at(118, 40), [0, 0, 0]);
 }
 
 #[test]

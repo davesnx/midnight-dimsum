@@ -1007,8 +1007,6 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context) -> (f64, f64) {
     (light_share, s.white + (s.white_mostly - s.white) * t)
 }
 
-/// Where `grey` puts white, as a brightness() factor.
-const GREY: f64 = 0.5;
 /// `whole` inverts an image whose page covers at least this share of it.
 const WHOLE_PAGE: f64 = 0.97;
 /// ... and at most this share of its sampled pixels has colour (Chromium's
@@ -1019,15 +1017,17 @@ const WHOLE_DARK: f64 = 0.04;
 /// ... and at least this share of it is flat (no texture or photo).
 const WHOLE_FLAT: f64 = 0.6;
 
-/// `grey`: `dim` with the white level at [`GREY`].
+/// `grey`: `dim` with the white level of `text_invert`: the text level,
+/// lower for a mostly light image.
 fn grey(p: &Planes, ctx: &Context) -> Output {
+    let (_, level) = white_level(p, ctx);
     dim_output(
         p,
         ctx,
         DimOpts {
             weight: None,
             fixed_sum: None,
-            white_y: srgb_to_linear(GREY),
+            white_y: srgb_to_linear(level),
             channel_cap: true,
         },
     )
