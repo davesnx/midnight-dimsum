@@ -4,12 +4,16 @@
 // the og:image of Hacker News top stories, which is what a read-later app such
 // as Shiori shows.
 //
-//   node scripts/fetch-corpus.mjs [--per-source 12]
+//   node scripts/fetch-corpus.mjs [--per-source 12] [--subs sudoku,aoe2]
+//
+// --subs fetches only the named subreddits and skips Hacker News. Synthetic
+// stress images (synth-*) are drawn every run and need ffmpeg.
 //
 // Images are for local research only; corpus/images is git-ignored.
 
 import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -18,6 +22,9 @@ const manifestPath = path.join(root, "corpus/manifest.json");
 
 const args = process.argv.slice(2);
 const perSource = Number(args[args.indexOf("--per-source") + 1]) || 12;
+const onlySubs = args.includes("--subs")
+  ? args[args.indexOf("--subs") + 1].split(",")
+  : null;
 
 // Subreddit -> what it mostly contains. The hint is only a note for whoever
 // labels the image; the label itself is set in the bench.
@@ -36,6 +43,17 @@ const subreddits = {
   assholedesign: "app screenshots",
   logodesign: "logos",
   comics: "comics",
+  sudoku: "sudoku grids",
+  Jigsawpuzzles: "jigsaw puzzle photos",
+  nonograms: "nonogram grids",
+  aoe2: "Age of Empires II screenshots",
+  aoe4: "Age of Empires IV screenshots",
+  civ: "Civilization screenshots",
+  factorio: "Factorio screenshots",
+  glitch_art: "distorted, glitched images",
+  generative: "generative art, random colours",
+  AbstractArt: "abstract paintings, full colour",
+  pixelart: "pixel art",
 };
 
 const ua = "Mozilla/5.0 (X11; Linux x86_64) white-img-bench/0.1";
@@ -158,6 +176,61 @@ async function hackerNewsSource() {
   return out;
 }
 
+function mulberry32(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hsl(h, s, l) {
+  const f = (n) => {
+    const k = (n + h * 12) % 12;
+    return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+  };
+  return [f(0), f(8), f(4)];
+}
+
+const W = 960;
+const H = 540;
+const synthetic = {
+  "hue-sweep": ["hue across, lightness down: every colour", (x, y) => hsl(x / W, 1, 1 - y / H)],
+  "saturated-bars": ["fully saturated colour bars", (x) => hsl(Math.floor((x / W) * 12) / 12, 1, 0.5)],
+  "random-pixels": ["random colour per pixel", (x, y, r) => [r() * 255, r() * 255, r() * 255]],
+  "random-blocks": [
+    "random colour per 24 px block",
+    (() => {
+      const r = mulberry32(7);
+      const c = Array.from({ length: 40 * 23 }, () => [r() * 255, r() * 255, r() * 255]);
+      return (x, y) => c[Math.floor(y / 24) * 40 + Math.floor(x / 24)];
+    })(),
+  ],
+  "warped-stripes": [
+    "sine-warped hue stripes with noise",
+    (x, y, r) => {
+      const h = (x / 80 + Math.sin(y / 37 + Math.sin(x / 53) * 3) * 1.5) % 1;
+      return hsl((h + 1) % 1, 0.9, 0.35 + 0.3 * r());
+    },
+  ],
+};
+
+function synthSource() {
+  const out = [];
+  for (const [name, [hint, px]] of Object.entries(synthetic)) {
+    const id = `synth-${name}`;
+    const r = mulberry32(1);
+    const buf = Buffer.alloc(W * H * 3);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) buf.set(px(x, y, r).map(Math.round), (y * W + x) * 3);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`,
+      "-i", "-", "-frames:v", "1", path.join(imagesDir, `${id}.png`)], { input: buf });
+    out.push({ id, file: `${id}.png`, source: "synthetic", hint, title: hint, url: null, page: null });
+  }
+  return out;
+}
+
 await mkdir(imagesDir, { recursive: true });
 const previous = existsSync(manifestPath)
   ? JSON.parse(await readFile(manifestPath, "utf8"))
@@ -165,7 +238,10 @@ const previous = existsSync(manifestPath)
 const byId = new Map(previous.map((e) => [e.id, e]));
 const previousFiles = new Map(previous.map((e) => [e.id, e.file]));
 
+synthSource().forEach((e) => byId.set(e.id, e));
+
 for (const [sub, hint] of Object.entries(subreddits)) {
+  if (onlySubs && !onlySubs.includes(sub)) continue;
   try {
     const got = await redditSource(sub, hint);
     got.forEach((e) => byId.set(e.id, e));
@@ -175,7 +251,7 @@ for (const [sub, hint] of Object.entries(subreddits)) {
   }
   await sleep(2500);
 }
-const hn = await hackerNewsSource();
+const hn = onlySubs ? [] : await hackerNewsSource();
 hn.forEach((e) => byId.set(e.id, e));
 console.log(`hn: ${hn.length}`);
 
