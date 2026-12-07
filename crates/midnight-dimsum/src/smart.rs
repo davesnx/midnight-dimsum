@@ -19,7 +19,7 @@ use crate::color::{
     srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
-use crate::elevation::{Rules, adjust, panels};
+use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
 use crate::surfaces::nearest;
@@ -273,7 +273,7 @@ fn find(parent: &mut [u32], mut s: u32) -> u32 {
     s
 }
 
-fn colour(lab: &Lab, i: usize) -> [f64; 3] {
+pub(crate) fn colour(lab: &Lab, i: usize) -> [f64; 3] {
     [lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64]
 }
 
@@ -283,7 +283,7 @@ pub(crate) fn dist(x: [f64; 3], y: [f64; 3]) -> f64 {
 
 /// Largest OKLab central difference and second difference over the four
 /// directions; one-sided difference where a neighbour is outside.
-fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
+pub(crate) fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
     let (x, y) = ((i % w) as isize, (i / w) as isize);
     let c = colour(lab, i);
     let at = |x: isize, y: isize| {
@@ -860,34 +860,41 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         let paper_at = |k: usize| [0, 1, 2].map(|q| c.paper[q][k] as f64);
         let out = if rules.on() {
             let pan = panels(&c, &invert);
+            let (px, shade) = pixels(&pan, &c, &cell, &label, lab, w);
             let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
             let mode_out: Vec<[f64; 3]> = pan
                 .mode
                 .iter()
                 .map(|&m| surface_out(layer, m, &ctx3, &ip))
                 .collect();
-            let fit = |v: [f64; 3], k: usize, shading: Option<[f64; 3]>| {
-                adjust(v, pan.cell[k], shading, &pan, &mode_out, &rules, lum3)
+            let fit = |v: [f64; 3], i: usize, shading: Option<[f64; 3]>| {
+                adjust(v, px[i], shading, &pan, &mode_out, &rules, lum3)
             };
             let shading = |i: usize| {
                 let (k, v) = (cell[i], colour(lab, i));
-                (c.kind[k] == Kind::Surface || dist(v, paper_at(k)) <= 2.0 * SMOOTH).then_some(v)
+                let own = px[i] != NONE && dist(v, pan.mode[px[i] as usize]) <= 2.0 * SMOOTH;
+                let near = dist(v, paper_at(k)) <= 2.0 * SMOOTH;
+                (c.kind[k] == Kind::Surface || shade[i] || own || near).then_some(v)
             };
             for i in (0..n).filter(|&i| label[i] != NONE) {
                 let v = [out.r[i], out.g[i], out.b[i]].map(f64::from);
-                let v = fit(v, cell[i], shading(i));
+                let v = fit(v, i, shading(i));
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
-            let paper_out = |k: usize| {
+            let paper_out = |i: usize| {
+                let k = cell[i];
                 fit(
                     surface_out(layer, paper_at(k), &ctx3, &ip),
-                    k,
+                    i,
                     Some(paper_at(k)),
                 )
             };
             unmix(p, &out, &label, &c, &cell, paper_out)
         } else {
-            let paper_out = |k: usize| invert_pixel(paper_at(k), paper_at(k), false, &ctx3, &ip);
+            let paper_out = |i: usize| {
+                let k = cell[i];
+                invert_pixel(paper_at(k), paper_at(k), false, &ctx3, &ip)
+            };
             unmix(p, &out, &label, &c, &cell, paper_out)
         };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
@@ -914,7 +921,8 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
 /// edges keep their weight, and a rim between inverted paper and a dimmed
 /// fill lies between the two. Surface pixels of inverted surfaces, and
 /// pixels with no inverted pixel near, keep `out`. `paper_out` is the
-/// output of the local surface colour of a mask cell (linear RGB).
+/// output of the local surface colour of an inverted full-size pixel
+/// (linear RGB).
 fn unmix(
     p: &Planes,
     out: &Planes,
@@ -939,16 +947,16 @@ fn unmix(
             })
         };
         let from = if label[i] != NONE {
-            Some(cell[i])
+            Some(i)
         } else {
-            near().find(|&j| label[j] != NONE).map(|j| cell[j])
+            near().find(|&j| label[j] != NONE)
         };
-        let Some(k) = from else {
+        let Some(from) = from else {
             continue;
         };
-        let paper = [0, 1, 2].map(|q| c.paper[q][k] as f64);
+        let paper = [0, 1, 2].map(|q| c.paper[q][cell[from]] as f64);
         let paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(linear_to_srgb);
-        let paper_out = paper_out(k).map(linear_to_srgb);
+        let paper_out = paper_out(from).map(linear_to_srgb);
         let si = srgb(p, i);
         let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
         let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();

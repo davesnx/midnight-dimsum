@@ -2,9 +2,10 @@
 //! switch with its own parameters:
 //!
 //! - A, [`FlatShading`]: on a flat inverted panel ([`FLAT_SHARE`]), no
-//!   surface pixel (nor content of the panel's colour, within `2 * SMOOTH`
-//!   of its local paper) comes out lighter than the panel's own (modal)
-//!   colour does. A soft shadow on a page takes the page's output instead
+//!   surface pixel, shade of the panel ([`pixels`]), or content of the
+//!   panel's colour (within `2 * SMOOTH` of its local paper or of the
+//!   panel's colour) comes out lighter than the panel's own (modal) colour
+//!   does. A soft shadow on a page takes the page's output instead
 //!   of becoming a glow. Ink and lines are far from their paper and keep
 //!   their output.
 //! - C, [`Raise`]: the base of a surface is its largest panel. When the
@@ -20,11 +21,12 @@
 //! surface at the mask size: the page with its shading, a card, the inside
 //! of a box. Panels of one surface belong together: layer 1 joined them
 //! because content (an edge, an outline) touches both and their colours are
-//! within half of [`INK_STEP`].
+//! within half of [`INK_STEP`]. [`pixels`] carries the panels to the full
+//! size, so they end at the full-size edges.
 
 use crate::color::{linear_to_srgb, smoothstep, srgb_to_linear};
-use crate::mask::neighbours;
-use crate::smart::{Confidence, INK_STEP, Kind, SMOOTH, THIN, dist};
+use crate::mask::{Lab, neighbours};
+use crate::smart::{Confidence, INK_STEP, Kind, SMOOTH, THIN, colour, dist, roughness};
 use crate::transforms::keep_weight;
 
 /// Share of a panel's pixels near its modal lightness (in the
@@ -245,6 +247,102 @@ pub fn panels(c: &Confidence, invert: &[bool]) -> Panels {
         rank,
         base,
     }
+}
+
+/// Per full-size pixel (`w` wide), its panel, so panels end at the edges of
+/// the full-size image, not at mask cells (`cell`, per pixel); and whether
+/// the pixel is shade of its panel: smooth ([`SMOOTH`], as in layer 1) and
+/// joined to the panel through smooth pixels. `label` is the inverted
+/// surface of a pixel (`u32::MAX` for none), `lab` its colour. A pixel of a
+/// surface cell within `2 * SMOOTH` of its panel's colour seeds the panel,
+/// which grows through the smooth pixels of its surface (up to the edges,
+/// across soft shading), then through pixels within `2 * SMOOTH` of its
+/// colour (the rim next to an edge). Any other pixel that [`Panels::cell`]
+/// gives a panel takes the panel of the nearest pixel that has one (of the
+/// nearest colour on a tie), or its cell's panel when none is reachable.
+pub fn pixels(
+    pan: &Panels,
+    c: &Confidence,
+    cell: &[usize],
+    label: &[u32],
+    lab: &Lab,
+    w: usize,
+) -> (Vec<u32>, Vec<bool>) {
+    let n = label.len();
+    let h = n / w;
+    let smooth: Vec<bool> = (0..n)
+        .map(|i| label[i] != NONE && roughness(lab, w, h, i) <= SMOOTH)
+        .collect();
+    let mut px = vec![NONE; n];
+    let mut queue: std::collections::VecDeque<usize> = (0..n)
+        .filter(|&i| {
+            let (k, p) = (cell[i], pan.cell[cell[i]]);
+            label[i] != NONE
+                && p != NONE
+                && c.kind[k] == Kind::Surface
+                && dist(colour(lab, i), pan.mode[p as usize]) <= 2.0 * SMOOTH
+        })
+        .collect();
+    queue.iter().for_each(|&i| px[i] = pan.cell[cell[i]]);
+    while let Some(i) = queue.pop_front() {
+        for (inside, j) in neighbours(i, w, n) {
+            if inside && px[j] == NONE && smooth[j] && label[j] == label[i] {
+                px[j] = px[i];
+                queue.push_back(j);
+            }
+        }
+    }
+    let shade: Vec<bool> = (0..n).map(|i| px[i] != NONE && smooth[i]).collect();
+    let mut queue: std::collections::VecDeque<usize> = (0..n).filter(|&i| px[i] != NONE).collect();
+    while let Some(i) = queue.pop_front() {
+        for (inside, j) in neighbours(i, w, n) {
+            if inside
+                && px[j] == NONE
+                && label[j] == label[i]
+                && dist(colour(lab, j), pan.mode[px[i] as usize]) <= 2.0 * SMOOTH
+            {
+                px[j] = px[i];
+                queue.push_back(j);
+            }
+        }
+    }
+    let mut gap: Vec<f64> = px
+        .iter()
+        .map(|&p| {
+            if p == NONE {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            }
+        })
+        .collect();
+    let mut front: Vec<usize> = (0..n).filter(|&i| px[i] != NONE).collect();
+    while !front.is_empty() {
+        let mut next: Vec<usize> = Vec::new();
+        for &i in &front {
+            for (inside, j) in neighbours(i, w, n) {
+                if !inside || label[j] != label[i] || pan.cell[cell[j]] == NONE {
+                    continue;
+                }
+                let d = dist(colour(lab, i), colour(lab, j));
+                if px[j] == NONE {
+                    next.push(j);
+                } else if d >= gap[j] {
+                    continue;
+                }
+                px[j] = px[i];
+                gap[j] = d;
+            }
+        }
+        next.iter().for_each(|&j| gap[j] = f64::NEG_INFINITY);
+        front = next;
+    }
+    for i in 0..n {
+        if label[i] != NONE && px[i] == NONE {
+            px[i] = pan.cell[cell[i]];
+        }
+    }
+    (px, shade)
 }
 
 /// Rules A and C on one output colour (linear RGB) of panel `p`; `out` is

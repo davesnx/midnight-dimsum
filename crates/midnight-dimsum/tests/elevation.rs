@@ -225,3 +225,129 @@ fn text_on_gradient_paper_inverts_without_bands() {
         }
     }
 }
+
+/// Size of the full-size test image: larger than the mask (480 px on the
+/// long side), so a mask cell spans 2.5 px.
+const FULL: (u32, u32) = (1200, 630);
+const OUTLINE: u8 = 229;
+const HATCH: [u8; 3] = [0, 155, 80];
+
+/// Signed distance in px from the edge of a card tilted by 4 degrees, with
+/// rounded corners; negative inside.
+fn card_edge(x: f64, y: f64) -> f64 {
+    let (cx, cy, hw, hh, r) = (600.0, 315.0, 300.0, 160.0, 16.0);
+    let (s, c) = 4f64.to_radians().sin_cos();
+    let (dx, dy) = (x - cx, y - cy);
+    let (u, v) = ((c * dx + s * dy).abs(), (c * dy - s * dx).abs());
+    let (qx, qy) = (u - (hw - r), v - (hh - r));
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+/// Signed distance in px from the edge of an upright oval (a stadium) on
+/// the card; negative inside.
+fn oval(x: f64, y: f64) -> f64 {
+    let (cx, cy, half, r) = (846.0, 315.0, 50.0, 45.0);
+    (x - cx).hypot(((y - cy).abs() - half).max(0.0)) - r
+}
+
+/// Inside the oval, the hatch lines: 4 px every 12 px.
+fn hatch_line(y: u32) -> bool {
+    y % 12 < 4
+}
+
+/// A white card with a 1 px grey outline, tilted and anti-aliased, with a
+/// soft shadow on an off-white page; text on the card and on the page, and
+/// a green outlined oval with hatch lines on the card.
+fn tilted_card() -> Img {
+    let (w, h) = FULL;
+    Img::new(w, h, |x, y| {
+        let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+        let d = card_edge(fx, fy);
+        let page = if is_text(x, y, 0, w, 0, h) && !(70..560).contains(&y) {
+            INK[0] as f64
+        } else {
+            let t = (d / 12.0).clamp(0.0, 1.0);
+            PAGE as f64 - 12.0 * (1.0 - t).powi(2)
+        };
+        let o = oval(fx, fy);
+        let card = if o.abs() < 3.5 || (o < 0.0 && hatch_line(y)) {
+            HATCH
+        } else if is_text(x, y, 340, 660, 200, 440) {
+            INK
+        } else {
+            grey(255)
+        };
+        let inner = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
+        let outer = (0.5 - d).clamp(0.0, 1.0);
+        [0, 1, 2].map(|q| {
+            let v =
+                inner * card[q] as f64 + (outer - inner) * OUTLINE as f64 + (1.0 - outer) * page;
+            v.round() as u8
+        })
+    })
+}
+
+#[test]
+fn at_full_size_the_white_between_hatch_lines_takes_the_card_colour() {
+    let img = tilted_card();
+    for t in RULES {
+        let out = img.run(t);
+        let card = out.at(500, 160);
+        let mut worst = (0, 0, 0);
+        for y in 200..460 {
+            for x in 790..900 {
+                let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+                let clear = !hatch_line(y - 1) && !hatch_line(y) && !hatch_line(y + 1);
+                if oval(fx, fy) < -6.0 && clear {
+                    let off = (0..3)
+                        .map(|q| (out.at(x, y)[q] as i32 - card[q] as i32).abs())
+                        .max()
+                        .expect("three channels");
+                    worst = worst.max((off, x, y));
+                }
+            }
+        }
+        assert!(
+            worst.0 <= 2,
+            "{t:?}: {:?} at {:?}, card {card:?}",
+            out.at(worst.1, worst.2),
+            (worst.1, worst.2)
+        );
+    }
+}
+
+#[test]
+fn at_full_size_a_tilted_card_edge_has_no_blocks() {
+    let img = tilted_card();
+    let (w, h) = FULL;
+    for t in RULES {
+        let out = img.run(t);
+        let card = level(out.at(500, 160));
+        let page = level(out.at(4, 300));
+        let mut bad = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let d = card_edge(x as f64 + 0.5, y as f64 + 0.5);
+                let v = level(out.at(x, y));
+                let off = if (-8.0..=-2.0).contains(&d) && img.at(x, y) == grey(255) {
+                    (v - card).abs() > 2
+                } else if (2.0..4.0).contains(&d) {
+                    v < page - 2
+                } else if (4.0..=20.0).contains(&d) {
+                    (v - page).abs() > 2
+                } else {
+                    false
+                };
+                if off {
+                    bad.push((x, y, out.at(x, y)));
+                }
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "{t:?}: card {card}, page {page}, {} pixels off, first {:?}",
+            bad.len(),
+            &bad[..bad.len().min(8)]
+        );
+    }
+}
