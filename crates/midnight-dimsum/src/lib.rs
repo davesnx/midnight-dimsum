@@ -42,6 +42,8 @@ pub mod scratch;
 #[doc(hidden)]
 pub mod smart;
 #[doc(hidden)]
+pub mod soft_white;
+#[doc(hidden)]
 pub mod surfaces;
 #[doc(hidden)]
 pub mod transforms;
