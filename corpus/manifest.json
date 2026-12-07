@@ -1,5 +1,1085 @@
 [
   {
+    "id": "blog-bottosson-cam16-gamut",
+    "file": "blog-bottosson-cam16-gamut.png",
+    "source": "bottosson.github.io",
+    "hint": "rainbow gamut slice with black ellipses on white",
+    "title": "A perceptual color space for image processing: CAM16 gamut plot",
+    "url": "https://bottosson.github.io/img/oklab/cam16_luo_rigg.png",
+    "page": "https://bottosson.github.io/posts/oklab/"
+  },
+  {
+    "id": "blog-bottosson-flowers",
+    "file": "blog-bottosson-flowers.jpg",
+    "source": "bottosson.github.io",
+    "hint": "meadow photo with magenta and blue flowers",
+    "title": "sRGB gamut clipping: original flower photo",
+    "url": "https://bottosson.github.io/img/gamutclipping/flowers/original.jpg",
+    "page": "https://bottosson.github.io/posts/gamutclipping/"
+  },
+  {
+    "id": "blog-bottosson-hsl-field",
+    "file": "blog-bottosson-hsl-field.png",
+    "source": "bottosson.github.io",
+    "hint": "full rainbow gradient from white to black",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: HSL colour field",
+    "url": "https://bottosson.github.io/img/colorpicker/okhsl_s_slice_100.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-hsv-wheel",
+    "file": "blog-bottosson-hsv-wheel.png",
+    "source": "bottosson.github.io",
+    "hint": "colour wheel with grey slider on mid-grey",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: HSV colour picker",
+    "url": "https://bottosson.github.io/img/colorpicker/hsl-picker.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-hue-triangle",
+    "file": "blog-bottosson-hue-triangle.png",
+    "source": "bottosson.github.io",
+    "hint": "pink gamut triangle on mid-grey plot, transparent margin",
+    "title": "sRGB gamut clipping: sRGB slice at hue 0",
+    "url": "https://bottosson.github.io/img/gamutclipping/hueslices/0.png",
+    "page": "https://bottosson.github.io/posts/gamutclipping/"
+  },
+  {
+    "id": "blog-bottosson-munsell-tree",
+    "file": "blog-bottosson-munsell-tree.jpg",
+    "source": "bottosson.github.io",
+    "hint": "photo of a Munsell colour tree on light grey",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: physical colour model",
+    "url": "https://bottosson.github.io/img/colorpicker/846px-Munsell_color-tree_hg.jpg",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-ncs-picker",
+    "file": "blog-bottosson-ncs-picker.png",
+    "source": "bottosson.github.io",
+    "hint": "app screenshot, green header and pale colour ring",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: NCS colour picker app",
+    "url": "https://bottosson.github.io/img/colorpicker/ncs_color_picker.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-oklab-munsell",
+    "file": "blog-bottosson-oklab-munsell.png",
+    "source": "bottosson.github.io",
+    "hint": "scatter plot of coloured rings on white, transparent margin",
+    "title": "A perceptual color space for image processing: Munsell hue rings in Oklab",
+    "url": "https://bottosson.github.io/img/oklab/oklab_munsell.png",
+    "page": "https://bottosson.github.io/posts/oklab/"
+  },
+  {
+    "id": "blog-bounteous-colour-table",
+    "file": "blog-bounteous-colour-table.png",
+    "source": "bounteous.com",
+    "hint": "grid of colour swatches on white",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: colour swatches, light",
+    "url": "https://www.bounteous.com/sites/default/files/2023-02/unnamed_4.png",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-bounteous-logo-contrast",
+    "file": "blog-bounteous-logo-contrast.jpg",
+    "source": "bounteous.com",
+    "hint": "blue logos on white and on black",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: logo on both themes",
+    "url": "https://www.bounteous.com/sites/default/files/inline-images/unnamed-1.jpg",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-bounteous-people-light",
+    "file": "blog-bounteous-people-light.png",
+    "source": "bounteous.com",
+    "hint": "text, flat people illustration and button on white",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: email with illustration, light",
+    "url": "https://www.bounteous.com/sites/default/files/2023-02/unnamed_0.png",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-campaignmonitor-old-computer",
+    "file": "blog-campaignmonitor-old-computer.png",
+    "source": "campaignmonitor.com",
+    "hint": "photo of a beige computer cut out on white",
+    "title": "The Developer's Guide to Dark Mode in Email: computer on white",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/image18.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-campaignmonitor-seagull",
+    "file": "blog-campaignmonitor-seagull.png",
+    "source": "campaignmonitor.com",
+    "hint": "two pale seagull photos, dimmed and bright",
+    "title": "The Developer's Guide to Dark Mode in Email: photo brightness for dark mode",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/img-filter.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-campaignmonitor-sport-products",
+    "file": "blog-campaignmonitor-sport-products.webp",
+    "source": "campaignmonitor.com",
+    "hint": "product shirt cutout and football photo on white",
+    "title": "The Developer's Guide to Dark Mode in Email: shop email, light",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/w-second.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-css-tricks-bright-cards",
+    "file": "blog-css-tricks-bright-cards.png",
+    "source": "css-tricks.com",
+    "hint": "dark article cards with white product photos",
+    "title": "Dark Mode in CSS Guide | CSS-Tricks: bright photos on dark page",
+    "url": "https://css-tricks.com/wp-content/uploads/2020/06/image-normal-1.png",
+    "page": "https://css-tricks.com/a-complete-guide-to-dark-mode-on-the-web/"
+  },
+  {
+    "id": "blog-darkreader-benchmark-bars",
+    "file": "blog-darkreader-benchmark-bars.png",
+    "source": "github.com",
+    "hint": "blue bar chart on black, labels lost",
+    "title": "[phoronix.com] Benchmark SVG \"images\" in tests have not inverted texts · Issue #10968 · darkreader/darkreader · GitHub: benchmark chart with lost labels",
+    "url": "https://user-images.githubusercontent.com/1755531/227742485-028ec77e-9fe8-4d1f-b25f-902afd200529.png",
+    "page": "https://github.com/darkreader/darkreader/issues/10968"
+  },
+  {
+    "id": "blog-darkreader-class-diagram",
+    "file": "blog-darkreader-class-diagram.png",
+    "source": "github.com",
+    "hint": "class diagram on dark, black text and light outlines",
+    "title": "Fails on PyGObject class diagrams · Issue #1791 · darkreader/darkreader · GitHub: class diagram with lost text",
+    "url": "https://user-images.githubusercontent.com/3728987/69657643-6e7c6000-1059-11ea-86c6-f673382d6526.png",
+    "page": "https://github.com/darkreader/darkreader/issues/1791"
+  },
+  {
+    "id": "blog-darkreader-docs-photo",
+    "file": "blog-darkreader-docs-photo.png",
+    "source": "github.com",
+    "hint": "dark document with a mountain photo in a white frame",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: document photo with white frame",
+    "url": "https://github.com/darkreader/darkreader/assets/55496551/e836fec9-dcbc-4cd5-9935-e9902311abe7",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-google-open-source",
+    "file": "blog-darkreader-google-open-source.png",
+    "source": "github.com",
+    "hint": "coloured route lines on grey under a white header",
+    "title": "https://opensource.google/ logo is broken · Issue #2978 · darkreader/darkreader · GitHub: Google Open Source header",
+    "url": "https://user-images.githubusercontent.com/49951816/86126821-3c474b00-badf-11ea-9c2c-ceac2e7c9d27.png",
+    "page": "https://github.com/darkreader/darkreader/issues/2978"
+  },
+  {
+    "id": "blog-darkreader-knight-art",
+    "file": "blog-darkreader-knight-art.png",
+    "source": "github.com",
+    "hint": "dark knight artwork on white with thin border",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: artwork in Google Docs, original",
+    "url": "https://user-images.githubusercontent.com/86329857/164997270-5c1a1a67-3a29-4050-899b-8cb4d265cb12.png",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-knight-art-inverted",
+    "file": "blog-darkreader-knight-art-inverted.png",
+    "source": "github.com",
+    "hint": "knight artwork as a pale negative on black",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: artwork inverted wrongly",
+    "url": "https://user-images.githubusercontent.com/86329857/164997156-6cfb18b0-ee45-470d-ab54-a6a505b462c5.png",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-mermaid-white-boxes",
+    "file": "blog-darkreader-mermaid-white-boxes.png",
+    "source": "github.com",
+    "hint": "dark page with white diagram boxes, text lost",
+    "title": "[Broken Website] mermaid diagrams · Issue #2852 · darkreader/darkreader · GitHub: mermaid diagram with lost text",
+    "url": "https://user-images.githubusercontent.com/18226001/84570085-2f7fe300-adce-11ea-86d1-7d4ac5fcade2.png",
+    "page": "https://github.com/darkreader/darkreader/issues/2852"
+  },
+  {
+    "id": "blog-darkreader-miro-cologne",
+    "file": "blog-darkreader-miro-cologne.png",
+    "source": "github.com",
+    "hint": "cathedral photo with inverted colours and black text",
+    "title": "[Broken Website] Miro.com Board Inverted Images · Issue #9465 · darkreader/darkreader · GitHub: board photo inverted",
+    "url": "https://user-images.githubusercontent.com/49513/182721933-de7348e9-a9b6-4c87-a4de-d20217bce31c.png",
+    "page": "https://github.com/darkreader/darkreader/issues/9465"
+  },
+  {
+    "id": "blog-darkreader-satellite-inverted",
+    "file": "blog-darkreader-satellite-inverted.png",
+    "source": "github.com",
+    "hint": "satellite map, pale sea and dark clouds",
+    "title": "[Broken Website] Google Maps Satellite images incorrectly inverted · Issue #14919 · darkreader/darkreader · GitHub: Google Maps satellite inverted",
+    "url": "https://github.com/user-attachments/assets/bd964601-9974-4eb7-8780-ce21bbbcd3d2",
+    "page": "https://github.com/darkreader/darkreader/issues/14919"
+  },
+  {
+    "id": "blog-darkreader-satellite-town",
+    "file": "blog-darkreader-satellite-town.png",
+    "source": "github.com",
+    "hint": "satellite photo of a town, pale inverted colours",
+    "title": "Google Chrome german google maps and timeline satellite images inverted · Issue #3323 · darkreader/darkreader · GitHub: town satellite inverted",
+    "url": "https://user-images.githubusercontent.com/14993570/89171576-af7e2a00-d581-11ea-8f33-38ba7d322921.png",
+    "page": "https://github.com/darkreader/darkreader/issues/3323"
+  },
+  {
+    "id": "blog-darkreader-sheets-inverted",
+    "file": "blog-darkreader-sheets-inverted.png",
+    "source": "github.com",
+    "hint": "dark spreadsheet with the photo inverted to white",
+    "title": "Google Sheets: The Images are color inverted · Issue #1934 · darkreader/darkreader · GitHub: spreadsheet photo inverted",
+    "url": "https://user-images.githubusercontent.com/53832177/193626910-b4f160e6-b31d-4caf-87b4-331124ddd2d4.png",
+    "page": "https://github.com/darkreader/darkreader/issues/1934"
+  },
+  {
+    "id": "blog-databricks-vector-plot",
+    "file": "blog-databricks-vector-plot.png",
+    "source": "community.databricks.com",
+    "hint": "white plot under dark code",
+    "title": "Re: How to fix plots and image color rendering on ... - Databricks Community - 4675: white plot in dark notebook",
+    "url": "https://community.databricks.com/t5/image/serverpage/image-id/17505i154C41A325507BBB/image-size/medium?v=v2&px=400",
+    "page": "https://community.databricks.com/t5/data-engineering/how-to-fix-plots-and-image-color-rendering-on-notebooks/m-p/121891/highlight/true"
+  },
+  {
+    "id": "blog-datacarpentry-roots",
+    "file": "blog-datacarpentry-roots.png",
+    "source": "github.com",
+    "hint": "photo of plant roots on pale grey paper",
+    "title": "Image inversion in dark mode is problematic · Issue #349 · datacarpentry/image-processing · GitHub: root scan photo",
+    "url": "https://github.com/user-attachments/assets/21ad4974-256a-4c15-bcee-1e294581a354",
+    "page": "https://github.com/datacarpentry/image-processing/issues/349"
+  },
+  {
+    "id": "blog-datawrapper-background-scatter",
+    "file": "blog-datawrapper-background-scatter.png",
+    "source": "datawrapper.de",
+    "hint": "scatter plot of black and pale dots on white",
+    "title": "What background color should your data vis have? | Datawrapper Blog: lightness of chart backgrounds",
+    "url": "https://datawrapper.dwcdn.net/yzuYH/full.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-chart-collage",
+    "file": "blog-datawrapper-chart-collage.webp",
+    "source": "datawrapper.de",
+    "hint": "collage of charts on many background colours",
+    "title": "What background color should your data vis have? | Datawrapper Blog: chart background collage",
+    "url": "https://datawrapper.de/cdn-cgi/image/quality=85,width=1920,f=auto,fit=cover/https://kirby.datawrapper.de/media/pages/blog/background-color-of-data-visualizations/f2fdce91ad-1740123161/yayaya.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-economist-scatter",
+    "file": "blog-datawrapper-economist-scatter.webp",
+    "source": "datawrapper.de",
+    "hint": "two scatter plots on pale blue",
+    "title": "What background color should your data vis have? | Datawrapper Blog: scatter plots on tinted background",
+    "url": "https://datawrapper.de/cdn-cgi/image/quality=85,width=1920,f=auto,fit=cover/https://kirby.datawrapper.de/media/pages/blog/background-color-of-data-visualizations/5fa71199be-1740123161/yay.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-trust-areas",
+    "file": "blog-datawrapper-trust-areas.png",
+    "source": "datawrapper.de",
+    "hint": "stacked area chart in pale red and blue on white",
+    "title": "New: Dark mode for all Datawrapper visualizations | Datawrapper Blog: pale area chart",
+    "url": "https://datawrapper.dwcdn.net/hrkyV/full.png",
+    "page": "https://www.datawrapper.de/blog/dark-mode-for-embedded-visualizations"
+  },
+  {
+    "id": "blog-dev-to-outline-logos",
+    "file": "blog-dev-to-outline-logos.jpg",
+    "source": "dev.to",
+    "hint": "grid of black and white logos on dark and light tiles",
+    "title": "Dark Mode is breaking your branding—easy fix! - DEV Community: logo outlines compared",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/uploads/articles/gtp39rvy6eoatyprrp6k.jpg",
+    "page": "https://dev.to/ulitroyo/about-your-transparent-logo-1ik0"
+  },
+  {
+    "id": "blog-dev-to-villains-comic",
+    "file": "blog-dev-to-villains-comic.jpg",
+    "source": "dev.to",
+    "hint": "greyscale comic drawing with speech bubbles",
+    "title": "One line - Dark Mode using CSS - DEV Community: comic with grey shading",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/ymwhz84dzmm9oco6mpyu.jpeg",
+    "page": "https://dev.to/akhilarjun/one-line-dark-mode-using-css-24li"
+  },
+  {
+    "id": "blog-dev-to-www-diagram",
+    "file": "blog-dev-to-www-diagram.jpg",
+    "source": "dev.to",
+    "hint": "computers and servers line drawing on light grey",
+    "title": "Image padding and dark-mode - DEV Community: client and server drawing",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/msgx40rnobgywdisji0g.jpg",
+    "page": "https://dev.to/perpetual_edu/image-padding-and-dark-mode-2cgb"
+  },
+  {
+    "id": "blog-dev-to-www-diagram-yellow",
+    "file": "blog-dev-to-www-diagram-yellow.png",
+    "source": "dev.to",
+    "hint": "line diagram on white inside a pale yellow page",
+    "title": "Image padding and dark-mode - DEV Community: early web proposal diagram",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/2zuop3lbb22ndkmtfa55.png",
+    "page": "https://dev.to/perpetual_edu/image-padding-and-dark-mode-2cgb"
+  },
+  {
+    "id": "blog-emailonacid-red-logo",
+    "file": "blog-emailonacid-red-logo.webp",
+    "source": "emailonacid.com",
+    "hint": "dark red word on white half and black half",
+    "title": "Dark Mode Logo Problems: Ideas to Improve Email Design - Email on Acid: dark logo on both themes",
+    "url": "https://www.emailonacid.com/wp-content/uploads/2021/10/Transparent-dark-mode-logo-2.png",
+    "page": "https://emailonacid.com/blog/article/email-development/dark-mode-logo-problems"
+  },
+  {
+    "id": "blog-emailonacid-splat-logo",
+    "file": "blog-emailonacid-splat-logo.png",
+    "source": "emailonacid.com",
+    "hint": "green splat and black script logo, transparent",
+    "title": "Dark Mode Logo Problems: Ideas to Improve Email Design - Email on Acid: logo with dark text",
+    "url": "https://marketing.emailonacid.com/hubfs/EOA-Logo-Full-Color-white-envelope.png",
+    "page": "https://emailonacid.com/blog/article/email-development/dark-mode-logo-problems"
+  },
+  {
+    "id": "blog-eslint-flow-dark",
+    "file": "blog-eslint-flow-dark.png",
+    "source": "github.com",
+    "hint": "inverted flow chart on navy, red marker box",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: diagram inverted on dark page",
+    "url": "https://user-images.githubusercontent.com/30730124/208681667-de1da40b-f36c-4720-b96e-354e54755615.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-eslint-flow-light",
+    "file": "blog-eslint-flow-light.png",
+    "source": "github.com",
+    "hint": "flow chart with thin black lines on white",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: code path diagram, light page",
+    "url": "https://user-images.githubusercontent.com/30730124/208681837-a191ca17-59d0-4d9f-ade8-bc046bba0bfd.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-eslint-flow-white-card",
+    "file": "blog-eslint-flow-white-card.png",
+    "source": "github.com",
+    "hint": "flow chart on a white card in a dark page",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: diagram on white card",
+    "url": "https://user-images.githubusercontent.com/86398394/213922800-1f0bd72a-000f-482f-a578-29d585e8a31b.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-europa-overshoot-light",
+    "file": "blog-europa-overshoot-light.png",
+    "source": "data.europa.eu",
+    "hint": "area chart in red and green on white",
+    "title": "Double encoding: ecological overshoot chart, light",
+    "url": "https://data.europa.eu/apps/data-visualisation-guide/Colours,%20colour%20blindness%20and%20data%20visualisation%201bdcaf7fa57b4d92a9804910f3066592/light-mode.png",
+    "page": "https://data.europa.eu/apps/data-visualisation-guide/dark-mode"
+  },
+  {
+    "id": "blog-expediagroup-donut-lines",
+    "file": "blog-expediagroup-donut-lines.png",
+    "source": "careers.expediagroup.com",
+    "hint": "grey donut and line charts on light and teal halves",
+    "title": "Dark Mode in Data Visualisation: Should we turn the lights out? - Expedia Group | Careers: charts on light and dark",
+    "url": "https://careers.expediagroup.com/wp-content/uploads/2020/03/Nathan-Adams-visualisation_example_picture_4.png",
+    "page": "https://careers.expediagroup.com/blog/dark-mode-in-data-visualisation-should-we-turn-the-lights-out/"
+  },
+  {
+    "id": "blog-figma-abc-shapes",
+    "file": "blog-figma-abc-shapes.webp",
+    "source": "figma.com",
+    "hint": "flat coloured shapes and black stripes on white",
+    "title": "Illuminating dark mode | Figma Blog: abstract letters illustration",
+    "url": "https://cdn.sanity.io/images/599r6htc/regionalized/d972d922c4c050e6ce77b423b844f0dd44f6e415-2120x1000.png?w=2120&h=1000&q=75&fit=crop&crop=focalpoint&auto=format",
+    "page": "https://www.figma.com/blog/illuminating-dark-mode/"
+  },
+  {
+    "id": "blog-flutter-pdfview-exit-sign",
+    "file": "blog-flutter-pdfview-exit-sign.png",
+    "source": "github.com",
+    "hint": "manual page with green exit sign photos on white",
+    "title": "Night mode is incorrect · Issue #215 · endigo/flutter_pdfview · GitHub: manual page, original",
+    "url": "https://user-images.githubusercontent.com/37028599/203607186-5d208b4a-5f02-497f-ae7a-a60d8d963982.png",
+    "page": "https://github.com/endigo/flutter_pdfview/issues/215"
+  },
+  {
+    "id": "blog-flutter-pdfview-exit-sign-inverted",
+    "file": "blog-flutter-pdfview-exit-sign-inverted.png",
+    "source": "github.com",
+    "hint": "manual page on black, signs turned pink",
+    "title": "Night mode is incorrect · Issue #215 · endigo/flutter_pdfview · GitHub: manual page inverted",
+    "url": "https://user-images.githubusercontent.com/37028599/203607176-35486bf3-f2c1-4e3d-b992-d9a480de9971.png",
+    "page": "https://github.com/endigo/flutter_pdfview/issues/215"
+  },
+  {
+    "id": "blog-gwern-backlinks-serif",
+    "file": "blog-gwern-backlinks-serif.png",
+    "source": "gwern.net",
+    "hint": "serif text screenshot with grey boxes on white",
+    "title": "Design Of This Website · Gwern.net: text page with backlink blocks",
+    "url": "https://gwern.net/doc/design/2023-04-14-gwern-gwernnet-backlinks-designexample.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-korarius-scan",
+    "file": "blog-gwern-korarius-scan.jpg",
+    "source": "gwern.net",
+    "hint": "black and white scan of a dense old printed page",
+    "title": "Design Of This Website · Gwern.net: scanned book page with side notes",
+    "url": "https://gwern.net/doc/design/typography/sidenote/1737-bayle-dictionary-vol4-pg901.jpg",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-popup-painting",
+    "file": "blog-gwern-popup-painting.png",
+    "source": "gwern.net",
+    "hint": "text page with popups, one with a small painting",
+    "title": "Design Of This Website · Gwern.net: popups with painting thumbnail",
+    "url": "https://gwern.net/doc/design/2021-04-01-gwern-gwernnet-annotations-popups-recursivewikipediapopups.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-tiger-woodblock",
+    "file": "blog-gwern-tiger-woodblock.jpg",
+    "source": "gwern.net",
+    "hint": "black woodblock print of a tiger on off-white",
+    "title": "InvertOrNot.com Proposal · Gwern.net: print that inverts badly, original",
+    "url": "https://gwern.net/doc/borges/1964-borges-dreamtigers-antoniofrasconi-insidecover-smalltigerwoodblockprint-monochrome-cropped.jpg",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-tiger-woodblock-inverted",
+    "file": "blog-gwern-tiger-woodblock-inverted.jpg",
+    "source": "gwern.net",
+    "hint": "tiger woodblock print, white on black",
+    "title": "InvertOrNot.com Proposal · Gwern.net: bad inversion example",
+    "url": "https://gwern.net/doc/cs/css/1964-borges-dreamtigers-antoniofrasconi-insidecover-smalltigerwoodblockprint-monochrome-cropped-inverted-badinversionexample.jpg",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-victoria-faded",
+    "file": "blog-gwern-victoria-faded.png",
+    "source": "gwern.net",
+    "hint": "greyscale portrait beside a dimmed copy",
+    "title": "InvertOrNot.com Proposal · Gwern.net: portrait dimmed instead of inverted",
+    "url": "https://gwern.net/doc/cs/css/1882-bassano-photographofqueenvictoriawithfading.png",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-victoria-inverted",
+    "file": "blog-gwern-victoria-inverted.png",
+    "source": "gwern.net",
+    "hint": "greyscale portrait beside its negative",
+    "title": "InvertOrNot.com Proposal · Gwern.net: portrait that must not be inverted",
+    "url": "https://gwern.net/doc/cs/css/1882-bassano-photographofqueenvictoriawithinversion.png",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-yellow-link-list",
+    "file": "blog-gwern-yellow-link-list.png",
+    "source": "gwern.net",
+    "hint": "long link list on pale yellow",
+    "title": "Design Of This Website · Gwern.net: link list on cream background",
+    "url": "https://gwern.net/doc/wikipedia/2023-04-18-mediawiki-englishwikipedia-georgewashington-whatlinkshere.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-imageflow-server-diagram",
+    "file": "blog-imageflow-server-diagram.png",
+    "source": "github.com",
+    "hint": "black line diagram with boxes and bold text on near-white",
+    "title": "README SVGs don't work on Dark Mode · Issue #419 · imazen/imageflow · GitHub: server configuration diagram",
+    "url": "https://user-images.githubusercontent.com/837136/81305141-e40f4200-9075-11ea-9af0-6a06e6211026.png",
+    "page": "https://github.com/imazen/imageflow/issues/419"
+  },
+  {
+    "id": "blog-invertornot-examples",
+    "file": "blog-invertornot-examples.png",
+    "source": "invertornot.com",
+    "hint": "portrait and bar chart examples with arrows, transparent background",
+    "title": "InvertOrNot: invert or dim examples",
+    "url": "https://invertornot.com/static/examples.png",
+    "page": "https://invertornot.com/"
+  },
+  {
+    "id": "blog-johnkavanagh-car-brightness",
+    "file": "blog-johnkavanagh-car-brightness.webp",
+    "source": "johnkavanagh.co.uk",
+    "hint": "red car photo at three brightness levels, dark captions",
+    "title": "Reducing Image Brightness with CSS | John Kavanagh: brightness filter steps",
+    "url": "https://johnkavanagh.co.uk/_next/image/?url=https%3A%2F%2Fkxqrh4hlx7awdhit.public.blob.vercel-storage.com%2Fcontentful-images%2F2vGCR2G4GWtNUUfw2WMQte%2Fb52cacd6313d701c%2Falfa-three-brightnesses.jpg&w=1920&q=75",
+    "page": "https://johnkavanagh.co.uk/articles/reducing-image-brightness-with-css/"
+  },
+  {
+    "id": "blog-kde-campus-cover",
+    "file": "blog-kde-campus-cover.jpg",
+    "source": "discuss.kde.org",
+    "hint": "PDF page with campus photo and dark contents list",
+    "title": "I tried adding a Dark Reader mode to Okular. Here's where I got stuck - Help - KDE Discuss: photo kept in dark reader",
+    "url": "https://discuss.kde.org/uploads/default/original/3X/7/a/7af78999d4bfa620bc91779558210367a021431b.jpeg",
+    "page": "https://discuss.kde.org/t/i-tried-adding-a-dark-reader-mode-to-okular-heres-where-i-got-stuck/48382"
+  },
+  {
+    "id": "blog-kibana-white-chart",
+    "file": "blog-kibana-white-chart.png",
+    "source": "github.com",
+    "hint": "green line chart on white inside a dark app",
+    "title": "[Lens] XY and pie charts don't respect dark mode · Issue #70181 · elastic/kibana · GitHub: white chart in dark app",
+    "url": "https://user-images.githubusercontent.com/1508364/86004631-de99fc80-ba13-11ea-893f-5887dd76f77e.png",
+    "page": "https://github.com/elastic/kibana/issues/70181"
+  },
+  {
+    "id": "blog-knak-logoipsum-dark",
+    "file": "blog-knak-logoipsum-dark.png",
+    "source": "help.knak.io",
+    "hint": "purple logo with dark text lost on black",
+    "title": "Getting Your Images Ready for Dark Mode | Knak | Help Center: logo text lost on dark",
+    "url": "https://downloads.intercomcdn.com/i/o/brt7xctz/2651598880/9523b75249dd63bf115e119fc712/logo-dark-mode-transparent.png",
+    "page": "https://help.knak.io/en/articles/6640524-getting-your-images-ready-for-dark-mode"
+  },
+  {
+    "id": "blog-knak-round-photo",
+    "file": "blog-knak-round-photo.png",
+    "source": "help.knak.io",
+    "hint": "round photo of a hand and laptop on white",
+    "title": "Getting Your Images Ready for Dark Mode | Knak | Help Center: round photo on white",
+    "url": "https://downloads.intercomcdn.com/i/o/brt7xctz/2422962145/279481c3076057b71470905b7d0a/photo-basic-light.png",
+    "page": "https://help.knak.io/en/articles/6640524-getting-your-images-ready-for-dark-mode"
+  },
+  {
+    "id": "blog-litmus-doc-icon-light",
+    "file": "blog-litmus-doc-icon-light.png",
+    "source": "litmus.com",
+    "hint": "thin line document icon on pale blue-white",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: document icon, light",
+    "url": "https://www.litmus.com/wp-content/uploads/2023/05/Light-Mode-icon.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-litmus-glow-logo",
+    "file": "blog-litmus-glow-logo.png",
+    "source": "litmus.com",
+    "hint": "colour wheel logo, black text with white glow, transparent",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: logo with glow",
+    "url": "https://campaigns.litmus.com/_email/_global/images/logo_icon-name-black.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-litmus-thank-you-card",
+    "file": "blog-litmus-thank-you-card.png",
+    "source": "litmus.com",
+    "hint": "white card with heart on pale blue and on black",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: image edges in dark mode",
+    "url": "https://www.litmus.com/wp-content/uploads/2020/09/03-whitespace-e1635452309970.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-lmnt-iphones",
+    "file": "blog-lmnt-iphones.webp",
+    "source": "lmnt.me",
+    "hint": "two phones with app icons, light and dark, pale grey",
+    "title": "Dark Mode App Icons: app icons in both modes",
+    "url": "https://lmnt.me/files/images/dark-mode-ios-18.webp",
+    "page": "https://lmnt.me/blog/dark-mode-app-icons.html"
+  },
+  {
+    "id": "blog-logseq-adc-circuit",
+    "file": "blog-logseq-adc-circuit.png",
+    "source": "discuss.logseq.com",
+    "hint": "circuit diagram with yellow blocks on white, window shadow",
+    "title": "CSS to invert colors for specific images in dark mode - Look what I built - Logseq: circuit diagram, light",
+    "url": "https://discuss.logseq.com/uploads/default/original/2X/3/37647940e0623139380d78298a1cd4a04f3a4c68.png",
+    "page": "https://discuss.logseq.com/t/css-to-invert-colors-for-specific-images-in-dark-mode/20606"
+  },
+  {
+    "id": "blog-loops-good-bad-logos",
+    "file": "blog-loops-good-bad-logos.png",
+    "source": "loops.so",
+    "hint": "orange and black logos on white and dark halves",
+    "title": "Dark mode support in emails - Loops: good and bad logo contrast",
+    "url": "https://mintcdn.com/loops/I7MiNuGd9K5dwTEQ/images/dark-mode-logo.png?fit=max&auto=format&n=I7MiNuGd9K5dwTEQ&q=85&s=cfc45606b8376c04691fa3edeeb1415a",
+    "page": "https://loops.so/docs/guides/email-dark-mode"
+  },
+  {
+    "id": "blog-mathworks-colour-fan",
+    "file": "blog-mathworks-colour-fan.png",
+    "source": "blogs.mathworks.com",
+    "hint": "fan of thin rainbow lines on white",
+    "title": "Figures for Dark Mode | Pick of the Week: dense thin coloured lines",
+    "url": "https://blogs.mathworks.com/images/pick/multilinecolors_01.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-mathworks-thin-lines",
+    "file": "blog-mathworks-thin-lines.png",
+    "source": "blogs.mathworks.com",
+    "hint": "thin coloured zigzag lines on white",
+    "title": "Figures for Dark Mode | Pick of the Week: line plot, light",
+    "url": "https://blogs.mathworks.com/pick/files/potw_darkmodeplot_1.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-mathworks-thin-lines-dark",
+    "file": "blog-mathworks-thin-lines-dark.png",
+    "source": "blogs.mathworks.com",
+    "hint": "dark plot area with a white margin",
+    "title": "Figures for Dark Mode | Pick of the Week: plot recoloured, margin left white",
+    "url": "https://blogs.mathworks.com/pick/files/potw_darkmodeplot_3.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-mkdocs-material-sequence-light",
+    "file": "blog-mkdocs-material-sequence-light.png",
+    "source": "github.com",
+    "hint": "sequence diagram with thin purple boxes on white",
+    "title": "Mermaid sequence diagram numbers unreadable in dark mode · Issue #4713 · squidfunk/mkdocs-material · GitHub: sequence diagram, light",
+    "url": "https://user-images.githubusercontent.com/932156/206288046-5277ce94-4eee-43ea-9df5-797f77c0555b.png",
+    "page": "https://github.com/squidfunk/mkdocs-material/issues/4713"
+  },
+  {
+    "id": "blog-neo4j-plan-lost-text",
+    "file": "blog-neo4j-plan-lost-text.png",
+    "source": "github.com",
+    "hint": "white boxes and thick white curve on black",
+    "title": "Running `EXPLAIN` in dark mode results in unreadable text in neo4j browser · Issue #1241 · neo4j/neo4j-browser · GitHub: query plan with lost text",
+    "url": "https://user-images.githubusercontent.com/26032382/98801480-c1d1f480-2409-11eb-8f32-28c1639e6e51.png",
+    "page": "https://github.com/neo4j/neo4j-browser/issues/1241"
+  },
+  {
+    "id": "blog-obsidian-anatomy-pdf",
+    "file": "blog-obsidian-anatomy-pdf.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "PDF page with head drawing and brain scan, dark frame",
+    "title": "PDF Smart Invert - Don't invert pictures while in Dark Mode - Feature archive - Obsidian Forum: anatomy page, original",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/f/c/fc0c9ba51fddb254561e55b94a31a6761f770fc6.jpeg",
+    "page": "https://forum.obsidian.md/t/pdf-smart-invert-dont-invert-pictures-while-in-dark-mode/67492"
+  },
+  {
+    "id": "blog-obsidian-geometry-lines",
+    "file": "blog-obsidian-geometry-lines.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "thin black geometry lines on white beside inverted copy",
+    "title": "Adapt Images to Dark Theme - Feature requests - Obsidian Forum: geometry drawing",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/1/3/1383f583546bc7cd2a277ccbfc317ddb4b802356.jpeg",
+    "page": "https://forum.obsidian.md/t/adapt-images-to-dark-theme/106735"
+  },
+  {
+    "id": "blog-obsidian-handwritten-notes",
+    "file": "blog-obsidian-handwritten-notes.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "notes with green, red and black ink on pale grey",
+    "title": "Auto-adaptive images [for dark / light theme] - Themes & CSS snippets - Obsidian Forum: handwritten notes, light",
+    "url": "https://forum.obsidian.md/uploads/default/original/2X/9/9cfbf65743415fe2892beafa7ef880a4bbe383ab.jpeg",
+    "page": "https://forum.obsidian.md/t/auto-adaptive-images-for-dark-light-theme/13494"
+  },
+  {
+    "id": "blog-obsidian-iceberg",
+    "file": "blog-obsidian-iceberg.png",
+    "source": "forum.obsidian.md",
+    "hint": "flat coloured ovals on white and on dark",
+    "title": "Looking for the perfect color inversion CSS for embedded Excalidraw drawing - Devs: Theme Design & Custom CSS - Obsidian Forum: coloured drawing before and after",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/e/0/e07b8fca9fdd15547d1b493794d5eb0eef0853df.png",
+    "page": "https://forum.obsidian.md/t/looking-for-the-perfect-color-inversion-css-for-embedded-excalidraw-drawing/73123"
+  },
+  {
+    "id": "blog-obsidian-rings",
+    "file": "blog-obsidian-rings.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "shaded colour rings on white beside a greyed copy",
+    "title": "Adapt Images to Dark Theme - Feature requests - Obsidian Forum: colour rings with shading",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/9/d/9deb714272283ae047e4864f2956f0348eafc061.jpeg",
+    "page": "https://forum.obsidian.md/t/adapt-images-to-dark-theme/106735"
+  },
+  {
+    "id": "blog-opensense-logos-light",
+    "file": "blog-opensense-logos-light.jpg",
+    "source": "help.opensense.com",
+    "hint": "small colour logos on white",
+    "title": "Optimizing logos for dark mode email signatures | Opensense: logo variants, light",
+    "url": "https://help.opensense.com/media/opensense-ccea108a0ed0.jpg",
+    "page": "https://help.opensense.com/docs/optimizing-logos-for-dark-mode-email-signatures-1"
+  },
+  {
+    "id": "blog-piunikaweb-bug-comment",
+    "file": "blog-piunikaweb-bug-comment.jpg",
+    "source": "piunikaweb.com",
+    "hint": "bug tracker comment, black text on white with blue links",
+    "title": "Chrome 141 breaks Auto Dark Mode, inverts images on websites - PiunikaWeb: Chromium bug comment",
+    "url": "https://piunikaweb.com/wp-content/uploads/2025/10/2026-08-14-11.51.20-e1786688523209.jpg",
+    "page": "https://piunikaweb.com/2025/10/10/chrome-141-breaks-auto-dark-mode-inverts-images/"
+  },
+  {
+    "id": "blog-piunikaweb-chrome-logo",
+    "file": "blog-piunikaweb-chrome-logo.webp",
+    "source": "piunikaweb.com",
+    "hint": "flat Chrome logo crop, four saturated colours and white",
+    "title": "Chrome 141 breaks Auto Dark Mode, inverts images on websites - PiunikaWeb: Chrome logo banner",
+    "url": "https://piunikaweb.com/wp-content/uploads/2025/10/google-chrome-logo-colors.webp",
+    "page": "https://piunikaweb.com/2025/10/10/chrome-141-breaks-auto-dark-mode-inverts-images/"
+  },
+  {
+    "id": "blog-pnpm-sponsor-logos",
+    "file": "blog-pnpm-sponsor-logos.png",
+    "source": "github.com",
+    "hint": "logo wall on dark, black logos barely visible",
+    "title": "In dark mode Sponsored by logo not change · Issue #462 · pnpm/pnpm.io · GitHub: dark logos on dark page",
+    "url": "https://github.com/user-attachments/assets/7b869b1d-7f31-45d6-8dbd-a3bae7309f1a",
+    "page": "https://github.com/pnpm/pnpm.io/issues/462"
+  },
+  {
+    "id": "blog-sioyek-dashed-curves",
+    "file": "blog-sioyek-dashed-curves.png",
+    "source": "github.com",
+    "hint": "line chart, thin dashed coloured lines on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: dashed curves, original",
+    "url": "https://user-images.githubusercontent.com/45428344/166134741-6c30fa28-f225-44f8-bdc2-a1dd68759b9f.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-galaxy-steps",
+    "file": "blog-sioyek-galaxy-steps.png",
+    "source": "github.com",
+    "hint": "step charts in blue and red on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: step charts, original",
+    "url": "https://user-images.githubusercontent.com/16892446/165103669-d982cdfb-5694-4855-9420-fd51f51afd31.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-matrix-blocks",
+    "file": "blog-sioyek-matrix-blocks.png",
+    "source": "github.com",
+    "hint": "dark matrix diagram with red, green and blue blocks",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: matrix diagram with kept colours",
+    "url": "https://user-images.githubusercontent.com/5160701/197388472-c9a501a9-8793-4815-a0a0-64e7ec3a5846.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-troll-skeleton",
+    "file": "blog-sioyek-troll-skeleton.png",
+    "source": "github.com",
+    "hint": "3D creature render and stick skeleton on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: render beside line drawing, original",
+    "url": "https://user-images.githubusercontent.com/1485355/160935347-49b04ef3-4557-433e-82ec-7c8e48fb493e.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-troll-skeleton-inverted",
+    "file": "blog-sioyek-troll-skeleton-inverted.png",
+    "source": "github.com",
+    "hint": "creature render turned pale on black",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: render inverted badly",
+    "url": "https://user-images.githubusercontent.com/1485355/160935421-b875b6cb-0150-4163-8aa6-ae718aa217fe.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-slack-tandem",
+    "file": "blog-slack-tandem.webp",
+    "source": "slack.engineering",
+    "hint": "flat illustration of people on a bicycle on white",
+    "title": "Building Dark Mode on Desktop | Engineering at Slack: team illustration on white",
+    "url": "https://slack.engineering/wp-content/uploads/sites/7/2020/05/1_N48fpqutpCqswRistXpymw.jpeg?w=380&h=250&crop=1",
+    "page": "https://slack.engineering/building-dark-mode-on-desktop/"
+  },
+  {
+    "id": "blog-snowplow-pipeline-dark",
+    "file": "blog-snowplow-pipeline-dark.png",
+    "source": "github.com",
+    "hint": "white shapes on dark page, connecting lines lost",
+    "title": "Some diagrams that have connections with black lines are unreadable when using the available darkmode · Issue #279 · snowplow/documentation · GitHub: pipeline diagram with lost lines",
+    "url": "https://user-images.githubusercontent.com/84782406/214585651-90ffb289-e052-4a09-9e8b-fb70bc489896.png",
+    "page": "https://github.com/snowplow/documentation/issues/279"
+  },
+  {
+    "id": "blog-storytellingwithdata-sketch-bars",
+    "file": "blog-storytellingwithdata-sketch-bars.webp",
+    "source": "storytellingwithdata.com",
+    "hint": "hand drawn bar charts on white and dark halves",
+    "title": "#SWDchallenge: design in light and dark: sketched bars in both themes",
+    "url": "https://images.squarespace-cdn.com/content/v1/55b6a6dce4b089e11621d3ed/1ad2b76c-a763-48fc-9c53-958dc150c233/Untitled+design+%283%29.png?format=2500w",
+    "page": "https://www.storytellingwithdata.com/blog/swdchallenge-design-in-light-and-dark"
+  },
+  {
+    "id": "blog-sumatrapdf-brown-book",
+    "file": "blog-sumatrapdf-brown-book.jpg",
+    "source": "github.com",
+    "hint": "PDF window, brown book render on white",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: book picture, original",
+    "url": "https://github.com/user-attachments/assets/cc184fcb-3fe4-4684-a9ed-837fe8416601",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-brown-book-inverted",
+    "file": "blog-sumatrapdf-brown-book-inverted.jpg",
+    "source": "github.com",
+    "hint": "dark PDF window, book turned pale blue",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: book picture inverted",
+    "url": "https://github.com/user-attachments/assets/18d007ce-82ba-439b-a766-45192124446a",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-circuit-versions",
+    "file": "blog-sumatrapdf-circuit-versions.png",
+    "source": "github.com",
+    "hint": "three panels of circuit diagrams, dark and original",
+    "title": "Smart inversion alongside dark theme distorting images/artwork in Sumatra 3.7 pre release · Issue #6313 · sumatrapdfreader/sumatrapdf · GitHub: circuits in two versions and original",
+    "url": "https://github.com/user-attachments/assets/c742e1da-07c3-41e0-bb37-747658ca0e18",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6313"
+  },
+  {
+    "id": "blog-sumatrapdf-colour-cube",
+    "file": "blog-sumatrapdf-colour-cube.png",
+    "source": "github.com",
+    "hint": "RGB cube on white beside its inverted copy on black",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: colour cube before and after",
+    "url": "https://github.com/user-attachments/assets/281e3419-aa68-4a81-923f-0033f5aab97f",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-hero-logos",
+    "file": "blog-sumatrapdf-hero-logos.png",
+    "source": "github.com",
+    "hint": "three flat hero logos on black, white and cream",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: logos with colours inverted and kept",
+    "url": "https://github.com/user-attachments/assets/2bf4f17a-6dba-457a-95b9-94a406e9e855",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-heroes-poster",
+    "file": "blog-sumatrapdf-heroes-poster.png",
+    "source": "github.com",
+    "hint": "greyscale poster art on a white page",
+    "title": "Invert colors wrongly changes some images too · Issue #6050 · sumatrapdfreader/sumatrapdf · GitHub: comic poster page, original",
+    "url": "https://github.com/user-attachments/assets/9d9c8341-b250-4c45-acaf-2a5d3e28a290",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6050"
+  },
+  {
+    "id": "blog-sumatrapdf-heroes-poster-inverted",
+    "file": "blog-sumatrapdf-heroes-poster-inverted.png",
+    "source": "github.com",
+    "hint": "greyscale poster as negative on black page",
+    "title": "Invert colors wrongly changes some images too · Issue #6050 · sumatrapdfreader/sumatrapdf · GitHub: comic poster inverted wrongly",
+    "url": "https://github.com/user-attachments/assets/6bbaff11-1fd4-4f60-9883-93e54ed29500",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6050"
+  },
+  {
+    "id": "blog-sumatrapdf-map-patch",
+    "file": "blog-sumatrapdf-map-patch.png",
+    "source": "github.com",
+    "hint": "dark map with one light uninverted rectangle",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: map with a split patch",
+    "url": "https://github.com/user-attachments/assets/d366b2d7-c689-41c7-85e0-92e7708d2d32",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-yellow-plan",
+    "file": "blog-sumatrapdf-yellow-plan.png",
+    "source": "github.com",
+    "hint": "black floor plan drawing on bright yellow",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: plan recoloured to yellow",
+    "url": "https://github.com/user-attachments/assets/4dd1f6b2-6240-4e65-b50b-92cf39e7548b",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-yellowed-scan",
+    "file": "blog-sumatrapdf-yellowed-scan.png",
+    "source": "github.com",
+    "hint": "yellowed Russian book scan above a cleaned copy",
+    "title": "Brightness-contrast · Issue #4788 · sumatrapdfreader/sumatrapdf · GitHub: yellowed paper scan",
+    "url": "https://github.com/user-attachments/assets/808ba98e-26fe-4d9c-9c4d-3dd19bb0c7d4",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/4788"
+  },
+  {
+    "id": "blog-unsung-hands-drawing",
+    "file": "blog-unsung-hands-drawing.png",
+    "source": "unsung.aresluna.org",
+    "hint": "phone with serif text and thin orange hand drawings",
+    "title": "Day for night – Unsung: text with line drawings",
+    "url": "https://unsung.aresluna.org/_media/day-for-night/8-framed.1088w.png",
+    "page": "https://unsung.aresluna.org/day-for-night/"
+  },
+  {
+    "id": "blog-unsung-typewriter-light",
+    "file": "blog-unsung-typewriter-light.png",
+    "source": "unsung.aresluna.org",
+    "hint": "phone with typewriter photo and orange line drawing",
+    "title": "Day for night – Unsung: typewriter page, light",
+    "url": "https://unsung.aresluna.org/_media/day-for-night/10-framed.1088w.png",
+    "page": "https://unsung.aresluna.org/day-for-night/"
+  },
+  {
+    "id": "blog-useyourloaf-pizza-inverts",
+    "file": "blog-useyourloaf-pizza-inverts.png",
+    "source": "useyourloaf.com",
+    "hint": "three pizza screens, middle one inverted to blue",
+    "title": "Accessibility Smart Invert: classic and smart invert",
+    "url": "https://useyourloaf.com/blog/accessibility-smart-invert/003@2x.png",
+    "page": "https://useyourloaf.com/blog/accessibility-smart-invert"
+  },
+  {
+    "id": "blog-verou-blog-light",
+    "file": "blog-verou-blog-light.png",
+    "source": "lea.verou.me",
+    "hint": "browser window with purple and teal bars, soft shadow",
+    "title": "Dark mode in 5 minutes, with inverted lightness variables • Lea Verou: light page with window shadow",
+    "url": "https://lea.verou.me/2021/03/inverted-lightness-variables/images/hsl-normal.png",
+    "page": "https://lea.verou.me/2021/03/inverted-lightness-variables/"
+  },
+  {
+    "id": "blog-vision6-social-icons",
+    "file": "blog-vision6-social-icons.png",
+    "source": "vision6.com.au",
+    "hint": "three social icons on black, one lost",
+    "title": "Email Dark Mode Tips You Can Implement in Less Than Five Minutes - Vision6: JPG, PNG and outlined icons",
+    "url": "https://www.vision6.com.au/wp-content/uploads/2022/09/06094405/JPG..png",
+    "page": "https://vision6.com.au/blog/email-dark-mode-tips-you-can-implement-in-less-than-five-minutes"
+  },
+  {
+    "id": "blog-webdev-closeview",
+    "file": "blog-webdev-closeview.png",
+    "source": "web.dev",
+    "hint": "one-bit black and white dialog box",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: CloseView control panel",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/closeview-mac-os-system-d5554c867b6af_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-webdev-gummy-worms",
+    "file": "blog-webdev-gummy-worms.png",
+    "source": "web.dev",
+    "hint": "bright multicolour sweets photo",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: sweets photo, full colour",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/regular-hero-image-light-28d9151fd34c3_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-webdev-worldwideweb",
+    "file": "blog-webdev-worldwideweb.png",
+    "source": "web.dev",
+    "hint": "greyscale desktop with many windows",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: first web browser screenshot",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/dark-white-webpage-the-b32b5ae575bbe_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-wicg-flower-worksheet",
+    "file": "blog-wicg-flower-worksheet.jpg",
+    "source": "github.com",
+    "hint": "worksheet with pink flower drawing and label boxes on white",
+    "title": "Add an invert filter that preserves colors · Issue #133 · WICG/proposals · GitHub: flower worksheet",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/Worksheet_-_External_parts_of_the_flower.jpg",
+    "page": "https://github.com/WICG/proposals/issues/133"
+  },
+  {
+    "id": "blog-wicg-pwa-logo",
+    "file": "blog-wicg-pwa-logo.png",
+    "source": "github.com",
+    "hint": "dark grey and purple letters, transparent",
+    "title": "Add an invert filter that preserves colors · Issue #133 · WICG/proposals · GitHub: PWA logo, dark letters",
+    "url": "https://raw.githubusercontent.com/webmaxru/progressive-web-apps-logo/master/pwalogo.svg",
+    "page": "https://github.com/WICG/proposals/issues/133"
+  },
+  {
+    "id": "blog-wikimedia-aerial-inverted",
+    "file": "blog-wikimedia-aerial-inverted.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "aerial photo in inverted colours, black border",
+    "title": "⚓ T403319 Image hue is inverted in dark mode: aerial photo inverted",
+    "url": "https://phab.wmfusercontent.org/file/data/bizlrjh3fp33le4h3umz/PHID-FILE-u23ydwpancns4i7xkpiz/Screenshot_2026-02-15_at_8.56.16%E2%80%AFPM.png",
+    "page": "https://phabricator.wikimedia.org/T403319"
+  },
+  {
+    "id": "blog-wikimedia-chelate-light",
+    "file": "blog-wikimedia-chelate-light.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "phone page with black molecule drawing on white",
+    "title": "⚓ T314536 Images with dark content and transparent background appear unreadable in Dark Mode: molecule drawing, light",
+    "url": "https://phab.wmfusercontent.org/file/data/7gawheqjqfmspafhxkgl/PHID-FILE-5j7eapt5ousuprza2nqj/Screenshot_20251110-121153.png",
+    "page": "https://phabricator.wikimedia.org/T314536"
+  },
+  {
+    "id": "blog-wikimedia-kanji-light",
+    "file": "blog-wikimedia-kanji-light.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "large black brush characters on white, radio buttons",
+    "title": "⚓ T391800 skin-invert-image stopped working on thumbnails: kanji image, light theme",
+    "url": "https://phab.wmfusercontent.org/file/data/nx7x563itrbwbbl7zfsu/PHID-FILE-i3asvpboaorsbkeot6gh/screenshot_38.png",
+    "page": "https://phabricator.wikimedia.org/T391800"
+  },
+  {
+    "id": "blog-wikimedia-math-dark",
+    "file": "blog-wikimedia-math-dark.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "article on dark slate, formula almost invisible",
+    "title": "⚓ T255038 Math formula display issues in the apps: formula lost on dark",
+    "url": "https://phab.wmfusercontent.org/file/data/zkzmfrrcysynggqt64cx/PHID-FILE-hrabofuno7p3tywgidte/Screenshot_20211121-110901.png",
+    "page": "https://phabricator.wikimedia.org/T255038"
+  },
+  {
+    "id": "blog-wikimedia-math-sepia",
+    "file": "blog-wikimedia-math-sepia.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "serif article with formula on cream",
+    "title": "⚓ T255038 Math formula display issues in the apps: formula in sepia theme",
+    "url": "https://phab.wmfusercontent.org/file/data/kf3lahzsgyonmihvbqpw/PHID-FILE-jv7kpd4hvesauschtsfx/Screenshot_20211121-110821.png",
+    "page": "https://phabricator.wikimedia.org/T255038"
+  },
+  {
+    "id": "blog-xrpl-diagram-recolour",
+    "file": "blog-xrpl-diagram-recolour.png",
+    "source": "xrpl.org",
+    "hint": "network diagram on white, inverted and recoloured",
+    "title": "Creating Diagrams: naive invert and recolour",
+    "url": "https://xrpl.org/assets/theme-aware-recolor.68323f1ec45ec1e18849308b65ca7b954b49db91d0d3c87496d136d69e502042.ac57e6ef.png",
+    "page": "https://xrpl.org/resources/contribute-documentation/creating-diagrams"
+  },
+  {
+    "id": "blog-zathura-book-cover-steps",
+    "file": "blog-zathura-book-cover-steps.png",
+    "source": "github.com",
+    "hint": "yellow book cover in steps to black",
+    "title": "HSL color invert support? · Issue #996 · pwmt/zathura · GitHub: cover recoloured by lightness",
+    "url": "https://github.com/user-attachments/assets/a8feea79-c8ae-4768-a802-91c1ee82e182",
+    "page": "https://github.com/pwmt/zathura/issues/996"
+  },
+  {
+    "id": "blog-zathura-gameboy-cover-steps",
+    "file": "blog-zathura-gameboy-cover-steps.png",
+    "source": "github.com",
+    "hint": "pixel art book cover in steps to dark",
+    "title": "HSL color invert support? · Issue #996 · pwmt/zathura · GitHub: pixel art cover recoloured",
+    "url": "https://github.com/user-attachments/assets/f27cd2a7-59eb-4f16-9d55-64ffa2428c8e",
+    "page": "https://github.com/pwmt/zathura/issues/996"
+  },
+  {
+    "id": "blog-zenn-matplotlib-light",
+    "file": "blog-zenn-matplotlib-light.png",
+    "source": "zenn.dev",
+    "hint": "matplotlib line plot with legend on white",
+    "title": "Matplotlibでダークモード対応の図をいい感じに作る: plot with outlines, light",
+    "url": "https://static.zenn.studio/user-upload/deployed-images/897d60807de55d1542e5bf3d.png?sha=843a218133a8f40535c616b2477c58028984b4fc",
+    "page": "https://zenn.dev/astropenguin/articles/30a8011bd361f9"
+  },
+  {
+    "id": "blog-zotero-brains-plate",
+    "file": "blog-zotero-brains-plate.png",
+    "source": "forums.zotero.org",
+    "hint": "white brain photos on a black plate, white page",
+    "title": "[Android] Colors of images in PDFs are inverted when in dark mode - Zotero Forums: brain plate, original",
+    "url": "https://s3.amazonaws.com/zotero.org/images/forums/u1905432/wbv6vqd5lwzq0rnx95jy.png",
+    "page": "https://forums.zotero.org/discussion/129328/android-colors-of-images-in-pdfs-are-inverted-when-in-dark-mode"
+  },
+  {
+    "id": "blog-zotero-brains-plate-inverted",
+    "file": "blog-zotero-brains-plate-inverted.png",
+    "source": "forums.zotero.org",
+    "hint": "dark app with the brain plate inverted",
+    "title": "[Android] Colors of images in PDFs are inverted when in dark mode - Zotero Forums: brain plate inverted",
+    "url": "https://s3.amazonaws.com/zotero.org/images/forums/u1905432/5qupb86zhrj8xqgm3d3i.png",
+    "page": "https://forums.zotero.org/discussion/129328/android-colors-of-images-in-pdfs-are-inverted-when-in-dark-mode"
+  },
+  {
     "id": "hn-50589784",
     "file": "hn-50589784.png",
     "source": "hn og:image",
@@ -214,6 +1294,734 @@
     "title": "Jev is probably Qwen3.5-35B-A3B",
     "url": "https://www.modaic.dev/blog/latency-doesnt-lie/latency_doesnt_lie_og.png",
     "page": "https://modaic.dev/blog/latency-doesnt-lie"
+  },
+  {
+    "id": "medium-8L_711tWW8tSuAZXI73-2Q",
+    "file": "medium-8L_711tWW8tSuAZXI73-2Q.webp",
+    "source": "medium.com",
+    "hint": "promo banner: saturated blue backdrop, white text and button, dark and light app screenshots",
+    "title": "Muzli banner: Designers' Secret Source",
+    "url": "https://miro.medium.com/v2/resize:fit:2000/format:webp/1*8L_711tWW8tSuAZXI73-2Q.png"
+  },
+  {
+    "id": "paper-chameleon-browser-fig6-inversion",
+    "file": "paper-chameleon-browser-fig6-inversion.png",
+    "source": "paper",
+    "hint": "web page thumbnails, light originals next to inverted versions",
+    "title": "Chameleon: A Color-Adaptive Web Browser for Mobile OLED Displays, Figure 6",
+    "url": "https://arxiv.org/pdf/1101.1240",
+    "page": "https://arxiv.org/abs/1101.1240"
+  },
+  {
+    "id": "paper-chameleon-browser-fig7-schemes",
+    "file": "paper-chameleon-browser-fig7-schemes.png",
+    "source": "paper",
+    "hint": "phone web page, light original and four recoloured versions",
+    "title": "Chameleon: A Color-Adaptive Web Browser for Mobile OLED Displays, Figure 7",
+    "url": "https://arxiv.org/pdf/1101.1240",
+    "page": "https://arxiv.org/abs/1101.1240"
+  },
+  {
+    "id": "paper-chameleon-vis-fig1-light",
+    "file": "paper-chameleon-vis-fig1-light.png",
+    "source": "paper",
+    "hint": "light chart panel on white, thin blue and orange lines, small axis text",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 1A",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig2-heatmap",
+    "file": "paper-chameleon-vis-fig2-heatmap.png",
+    "source": "paper",
+    "hint": "heatmap and three pie charts in purple and yellow on white",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 2",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig4-ios-colors",
+    "file": "paper-chameleon-vis-fig4-ios-colors.png",
+    "source": "paper",
+    "hint": "colour circle table, white first row, black rows below",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 4",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig5-android-card",
+    "file": "paper-chameleon-vis-fig5-android-card.png",
+    "source": "paper",
+    "hint": "bar chart card, light and two dark versions side by side",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 5",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig6-politics-light",
+    "file": "paper-chameleon-vis-fig6-politics-light.png",
+    "source": "paper",
+    "hint": "red and blue area charts on white, black text",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 6",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig6-superstore-light",
+    "file": "paper-chameleon-vis-fig6-superstore-light.png",
+    "source": "paper",
+    "hint": "small square charts grid on white, grey, green and red",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 6",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig6-weather-light",
+    "file": "paper-chameleon-vis-fig6-weather-light.png",
+    "source": "paper",
+    "hint": "calendar heatmap in blue and orange on white",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 6",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-chameleon-vis-fig9-stock-pies",
+    "file": "paper-chameleon-vis-fig9-stock-pies.png",
+    "source": "paper",
+    "hint": "candlestick chart above a grid of small pale pie charts on white",
+    "title": "Chameleon: Automated Color Palette Adaptation for Dark Mode Data Visualizations, Figure 9",
+    "url": "https://arxiv.org/pdf/2512.00516",
+    "page": "https://arxiv.org/abs/2512.00516"
+  },
+  {
+    "id": "paper-color-mappings-fig1-rainbow-map",
+    "file": "paper-color-mappings-fig1-rainbow-map.png",
+    "source": "paper",
+    "hint": "rainbow world heat map on white with colour bar",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 1",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig12-dark-map",
+    "file": "paper-color-mappings-fig12-dark-map.png",
+    "source": "paper",
+    "hint": "dark red and blue globe map on white, drop shadow border",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 12",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig13-cancer-pie",
+    "file": "paper-color-mappings-fig13-cancer-pie.png",
+    "source": "paper",
+    "hint": "pie chart on pale cyan background, many legend colours",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 13",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig2-bars",
+    "file": "paper-color-mappings-fig2-bars.png",
+    "source": "paper",
+    "hint": "grouped bar chart on white, patterned bars, coloured legend",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 2",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig2-climate-map",
+    "file": "paper-color-mappings-fig2-climate-map.png",
+    "source": "paper",
+    "hint": "world climate map, pale blue sea, small legend on white",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 2",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig2-confusion",
+    "file": "paper-color-mappings-fig2-confusion.png",
+    "source": "paper",
+    "hint": "dark blue confusion matrix on white, small labels, colour bar",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 2",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig2-grey-bars",
+    "file": "paper-color-mappings-fig2-grey-bars.png",
+    "source": "paper",
+    "hint": "bar chart with grey plot area on white, error bars",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 2",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-mappings-fig2-pie",
+    "file": "paper-color-mappings-fig2-pie.png",
+    "source": "paper",
+    "hint": "pie chart on white, red majority slice, legend on the right",
+    "title": "Extracting and Retargeting Color Mappings from Bitmap Images of Visualizations, Figure 2",
+    "url": "https://pub-0ba4292bf23b48ceaee7d83b310f091c.r2.dev/files/papers/2018-ExtractingColorMappings-TVCG.pdf",
+    "page": "https://idl.uw.edu/papers/extracting-color-mappings"
+  },
+  {
+    "id": "paper-color-transforms-fig2-oranges",
+    "file": "paper-color-transforms-fig2-oranges.jpg",
+    "source": "paper",
+    "hint": "photo of orange slices on flat bright blue",
+    "title": "Content-Aware Automated Parameter Tuning for Approximate Color Transforms, Figure 2",
+    "url": "https://arxiv.org/pdf/2007.00494",
+    "page": "https://arxiv.org/abs/2007.00494"
+  },
+  {
+    "id": "paper-color-transforms-fig2-white-cracks",
+    "file": "paper-color-transforms-fig2-white-cracks.jpg",
+    "source": "paper",
+    "hint": "near-white photo with dark branching cracks",
+    "title": "Content-Aware Automated Parameter Tuning for Approximate Color Transforms, Figure 2",
+    "url": "https://arxiv.org/pdf/2007.00494",
+    "page": "https://arxiv.org/abs/2007.00494"
+  },
+  {
+    "id": "paper-color-transforms-fig2-white-room",
+    "file": "paper-color-transforms-fig2-white-room.jpg",
+    "source": "paper",
+    "hint": "bright photo, person in white shirt in a white room",
+    "title": "Content-Aware Automated Parameter Tuning for Approximate Color Transforms, Figure 2",
+    "url": "https://arxiv.org/pdf/2007.00494",
+    "page": "https://arxiv.org/abs/2007.00494"
+  },
+  {
+    "id": "paper-color-transforms-fig3-chamber",
+    "file": "paper-color-transforms-fig3-chamber.jpg",
+    "source": "paper",
+    "hint": "photo of a white lab chamber with a paper sheet",
+    "title": "Content-Aware Automated Parameter Tuning for Approximate Color Transforms, Figure 3",
+    "url": "https://arxiv.org/pdf/2007.00494",
+    "page": "https://arxiv.org/abs/2007.00494"
+  },
+  {
+    "id": "paper-crayon-fig10-transforms",
+    "file": "paper-crayon-fig10-transforms.png",
+    "source": "paper",
+    "hint": "grid of small test photos on white, original and recoloured",
+    "title": "Crayon: Saving Power through Shape and Color Approximation on Next-Generation Displays, Figure 10",
+    "url": "https://people.csail.mit.edu/rinard/paper/eurosys16.crayon.pdf",
+    "page": "https://doi.org/10.1145/2901318.2901347"
+  },
+  {
+    "id": "paper-darkmode-android-fig1-play-store",
+    "file": "paper-darkmode-android-fig1-play-store.png",
+    "source": "paper",
+    "hint": "app store screenshot, light and dark mode side by side",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 1",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-darkmode-android-fig12-issues",
+    "file": "paper-darkmode-android-fig12-issues.png",
+    "source": "paper",
+    "hint": "dark and light app screenshots with orange callouts on white",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 12",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-darkmode-android-fig3-workflow",
+    "file": "paper-darkmode-android-fig3-workflow.png",
+    "source": "paper",
+    "hint": "workflow diagram on white, app icons and phone screenshots",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 3",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-darkmode-android-fig4-word-cloud",
+    "file": "paper-darkmode-android-fig4-word-cloud.png",
+    "source": "paper",
+    "hint": "word cloud, black text on white",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 4",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-darkmode-android-fig8-color-map",
+    "file": "paper-darkmode-android-fig8-color-map.png",
+    "source": "paper",
+    "hint": "Sankey diagram on white, pale coloured bands",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 8",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-darkmode-android-fig9-app-pairs",
+    "file": "paper-darkmode-android-fig9-app-pairs.png",
+    "source": "paper",
+    "hint": "two apps, light and dark screenshots on white",
+    "title": "A First Look at Dark Mode in Real-world Android Apps, Figure 9",
+    "url": "https://nzjohng.github.io/publications/papers/tosem2023.pdf",
+    "page": "https://doi.org/10.1145/3604607"
+  },
+  {
+    "id": "paper-day-night-fig1-retarget",
+    "file": "paper-day-night-fig1-retarget.jpg",
+    "source": "paper",
+    "hint": "waterfall photo in three brightness versions",
+    "title": "Simulating and compensating changes in appearance between day and night vision, Figure 1",
+    "url": "https://www.cl.cam.ac.uk/~rkm38/pdfs/wanat14lum_retargeting.pdf",
+    "page": "https://doi.org/10.1145/2601097.2601150"
+  },
+  {
+    "id": "paper-day-night-fig9-components",
+    "file": "paper-day-night-fig9-components.jpg",
+    "source": "paper",
+    "hint": "grid of book and colour chart photos, bright to dark",
+    "title": "Simulating and compensating changes in appearance between day and night vision, Figure 9",
+    "url": "https://www.cl.cam.ac.uk/~rkm38/pdfs/wanat14lum_retargeting.pdf",
+    "page": "https://doi.org/10.1145/2601097.2601150"
+  },
+  {
+    "id": "paper-energy-aware-fig1-architecture",
+    "file": "paper-energy-aware-fig1-architecture.png",
+    "source": "paper",
+    "hint": "network diagram on white, orange, yellow and green blocks",
+    "title": "Energy-aware Images: Reducing the energy consumption of OLED displays, Figure 1",
+    "url": "https://ceur-ws.org/Vol-3562/DemoPosters-short5.pdf",
+    "page": "https://ceur-ws.org/Vol-3562/"
+  },
+  {
+    "id": "paper-energy-aware-fig2-house",
+    "file": "paper-energy-aware-fig2-house.png",
+    "source": "paper",
+    "hint": "bright photo of a painted house, white sky",
+    "title": "Energy-aware Images: Reducing the energy consumption of OLED displays, Figure 2",
+    "url": "https://ceur-ws.org/Vol-3562/DemoPosters-short5.pdf",
+    "page": "https://ceur-ws.org/Vol-3562/"
+  },
+  {
+    "id": "paper-energy-aware-fig2-parrots",
+    "file": "paper-energy-aware-fig2-parrots.png",
+    "source": "paper",
+    "hint": "photo of two parrots, bright blurred background",
+    "title": "Energy-aware Images: Reducing the energy consumption of OLED displays, Figure 2",
+    "url": "https://ceur-ws.org/Vol-3562/DemoPosters-short5.pdf",
+    "page": "https://ceur-ws.org/Vol-3562/"
+  },
+  {
+    "id": "paper-gemma-fig3-dashboard",
+    "file": "paper-gemma-fig3-dashboard.png",
+    "source": "paper",
+    "hint": "dashboard on white, dark app screenshot, swatches and gauges",
+    "title": "GEMMA: Multi-objective Optimization of Energy Consumption of GUIs in Android Apps, Figure 3",
+    "url": "https://www.cs.wm.edu/~denys/pubs/ICSE'17-GEMMA-Tool-CRC.pdf",
+    "page": "https://doi.org/10.1109/icse-c.2017.10"
+  },
+  {
+    "id": "paper-gemma-fig4-pareto",
+    "file": "paper-gemma-fig4-pareto.png",
+    "source": "paper",
+    "hint": "3D scatter plot on white, pale grey planes, tooltip",
+    "title": "GEMMA: Multi-objective Optimization of Energy Consumption of GUIs in Android Apps, Figure 4",
+    "url": "https://www.cs.wm.edu/~denys/pubs/ICSE'17-GEMMA-Tool-CRC.pdf",
+    "page": "https://doi.org/10.1109/icse-c.2017.10"
+  },
+  {
+    "id": "paper-infocolorizer-fig1-four-option",
+    "file": "paper-infocolorizer-fig1-four-option.png",
+    "source": "paper",
+    "hint": "infographic on flat peach, four vivid petals with small text",
+    "title": "InfoColorizer: Interactive Recommendation of Color Palettes for Infographics, Figure 1",
+    "url": "https://arxiv.org/pdf/2102.02041",
+    "page": "https://arxiv.org/abs/2102.02041"
+  },
+  {
+    "id": "paper-infocolorizer-fig1-great-idea",
+    "file": "paper-infocolorizer-fig1-great-idea.png",
+    "source": "paper",
+    "hint": "flat infographic on white, light bulb and six coloured blobs",
+    "title": "InfoColorizer: Interactive Recommendation of Color Palettes for Infographics, Figure 1",
+    "url": "https://arxiv.org/pdf/2102.02041",
+    "page": "https://arxiv.org/abs/2102.02041"
+  },
+  {
+    "id": "paper-infocolorizer-fig1-timeline",
+    "file": "paper-infocolorizer-fig1-timeline.png",
+    "source": "paper",
+    "hint": "hand-drawn timeline infographic on beige",
+    "title": "InfoColorizer: Interactive Recommendation of Color Palettes for Infographics, Figure 1",
+    "url": "https://arxiv.org/pdf/2102.02041",
+    "page": "https://arxiv.org/abs/2102.02041"
+  },
+  {
+    "id": "paper-infocolorizer-fig2-steps",
+    "file": "paper-infocolorizer-fig2-steps.png",
+    "source": "paper",
+    "hint": "white step cards with soft shadows on pale grey gradient",
+    "title": "InfoColorizer: Interactive Recommendation of Color Palettes for Infographics, Figure 2",
+    "url": "https://arxiv.org/pdf/2102.02041",
+    "page": "https://arxiv.org/abs/2102.02041"
+  },
+  {
+    "id": "paper-infocolorizer-fig7-banners",
+    "file": "paper-infocolorizer-fig7-banners.png",
+    "source": "paper",
+    "hint": "orange and cyan banners with dark labels on grey gradient",
+    "title": "InfoColorizer: Interactive Recommendation of Color Palettes for Infographics, Figure 7",
+    "url": "https://arxiv.org/pdf/2102.02041",
+    "page": "https://arxiv.org/abs/2102.02041"
+  },
+  {
+    "id": "paper-iris-fig1-free-trial",
+    "file": "paper-iris-fig1-free-trial.jpg",
+    "source": "paper",
+    "hint": "app promo, wallpaper collage above white with pink text",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 1",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-iris-fig1-location",
+    "file": "paper-iris-fig1-location.png",
+    "source": "paper",
+    "hint": "permission dialog on white, very pale button text",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 1",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-iris-fig6-hue-wheel",
+    "file": "paper-iris-fig6-hue-wheel.jpg",
+    "source": "paper",
+    "hint": "hue ring on white with grey sectors",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 6",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-iris-fig9-app-list",
+    "file": "paper-iris-fig9-app-list.png",
+    "source": "paper",
+    "hint": "app list screenshot, white rows, colour icons, black bars",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 9",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-iris-fig9-cyan-text",
+    "file": "paper-iris-fig9-cyan-text.png",
+    "source": "paper",
+    "hint": "dark text on flat light cyan, purple heading",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 9",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-iris-fig9-settings",
+    "file": "paper-iris-fig9-settings.png",
+    "source": "paper",
+    "hint": "settings screen on near-white, brown and grey text",
+    "title": "Automated and Context-Aware Repair of Color-Related Accessibility Issues for Android Apps, Figure 9",
+    "url": "https://arxiv.org/pdf/2308.09029",
+    "page": "https://arxiv.org/abs/2308.09029"
+  },
+  {
+    "id": "paper-multipalette-fig2-palette-extract",
+    "file": "paper-multipalette-fig2-palette-extract.png",
+    "source": "paper",
+    "hint": "flow diagram on light grey, pale cyan design samples",
+    "title": "Color Recommendation for Vector Graphic Documents based on Multi-Palette Representation, Figure 2",
+    "url": "https://arxiv.org/pdf/2209.10820",
+    "page": "https://arxiv.org/abs/2209.10820"
+  },
+  {
+    "id": "paper-multipalette-fig4-interface",
+    "file": "paper-multipalette-fig4-interface.png",
+    "source": "paper",
+    "hint": "design tool on off-white, vivid poster thumbnails",
+    "title": "Color Recommendation for Vector Graphic Documents based on Multi-Palette Representation, Figure 4",
+    "url": "https://arxiv.org/pdf/2209.10820",
+    "page": "https://arxiv.org/abs/2209.10820"
+  },
+  {
+    "id": "paper-multipalette-fig7-hues",
+    "file": "paper-multipalette-fig7-hues.png",
+    "source": "paper",
+    "hint": "orange and green bar chart on white, coloured axis labels",
+    "title": "Color Recommendation for Vector Graphic Documents based on Multi-Palette Representation, Figure 7",
+    "url": "https://arxiv.org/pdf/2209.10820",
+    "page": "https://arxiv.org/abs/2209.10820"
+  },
+  {
+    "id": "paper-multipalette-fig8-results",
+    "file": "paper-multipalette-fig8-results.png",
+    "source": "paper",
+    "hint": "grid of poster designs and palette swatches on white",
+    "title": "Color Recommendation for Vector Graphic Documents based on Multi-Palette Representation, Figure 8",
+    "url": "https://arxiv.org/pdf/2209.10820",
+    "page": "https://arxiv.org/abs/2209.10820"
+  },
+  {
+    "id": "paper-nyx-fig5-bookstore",
+    "file": "paper-nyx-fig5-bookstore.png",
+    "source": "paper",
+    "hint": "bookstore web page, light half and black recoloured half",
+    "title": "Making Web Applications More Energy Efficient for OLED Smartphones, Figure 5",
+    "url": "https://viterbi-web.usc.edu/~halfond/papers/li14icse.pdf",
+    "page": "https://doi.org/10.1145/2568225.2568321"
+  },
+  {
+    "id": "paper-oled-contrast-fig1-framework",
+    "file": "paper-oled-contrast-fig1-framework.png",
+    "source": "paper",
+    "hint": "diagram on white with grey and colour photo thumbnails",
+    "title": "Unsupervised Deep Contrast Enhancement with Power Constraint for OLED Displays, Figure 1",
+    "url": "https://arxiv.org/pdf/1905.05916",
+    "page": "https://arxiv.org/abs/1905.05916"
+  },
+  {
+    "id": "paper-oled-contrast-fig3-tree",
+    "file": "paper-oled-contrast-fig3-tree.png",
+    "source": "paper",
+    "hint": "greyscale photo grid on white, light to darker",
+    "title": "Unsupervised Deep Contrast Enhancement with Power Constraint for OLED Displays, Figure 3",
+    "url": "https://arxiv.org/pdf/1905.05916",
+    "page": "https://arxiv.org/abs/1905.05916"
+  },
+  {
+    "id": "paper-oled-contrast-fig6-lapse",
+    "file": "paper-oled-contrast-fig6-lapse.png",
+    "source": "paper",
+    "hint": "photo grid on white, inputs and darkened versions",
+    "title": "Unsupervised Deep Contrast Enhancement with Power Constraint for OLED Displays, Figure 6",
+    "url": "https://arxiv.org/pdf/1905.05916",
+    "page": "https://arxiv.org/abs/1905.05916"
+  },
+  {
+    "id": "paper-oled-sid-fig1-framework",
+    "file": "paper-oled-sid-fig1-framework.png",
+    "source": "paper",
+    "hint": "block diagram on white, blue outlines, dashed groups",
+    "title": "Image Analysis-Based Perceptual Quality-Retaining Power Saving for OLED Display, Figure 1",
+    "url": "https://sid.org/Portals/sid/Files/SID-Digest/docs/P-115.pdf",
+    "page": "https://sid.org/Portals/sid/Files/SID-Digest/docs/P-115.pdf"
+  },
+  {
+    "id": "paper-oled-sid-fig2-lavender",
+    "file": "paper-oled-sid-fig2-lavender.jpg",
+    "source": "paper",
+    "hint": "lavender field photo, original and power-saving halves",
+    "title": "Image Analysis-Based Perceptual Quality-Retaining Power Saving for OLED Display, Figure 2",
+    "url": "https://sid.org/Portals/sid/Files/SID-Digest/docs/P-115.pdf",
+    "page": "https://sid.org/Portals/sid/Files/SID-Digest/docs/P-115.pdf"
+  },
+  {
+    "id": "paper-palette-recolor-fig2-gui",
+    "file": "paper-palette-recolor-fig2-gui.png",
+    "source": "paper",
+    "hint": "city photo beside a white panel with hue ring and swatches",
+    "title": "Palette-based Photo Recoloring, Figure 2",
+    "url": "https://gfx.cs.princeton.edu/pubs/Chang_2015_PPR/chang2015-palette_small.pdf",
+    "page": "https://pixl.cs.princeton.edu/pubs/Chang_2015_PPR/index.php"
+  },
+  {
+    "id": "paper-palette-recolor-fig3-cat",
+    "file": "paper-palette-recolor-fig3-cat.png",
+    "source": "paper",
+    "hint": "photo of an orange and white cat against a pale wall",
+    "title": "Palette-based Photo Recoloring, Figure 3",
+    "url": "https://gfx.cs.princeton.edu/pubs/Chang_2015_PPR/chang2015-palette_small.pdf",
+    "page": "https://pixl.cs.princeton.edu/pubs/Chang_2015_PPR/index.php"
+  },
+  {
+    "id": "paper-palette-recolor-fig8-moon",
+    "file": "paper-palette-recolor-fig8-moon.png",
+    "source": "paper",
+    "hint": "illustration, girl on a moon, pale cyan watercolour",
+    "title": "Palette-based Photo Recoloring, Figure 8",
+    "url": "https://gfx.cs.princeton.edu/pubs/Chang_2015_PPR/chang2015-palette_small.pdf",
+    "page": "https://pixl.cs.princeton.edu/pubs/Chang_2015_PPR/index.php"
+  },
+  {
+    "id": "paper-palette-recolor-fig9-sunflower",
+    "file": "paper-palette-recolor-fig9-sunflower.png",
+    "source": "paper",
+    "hint": "photo of a red sunflower, pale blurred background",
+    "title": "Palette-based Photo Recoloring, Figure 9",
+    "url": "https://gfx.cs.princeton.edu/pubs/Chang_2015_PPR/chang2015-palette_small.pdf",
+    "page": "https://pixl.cs.princeton.edu/pubs/Chang_2015_PPR/index.php"
+  },
+  {
+    "id": "paper-parvai-fig5-kitchen",
+    "file": "paper-parvai-fig5-kitchen.png",
+    "source": "paper",
+    "hint": "3D game screenshot, white kitchen cabinets",
+    "title": "PARVAI - HVS Aware Adaptive Display Power Management for Mobile Games, Figure 5",
+    "url": "https://www.comp.nus.edu.sg/~bhojan/papers/parvai14.pdf",
+    "page": "https://doi.org/10.1109/icmu.2014.6799052"
+  },
+  {
+    "id": "paper-polarity-fig1-bar-light",
+    "file": "paper-polarity-fig1-bar-light.png",
+    "source": "paper",
+    "hint": "dark blue bar chart, light grey plot area on white",
+    "title": "Dark Mode or Light Mode? Exploring the Impact of Contrast Polarity on Visualization Performance Between Age Groups, Figure 1",
+    "url": "https://arxiv.org/pdf/2409.10841",
+    "page": "https://arxiv.org/abs/2409.10841"
+  },
+  {
+    "id": "paper-polarity-fig1-line-dark",
+    "file": "paper-polarity-fig1-line-dark.png",
+    "source": "paper",
+    "hint": "thin blue line chart on near-black, already dark",
+    "title": "Dark Mode or Light Mode? Exploring the Impact of Contrast Polarity on Visualization Performance Between Age Groups, Figure 1",
+    "url": "https://arxiv.org/pdf/2409.10841",
+    "page": "https://arxiv.org/abs/2409.10841"
+  },
+  {
+    "id": "paper-power-rgb-fig1-blocks",
+    "file": "paper-power-rgb-fig1-blocks.jpg",
+    "source": "paper",
+    "hint": "block diagram on white, blue boxes with white text",
+    "title": "A Methodology for Extracting Power-Efficient and Contrast Enhanced RGB Images, Figure 1",
+    "url": "https://www.mdpi.com/1424-8220/22/4/1461/pdf",
+    "page": "https://www.mdpi.com/1424-8220/22/4/1461"
+  },
+  {
+    "id": "paper-power-rgb-fig2-car",
+    "file": "paper-power-rgb-fig2-car.jpg",
+    "source": "paper",
+    "hint": "photo of an old blue car, white wall behind",
+    "title": "A Methodology for Extracting Power-Efficient and Contrast Enhanced RGB Images, Figure 2",
+    "url": "https://www.mdpi.com/1424-8220/22/4/1461/pdf",
+    "page": "https://www.mdpi.com/1424-8220/22/4/1461"
+  },
+  {
+    "id": "paper-rhodopsin-fig4-dark-pies",
+    "file": "paper-rhodopsin-fig4-dark-pies.png",
+    "source": "paper",
+    "hint": "two pie charts on dark grey, white labels, already dark",
+    "title": "\"My Rhodopsin!\": Why Adding Dark Mode to Journals Could Make Us All Better Astronomers, Figure 4",
+    "url": "https://arxiv.org/pdf/2203.16546",
+    "page": "https://arxiv.org/abs/2203.16546"
+  },
+  {
+    "id": "paper-screen-content-fig10-wireframe",
+    "file": "paper-screen-content-fig10-wireframe.jpg",
+    "source": "paper",
+    "hint": "coloured wireframe on a vivid rainbow gradient",
+    "title": "Screen Content Image Segmentation Using Robust Regression and Sparse Decomposition, Figure 10",
+    "url": "https://arxiv.org/pdf/1607.02547",
+    "page": "https://arxiv.org/abs/1607.02547"
+  },
+  {
+    "id": "paper-screen-content-fig6-clock",
+    "file": "paper-screen-content-fig6-clock.png",
+    "source": "paper",
+    "hint": "clock screenshot beside two black and white masks",
+    "title": "Screen Content Image Segmentation Using Robust Regression and Sparse Decomposition, Figure 6",
+    "url": "https://arxiv.org/pdf/1607.02547",
+    "page": "https://arxiv.org/abs/1607.02547"
+  },
+  {
+    "id": "paper-screen-content-fig7-slide",
+    "file": "paper-screen-content-fig7-slide.jpg",
+    "source": "paper",
+    "hint": "text on pale grey with a soft grey ring",
+    "title": "Screen Content Image Segmentation Using Robust Regression and Sparse Decomposition, Figure 7",
+    "url": "https://arxiv.org/pdf/1607.02547",
+    "page": "https://arxiv.org/abs/1607.02547"
+  },
+  {
+    "id": "paper-smartnight-fig1-bars",
+    "file": "paper-smartnight-fig1-bars.png",
+    "source": "paper",
+    "hint": "grouped bar chart on white, four colours, boxed legend",
+    "title": "SmartNight: Turning Off the Lights on Android, Figure 1",
+    "url": "https://arxiv.org/pdf/1905.08367",
+    "page": "https://arxiv.org/abs/1905.08367"
+  },
+  {
+    "id": "paper-smartnight-fig3-lines",
+    "file": "paper-smartnight-fig3-lines.png",
+    "source": "paper",
+    "hint": "dashed line chart with markers on white, boxed legend",
+    "title": "SmartNight: Turning Off the Lights on Android, Figure 3",
+    "url": "https://arxiv.org/pdf/1905.08367",
+    "page": "https://arxiv.org/abs/1905.08367"
+  },
+  {
+    "id": "paper-sprweb-fig1-orange-site",
+    "file": "paper-sprweb-fig1-orange-site.png",
+    "source": "paper",
+    "hint": "web page, text on pale pink, orange header",
+    "title": "SPRWeb: Preserving Subjective Responses to Website Colour Schemes through Automatic Recolouring, Figure 1",
+    "url": "https://kgajos.seas.harvard.edu/papers/flatla13sprweb.pdf",
+    "page": "https://doi.org/10.1145/2470654.2481283"
+  },
+  {
+    "id": "paper-sprweb-fig7-dark-site",
+    "file": "paper-sprweb-fig7-dark-site.png",
+    "source": "paper",
+    "hint": "black web page with white content cards, cyan menu",
+    "title": "SPRWeb: Preserving Subjective Responses to Website Colour Schemes through Automatic Recolouring, Figure 7",
+    "url": "https://kgajos.seas.harvard.edu/papers/flatla13sprweb.pdf",
+    "page": "https://doi.org/10.1145/2470654.2481283"
+  },
+  {
+    "id": "paper-sprweb-fig7-teal-site",
+    "file": "paper-sprweb-fig7-teal-site.png",
+    "source": "paper",
+    "hint": "blog page, pale cyan cards on teal",
+    "title": "SPRWeb: Preserving Subjective Responses to Website Colour Schemes through Automatic Recolouring, Figure 7",
+    "url": "https://kgajos.seas.harvard.edu/papers/flatla13sprweb.pdf",
+    "page": "https://doi.org/10.1145/2470654.2481283"
+  },
+  {
+    "id": "paper-webcolor-fig1-grip",
+    "file": "paper-webcolor-fig1-grip.png",
+    "source": "paper",
+    "hint": "shop page on white, product photo, yellow cookie notice",
+    "title": "Generative Colorization of Structured Mobile Web Pages, Figure 1",
+    "url": "https://arxiv.org/pdf/2212.11541",
+    "page": "https://arxiv.org/abs/2212.11541"
+  },
+  {
+    "id": "paper-webcolor-fig4-burner",
+    "file": "paper-webcolor-fig4-burner.png",
+    "source": "paper",
+    "hint": "shop page on pale grey, metal product photo, blue header",
+    "title": "Generative Colorization of Structured Mobile Web Pages, Figure 4",
+    "url": "https://arxiv.org/pdf/2212.11541",
+    "page": "https://arxiv.org/abs/2212.11541"
+  },
+  {
+    "id": "paper-webcolor-fig4-sunglasses",
+    "file": "paper-webcolor-fig4-sunglasses.png",
+    "source": "paper",
+    "hint": "shop page on white, cut-out sunglasses, orange banner",
+    "title": "Generative Colorization of Structured Mobile Web Pages, Figure 4",
+    "url": "https://arxiv.org/pdf/2212.11541",
+    "page": "https://arxiv.org/abs/2212.11541"
+  },
+  {
+    "id": "paper-webcolor-supp-fig4-camera",
+    "file": "paper-webcolor-supp-fig4-camera.png",
+    "source": "paper",
+    "hint": "shop page on white, silver and black camera cut-out",
+    "title": "Generative Colorization of Structured Mobile Web Pages, Supplement Figure 4",
+    "url": "https://arxiv.org/pdf/2212.11541",
+    "page": "https://arxiv.org/abs/2212.11541"
+  },
+  {
+    "id": "paper-webcolor-supp-fig5-doodle",
+    "file": "paper-webcolor-supp-fig5-doodle.png",
+    "source": "paper",
+    "hint": "shop page on white, blue doodle book cover",
+    "title": "Generative Colorization of Structured Mobile Web Pages, Supplement Figure 5",
+    "url": "https://arxiv.org/pdf/2212.11541",
+    "page": "https://arxiv.org/abs/2212.11541"
   },
   {
     "id": "reddit-AbstractArt-1ydtlpi",
