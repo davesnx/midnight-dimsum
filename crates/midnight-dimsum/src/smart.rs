@@ -19,6 +19,7 @@ use crate::color::{
     srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
+use crate::elevation::{Rules, adjust, panels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
 use crate::surfaces::nearest;
@@ -276,7 +277,7 @@ fn colour(lab: &Lab, i: usize) -> [f64; 3] {
     [lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64]
 }
 
-fn dist(x: [f64; 3], y: [f64; 3]) -> f64 {
+pub(crate) fn dist(x: [f64; 3], y: [f64; 3]) -> f64 {
     ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt()
 }
 
@@ -745,8 +746,25 @@ pub enum Layer {
     Contrast,
 }
 
-/// The `v006` transform, or `v008` with [`Layer::Contrast`].
-pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer) -> Output {
+/// The output of an inverted surface of colour `paper` (toe OKLab), as
+/// linear RGB.
+fn surface_out(layer: Layer, paper: [f64; 3], ctx: &Context, ip: &InvertParams) -> [f64; 3] {
+    match layer {
+        Layer::Oklab => invert_pixel(paper, paper, false, ctx, ip),
+        Layer::Contrast => crate::contrast_invert::invert_pixel(
+            oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(clamp01),
+            paper,
+            paper,
+            false,
+            ctx,
+            ip,
+        ),
+    }
+}
+
+/// The `v006` transform, or `v008` with [`Layer::Contrast`]; `rules`
+/// adds flat shading and raised panels (`v0061`, `v0081`).
+pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: Rules) -> Output {
     let (light_share, level) = white_level(p, ctx, None);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
@@ -839,7 +857,39 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer) -> Outpu
             (out.r[i], out.g[i], out.b[i]) = (inv.r[i], inv.g[i], inv.b[i]);
             share += 1.0;
         }
-        let out = unmix(p, &out, &label, &c, &cell, &ctx3, &ip);
+        let paper_at = |k: usize| [0, 1, 2].map(|q| c.paper[q][k] as f64);
+        let out = if rules.on() {
+            let pan = panels(&c, &invert);
+            let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
+            let mode_out: Vec<[f64; 3]> = pan
+                .mode
+                .iter()
+                .map(|&m| surface_out(layer, m, &ctx3, &ip))
+                .collect();
+            let fit = |v: [f64; 3], k: usize, shading: Option<[f64; 3]>| {
+                adjust(v, pan.cell[k], shading, &pan, &mode_out, &rules, lum3)
+            };
+            let shading = |i: usize| {
+                let (k, v) = (cell[i], colour(lab, i));
+                (c.kind[k] == Kind::Surface || dist(v, paper_at(k)) <= 2.0 * SMOOTH).then_some(v)
+            };
+            for i in (0..n).filter(|&i| label[i] != NONE) {
+                let v = [out.r[i], out.g[i], out.b[i]].map(f64::from);
+                let v = fit(v, cell[i], shading(i));
+                (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
+            }
+            let paper_out = |k: usize| {
+                fit(
+                    surface_out(layer, paper_at(k), &ctx3, &ip),
+                    k,
+                    Some(paper_at(k)),
+                )
+            };
+            unmix(p, &out, &label, &c, &cell, paper_out)
+        } else {
+            let paper_out = |k: usize| invert_pixel(paper_at(k), paper_at(k), false, &ctx3, &ip);
+            unmix(p, &out, &label, &c, &cell, paper_out)
+        };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
             planes: out,
@@ -863,15 +913,15 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer) -> Outpu
 /// the same mix of the inverted surface and that neighbour's output. Stroke
 /// edges keep their weight, and a rim between inverted paper and a dimmed
 /// fill lies between the two. Surface pixels of inverted surfaces, and
-/// pixels with no inverted pixel near, keep `out`.
+/// pixels with no inverted pixel near, keep `out`. `paper_out` is the
+/// output of the local surface colour of a mask cell (linear RGB).
 fn unmix(
     p: &Planes,
     out: &Planes,
     label: &[u32],
     c: &Confidence,
     cell: &[usize],
-    ctx: &Context,
-    ip: &InvertParams,
+    paper_out: impl Fn(usize) -> [f64; 3],
 ) -> Planes {
     let (w, h) = (p.width as usize, p.height as usize);
     let srgb = |q: &Planes, i: usize| [q.r[i], q.g[i], q.b[i]].map(|v| linear_to_srgb(v as f64));
@@ -898,7 +948,7 @@ fn unmix(
         };
         let paper = [0, 1, 2].map(|q| c.paper[q][k] as f64);
         let paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(linear_to_srgb);
-        let paper_out = invert_pixel(paper, paper, false, ctx, ip).map(linear_to_srgb);
+        let paper_out = paper_out(k).map(linear_to_srgb);
         let si = srgb(p, i);
         let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
         let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();

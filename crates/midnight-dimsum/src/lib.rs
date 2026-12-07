@@ -28,6 +28,8 @@ pub mod context;
 #[doc(hidden)]
 pub mod contrast_invert;
 #[doc(hidden)]
+pub mod elevation;
+#[doc(hidden)]
 pub mod image;
 #[doc(hidden)]
 pub mod mask;

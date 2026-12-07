@@ -16,7 +16,9 @@ use crate::image::{Planes, Rgba};
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use crate::elevation::Rules;
 use crate::mask::{Lab, Region, RegionStats};
+use crate::smart::{Layer, smart};
 
 /// The transforms of `TRANSFORMS` in the bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,12 +54,17 @@ pub enum Transform {
     Whole,
     /// v0.0.6: smart invert (confidence map, one decision per surface).
     V006,
+    /// v0.0.6-1: v0.0.6 with flat shading and raised light panels
+    /// (`crate::elevation`).
+    V0061,
     /// v0.0.8: v0.0.6 with contrast-preserving inversion as its invert layer.
     V008,
+    /// v0.0.8-1: v0.0.8 with flat shading and raised light panels.
+    V0081,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 16] = [
+    pub const ALL: [Transform; 18] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -73,7 +80,9 @@ impl Transform {
         Transform::InvertAll,
         Transform::Whole,
         Transform::V006,
+        Transform::V0061,
         Transform::V008,
+        Transform::V0081,
     ];
 
     /// The id used by the bench.
@@ -94,7 +103,9 @@ impl Transform {
             Transform::InvertAll => "invertAll",
             Transform::Whole => "whole",
             Transform::V006 => "v006",
+            Transform::V0061 => "v0061",
             Transform::V008 => "v008",
+            Transform::V0081 => "v0081",
         }
     }
 
@@ -320,8 +331,10 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
             out.note = Some(Note::Whole { inverted, page });
             out
         }
-        Transform::V006 => crate::smart::smart(p, ctx, cache(), crate::smart::Layer::Oklab),
-        Transform::V008 => crate::smart::smart(p, ctx, cache(), crate::smart::Layer::Contrast),
+        Transform::V006 => smart(p, ctx, cache(), Layer::Oklab, Rules::OFF),
+        Transform::V0061 => smart(p, ctx, cache(), Layer::Oklab, Rules::default()),
+        Transform::V008 => smart(p, ctx, cache(), Layer::Contrast, Rules::OFF),
+        Transform::V0081 => smart(p, ctx, cache(), Layer::Contrast, Rules::default()),
     }
 }
 
