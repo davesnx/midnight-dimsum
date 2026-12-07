@@ -23,7 +23,8 @@ use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
 use crate::surfaces::nearest;
 use crate::transforms::{
-    Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, dim, text_invert_context, white_level,
+    Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, dim, keep_weight, text_invert_context,
+    white_level,
 };
 
 /// Largest OKLab step (central difference) and second difference between
@@ -55,7 +56,9 @@ pub const SURFACE_TOP: f64 = 0.35;
 pub const CONTENT_FLOOR: f64 = 0.8;
 /// An inverted surface is dimmed when the surfaces next to it (sharing an
 /// outline) that stay dimmed are larger than this share of it: one drawing
-/// would get two treatments.
+/// would get two treatments. A flat, strongly coloured neighbour smaller
+/// than a neutral surface (a bar on a chart's page) counts less (see
+/// `held`): it keeps its look next to the inverted page.
 pub const COLLAPSE: f64 = 0.25;
 
 /// Size of the second run of layer 1, as a share of the mask size (not a
@@ -624,12 +627,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     let lab = cache.lab;
     let mut scratch = DimScratch::default();
     let mut dimmed = Planes::default();
-    let mut size = vec![0usize; c.surfaces];
-    for (k, &o) in c.owner.iter().enumerate() {
-        if c.kind[k] == Kind::Surface {
-            size[o as usize] += 1;
-        }
-    }
+    let fill = fills(&c);
     loop {
         let (label, ink) = labels(&c, &invert, &cell, lab, w, h);
         let mut inv = Planes::default();
@@ -674,13 +672,13 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
         }
         let collapsed: Vec<usize> = (0..c.surfaces)
             .filter(|&s| {
-                let held: usize = c.adjacent[s]
+                let against: f64 = c.adjacent[s]
                     .iter()
                     .map(|&t| t as usize)
                     .filter(|&t| !invert[t])
-                    .map(|t| size[t])
+                    .map(|t| held(&fill[s], &fill[t]))
                     .sum();
-                invert[s] && held as f64 > dp.collapse * size[s] as f64
+                invert[s] && against > dp.collapse * fill[s].size as f64
             })
             .collect();
         if !collapsed.is_empty() {
@@ -708,6 +706,55 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
             }),
         };
     }
+}
+
+/// A surface's area and colour, for [`COLLAPSE`].
+struct Fill {
+    /// Surface pixels at the mask size.
+    size: usize,
+    /// `keep_weight` of the chroma of its mean colour: 0 neutral, 1 strong.
+    colour: f64,
+    /// Its colours lie within half of [`INK_STEP`] of their mean (root mean
+    /// square): one flat fill, not a texture.
+    flat: bool,
+}
+
+fn fills(c: &Confidence) -> Vec<Fill> {
+    let surface = |k: usize| (c.kind[k] == Kind::Surface).then(|| (k, c.owner[k] as usize));
+    let at = |k: usize| [0, 1, 2].map(|q| c.paper[q][k] as f64);
+    let mut size = vec![0usize; c.surfaces];
+    let mut sum = vec![[0f64; 3]; c.surfaces];
+    for (k, s) in (0..c.owner.len()).filter_map(surface) {
+        size[s] += 1;
+        let v = at(k);
+        (0..3).for_each(|q| sum[s][q] += v[q]);
+    }
+    let mean: Vec<[f64; 3]> = (0..c.surfaces)
+        .map(|s| sum[s].map(|v| v / size[s].max(1) as f64))
+        .collect();
+    let mut spread = vec![0f64; c.surfaces];
+    for (k, s) in (0..c.owner.len()).filter_map(surface) {
+        spread[s] += dist(at(k), mean[s]).powi(2);
+    }
+    (0..c.surfaces)
+        .map(|s| Fill {
+            size: size[s],
+            colour: keep_weight(mean[s][1].hypot(mean[s][2])),
+            flat: (spread[s] / size[s].max(1) as f64).sqrt() <= INK_STEP / 2.0,
+        })
+        .collect()
+}
+
+/// How much of dimmed surface `t` counts against inverting its neighbour
+/// `s` ([`COLLAPSE`]): all of it, less its colour when it is a flat
+/// coloured fill smaller than `s` and `s` is neutral (a bar on a page).
+fn held(s: &Fill, t: &Fill) -> f64 {
+    let figure = if t.flat && t.size < s.size {
+        t.colour * (1.0 - s.colour)
+    } else {
+        0.0
+    };
+    t.size as f64 * (1.0 - figure)
 }
 
 /// Per full-size pixel: the inverted surface it belongs to (or `NONE`), and

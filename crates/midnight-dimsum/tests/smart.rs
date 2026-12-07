@@ -332,3 +332,102 @@ fn red_text_on_white_stays_red_and_readable() {
     let contrast = (text + 0.05) / (paper + 0.05);
     assert!(contrast > 3.0, "contrast {contrast}: {:?}", out.at(tx, ty));
 }
+
+/// OKLab hue in degrees and chroma of a linear RGB colour.
+fn hue(rgb: [f64; 3]) -> (f64, f64) {
+    let [_, a, b] = linear_to_oklab(rgb[0], rgb[1], rgb[2]);
+    (b.atan2(a).to_degrees(), a.hypot(b))
+}
+
+/// A bar chart: black text above and below, saturated green and red bars
+/// standing on a black axis, on white. Without `text`, the same number of
+/// ink pixels form one black block instead (the same colours, so the same
+/// dim), and nothing on the page is text.
+fn chart(text: bool) -> (Img, Vec<(u32, u32)>) {
+    let (w, h) = (320, 240);
+    let green = [30, 150, 60];
+    let red = [200, 50, 40];
+    let bars = [
+        (40, 80, 90),
+        (100, 140, 110),
+        (160, 200, 100),
+        (220, 260, 120),
+    ];
+    let bar = move |x: u32, y: u32| {
+        bars.iter()
+            .enumerate()
+            .find(|&(_, &(x0, x1, top))| x >= x0 && x < x1 && y >= top && y < 220)
+            .map(|(k, _)| if k % 2 == 0 { green } else { red })
+    };
+    let words = |x: u32, y: u32| is_text(x, y, 0, w, 0, 90) || is_text(x, y, 0, w, 222, h);
+    let count = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| words(x, y))
+        .count() as u32;
+    let block = |x: u32, y: u32| y * w + x < count;
+    let img = Img::new(w, h, |x, y| {
+        let ink = if text { words(x, y) } else { block(x, y) };
+        if let Some(c) = bar(x, y) {
+            c
+        } else if ink || (220..222).contains(&y) && (20..300).contains(&x) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let centres = bars
+        .iter()
+        .map(|&(x0, x1, top)| ((x0 + x1) / 2, (top + 220) / 2))
+        .collect();
+    (img, centres)
+}
+
+#[test]
+fn a_chart_inverts_its_page_and_keeps_its_bars() {
+    let (img, centres) = chart(true);
+    let (tx, ty) = text_pixel(&img, INK);
+    let (out, inverted) = img.run();
+    let (reference, none) = chart(false).0.run();
+    assert_eq!(none, 0.0, "the chart without text is dimmed whole");
+    assert!(inverted > 0.3, "inverted share {inverted}");
+    let (paper, text) = (out.lum(300, 100), out.lum(tx, ty));
+    assert!(paper < 0.01, "paper {:?}", out.at(300, 100));
+    assert!(text > 5.0 * paper + 0.05, "text {:?}", out.at(tx, ty));
+    for (x, y) in centres {
+        let (h0, _) = hue(img.linear(x, y));
+        let (h1, c1) = hue(out.linear(x, y));
+        assert!((h1 - h0).abs() < 15.0, "bar at {x}: hue {h0} -> {h1}");
+        assert!(c1 > 0.03, "bar at {x}: chroma {c1}, {:?}", out.at(x, y));
+        assert!(
+            out.lum(x, y) <= reference.lum(x, y) + 1e-3,
+            "bar at {x}: {:?}, dimmed whole {:?}",
+            out.at(x, y),
+            reference.at(x, y)
+        );
+    }
+}
+
+#[test]
+fn white_next_to_a_large_black_fill_gets_one_treatment() {
+    let (w, h) = (320, 240);
+    let fill = |x: u32, y: u32| (150..300).contains(&x) && (20..220).contains(&y);
+    let outline = |x: u32, y: u32| (147..303).contains(&x) && (17..223).contains(&y) && !fill(x, y);
+    let img = Img::new(w, h, |x, y| {
+        if fill(x, y) {
+            [10, 10, 10]
+        } else if outline(x, y) || x < 130 && is_text(x, y, 0, 130, 0, h) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let (out, _) = img.run();
+    let (white, black) = (out.lum(140, 120), out.lum(225, 120));
+    let (lo, hi) = (white.min(black), white.max(black));
+    assert!(
+        hi > 4.0 * lo + 0.02,
+        "white {:?} and black {:?} merged",
+        out.at(140, 120),
+        out.at(225, 120)
+    );
+}
