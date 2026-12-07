@@ -621,3 +621,53 @@ fn white_inside_a_hatched_shape_takes_the_colour_of_its_card() {
         }
     }
 }
+
+#[test]
+fn a_dark_disc_on_an_inverted_page_stays_visible() {
+    let (w, h) = (1200, 900);
+    let discs = [
+        (250, 600, 45, [12, 12, 12]),
+        (450, 650, 40, [4, 9, 29]),
+        (650, 580, 50, [57, 10, 42]),
+    ];
+    let red = [200, 50, 40];
+    let bar = |x: u32, y: u32| (850..1000).contains(&x) && (450..820).contains(&y);
+    let disc = |x: u32, y: u32| {
+        discs.iter().find_map(|&(cx, cy, r, c)| {
+            let (dx, dy) = (x as i64 - cx as i64, y as i64 - cy as i64);
+            (dx * dx + dy * dy <= (r * r) as i64).then_some(c)
+        })
+    };
+    let img = Img::new(w, h, |x, y| {
+        if let Some(c) = disc(x, y) {
+            c
+        } else if bar(x, y) {
+            red
+        } else if is_text(x, y, 0, w, 0, 400) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.5, "{t:?}: inverted share {inverted}");
+        let page = out.lum(1100, 500);
+        assert!(page < 0.01, "{t:?}: page {:?}", out.at(1100, 500));
+        for &(x, y, _, c) in &discs {
+            let contrast = ratio(out.lum(x, y), page);
+            assert!(
+                contrast > 3.0,
+                "{t:?}: disc {c:?} -> {:?}, contrast {contrast}",
+                out.at(x, y)
+            );
+        }
+        let (x, y) = (925, 635);
+        assert!(
+            out.lum(x, y) < 0.5 * img.lum(x, y),
+            "{t:?}: bar {:?} not dimmed",
+            out.at(x, y)
+        );
+    }
+}

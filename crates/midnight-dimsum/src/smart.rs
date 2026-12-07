@@ -7,7 +7,9 @@
 //! 3. [`decide`] and [`smart`]: one decision per surface (with its content):
 //!    inverted when its confidence is above [`INVERT`], unless inverting
 //!    makes it brighter than dimming or splits a drawing ([`COLLAPSE`]).
-//!    Everything else gets the v0.0.4 dim.
+//!    Everything else gets the v0.0.4 dim, except a plain fill that dimming
+//!    would hide on the inverted surface around it: that fill is a mark on
+//!    the surface and is inverted as its content ([`FILL_CONTRAST`]).
 //!
 //! When the layers are unsure, the result is dimmed, never a negative.
 
@@ -61,6 +63,18 @@ pub const CONTENT_FLOOR: f64 = 0.8;
 /// than a neutral surface (a bar on a chart's page) counts less (see
 /// `held`): it keeps its look next to the inverted page.
 pub const COLLAPSE: f64 = 0.25;
+/// Least WCAG contrast ratio a dimmed plain fill (flat, [`PLAIN`], clear
+/// of photo and the image border) keeps against the larger inverted
+/// surface it lies on. A fill that had at least this against that surface
+/// and would keep less is content of the surface instead: a dark shape on
+/// an inverted page turns light, as a smaller one of its colour does. A
+/// fill that meets other surfaces along more than [`COLLAPSE`] of its
+/// outline is part of a drawing and stays dimmed.
+pub const FILL_CONTRAST: f64 = 1.25;
+/// Highest mean confidence (that it carries content) of a plain fill for
+/// [`FILL_CONTRAST`]: a fill this unsure is a shape, not a panel or a
+/// picture with content of its own.
+pub const PLAIN: f64 = 0.3;
 
 /// Size of the second run of layer 1, as a share of the mask size (not a
 /// threshold: where the two runs disagree, confidence is 0).
@@ -804,7 +818,8 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     let ctx3 = text_invert_context(ctx, white_y);
     let c = confidence(p, cache.img, &ConfidenceParams::default());
     let dp = DecideParams::default();
-    let mut invert = decide(&c, &dp);
+    let decided = decide(&c, &dp);
+    let mut invert = decided.clone();
     let ip = InvertParams::default();
     let (w, h) = (p.width as usize, p.height as usize);
     let (sw, sh) = (c.width, c.height);
@@ -817,8 +832,11 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     let mut scratch = DimScratch::default();
     let mut dimmed = Planes::default();
     let fill = fills(&c);
+    let mut host = vec![NONE; c.surfaces];
+    let mut eff = c.clone();
+    let mut rim = None;
     loop {
-        let (label, ink) = labels(&c, &invert, &fill, &cell, lab, w, h);
+        let (label, ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -831,7 +849,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 continue;
             }
             let k = cell[i];
-            let paper = [0, 1, 2].map(|q| c.paper[q][k] as f64);
+            let paper = [0, 1, 2].map(|q| eff.paper[q][k] as f64);
             let rgb = match layer {
                 Layer::Oklab => invert_pixel(colour(lab, i), paper, ink[i], &ctx3, &ip),
                 Layer::Contrast => crate::contrast_invert::invert_pixel(
@@ -864,12 +882,21 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         let r = dim(p, &ctx3, opt, &mut scratch, &mut dimmed);
         let lum = |q: &Planes, i: usize| ctx3.lum(q.r[i] as f64, q.g[i] as f64, q.b[i] as f64);
         let (mut li, mut ld) = (vec![0f64; c.surfaces], vec![0f64; c.surfaces]);
+        let mut shown = vec![(0f64, 0usize); c.surfaces];
         for i in 0..n {
             let k = cell[i];
-            if label[i] != NONE && c.kind[k] == Kind::Surface {
+            if eff.kind[k] != Kind::Surface {
+                continue;
+            }
+            let o = &mut shown[eff.owner[k] as usize];
+            if label[i] != NONE {
                 li[label[i] as usize] += lum(&inv, i);
                 ld[label[i] as usize] += lum(&dimmed, i);
+                o.0 += lum(&inv, i);
+            } else {
+                o.0 += lum(&dimmed, i);
             }
+            o.1 += 1;
         }
         let brighter: Vec<usize> = (0..c.surfaces)
             .filter(|&s| invert[s] && li[s] > ld[s])
@@ -880,7 +907,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         }
         let collapsed: Vec<usize> = (0..c.surfaces)
             .filter(|&s| {
-                let against: f64 = c.adjacent[s]
+                let against: f64 = eff.adjacent[s]
                     .iter()
                     .map(|&t| t as usize)
                     .filter(|&t| !invert[t])
@@ -893,16 +920,34 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             collapsed.into_iter().for_each(|s| invert[s] = false);
             continue;
         }
+        let shown: Vec<f64> = shown.iter().map(|&(v, k)| v / k.max(1) as f64).collect();
+        let lum_of = |v: [f64; 3]| {
+            let rgb = oklab_to_linear(toe_inv(v[0]), v[1], v[2]).map(clamp01);
+            ctx3.lum(rgb[0], rgb[1], rgb[2])
+        };
+        let rims = rim.get_or_insert_with(|| rims(&c));
+        let lost = |t: usize, s: usize| {
+            let (a, b) = (fill[t].mean, fill[s].mean);
+            contrast(shown[t], shown[s]) < FILL_CONTRAST
+                && contrast(lum_of(a), lum_of(b)) >= FILL_CONTRAST
+        };
+        let next = hosts(rims, &invert, &fill, &host, lost);
+        if next != host {
+            host = next;
+            eff = absorb(&c, &host, &fill);
+            invert.clone_from(&decided);
+            continue;
+        }
         let mut out = dimmed;
         let mut share = 0f64;
         for i in (0..n).filter(|&i| label[i] != NONE) {
             (out.r[i], out.g[i], out.b[i]) = (inv.r[i], inv.g[i], inv.b[i]);
             share += 1.0;
         }
-        let paper_at = |k: usize| [0, 1, 2].map(|q| c.paper[q][k] as f64);
+        let paper_at = |k: usize| [0, 1, 2].map(|q| eff.paper[q][k] as f64);
         let out = if rules.on() {
-            let pan = panels(&c, &invert);
-            let (px, shade) = pixels(&pan, &c, &cell, &label, lab, w);
+            let pan = panels(&eff, &invert);
+            let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
             let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
             let mode_out: Vec<[f64; 3]> = pan
                 .mode
@@ -916,7 +961,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 let (k, v) = (cell[i], colour(lab, i));
                 let own = px[i] != NONE && dist(v, pan.mode[px[i] as usize]) <= 2.0 * SMOOTH;
                 let near = dist(v, paper_at(k)) <= 2.0 * SMOOTH;
-                (c.kind[k] == Kind::Surface || shade[i] || own || near).then_some(v)
+                (eff.kind[k] == Kind::Surface || shade[i] || own || near).then_some(v)
             };
             for i in (0..n).filter(|&i| label[i] != NONE) {
                 let v = [out.r[i], out.g[i], out.b[i]].map(f64::from);
@@ -931,13 +976,13 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                     Some(paper_at(k)),
                 )
             };
-            unmix(p, &out, &label, &c, &cell, paper_out)
+            unmix(p, &out, &label, &eff, &cell, paper_out)
         } else {
             let paper_out = |i: usize| {
                 let k = cell[i];
                 invert_pixel(paper_at(k), paper_at(k), false, &ctx3, &ip)
             };
-            unmix(p, &out, &label, &c, &cell, paper_out)
+            unmix(p, &out, &label, &eff, &cell, paper_out)
         };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
@@ -1031,7 +1076,7 @@ fn unmix(
     res
 }
 
-/// A surface's area and colour, for [`COLLAPSE`].
+/// A surface's area and colour, for [`COLLAPSE`] and [`FILL_CONTRAST`].
 struct Fill {
     /// Surface pixels at the mask size.
     size: usize,
@@ -1042,6 +1087,11 @@ struct Fill {
     flat: bool,
     /// Mean colour of its surface pixels (toe OKLab).
     mean: [f64; 3],
+    /// Some of its surface pixels touch photo or the image border: it is
+    /// not a shape drawn on the surfaces around it.
+    open: bool,
+    /// Mean confidence of its pixels, content included.
+    conf: f64,
 }
 
 fn fills(c: &Confidence) -> Vec<Fill> {
@@ -1058,8 +1108,18 @@ fn fills(c: &Confidence) -> Vec<Fill> {
         .map(|s| sum[s].map(|v| v / size[s].max(1) as f64))
         .collect();
     let mut spread = vec![0f64; c.surfaces];
-    for (k, s) in (0..c.owner.len()).filter_map(surface) {
+    let mut open = vec![false; c.surfaces];
+    let n = c.owner.len();
+    let mut conf = vec![(0f64, 0usize); c.surfaces];
+    for k in (0..n).filter(|&k| c.owner[k] != NONE) {
+        let o = &mut conf[c.owner[k] as usize];
+        (o.0, o.1) = (o.0 + c.conf[k] as f64, o.1 + 1);
+    }
+    for (k, s) in (0..n).filter_map(surface) {
         spread[s] += dist(at(k), mean[s]).powi(2);
+        open[s] |= neighbours(k, c.width, n)
+            .into_iter()
+            .any(|(inside, j)| !inside || c.kind[j] == Kind::Photo);
     }
     (0..c.surfaces)
         .map(|s| Fill {
@@ -1067,8 +1127,168 @@ fn fills(c: &Confidence) -> Vec<Fill> {
             colour: keep_weight(mean[s][1].hypot(mean[s][2])),
             flat: (spread[s] / size[s].max(1) as f64).sqrt() <= INK_STEP / 2.0,
             mean: mean[s],
+            open: open[s],
+            conf: conf[s].0 / conf[s].1.max(1) as f64,
         })
         .collect()
+}
+
+/// Surface outlines at the mask size: per surface, the pixels off surfaces
+/// within [`THIN`] of it (its rim); per such pixel, the surfaces within
+/// [`THIN`] of it (`near`, from `start`).
+struct Rims {
+    rim: Vec<Vec<u32>>,
+    start: Vec<usize>,
+    near: Vec<u32>,
+}
+
+impl Rims {
+    fn near(&self, k: u32) -> &[u32] {
+        &self.near[self.start[k as usize]..self.start[k as usize + 1]]
+    }
+}
+
+fn rims(c: &Confidence) -> Rims {
+    let (w, h) = (c.width, c.height);
+    let mut rim = vec![Vec::new(); c.surfaces];
+    let (mut start, mut near) = (vec![0usize; w * h + 1], Vec::new());
+    for k in 0..w * h {
+        if c.kind[k] != Kind::Surface {
+            let (x, y) = (k % w, k / w);
+            let from = near.len();
+            for yy in y.saturating_sub(THIN)..(y + THIN + 1).min(h) {
+                for j in yy * w + x.saturating_sub(THIN)..yy * w + (x + THIN + 1).min(w) {
+                    if c.kind[j] == Kind::Surface && !near[from..].contains(&c.owner[j]) {
+                        near.push(c.owner[j]);
+                        rim[c.owner[j] as usize].push(k as u32);
+                    }
+                }
+            }
+        }
+        start[k + 1] = near.len();
+    }
+    Rims { rim, start, near }
+}
+
+/// Per surface, the inverted surface it is a mark on, or `NONE`: a plain
+/// fill ([`PLAIN`], flat, not [`Fill::open`]) on a larger inverted surface
+/// whose contrast with it was `lost` when dimmed (of those, the one along
+/// most of its rim). A fill is part of a drawing, and stays dimmed with
+/// it, when more than [`COLLAPSE`] of its rim where surfaces meet lies near
+/// other surfaces (not its host, nor fills on it). A fill keeps its `held`
+/// host: should the host be dimmed after all, the fill is dimmed with it
+/// as before.
+fn hosts(
+    rims: &Rims,
+    invert: &[bool],
+    fill: &[Fill],
+    held: &[u32],
+    lost: impl Fn(usize, usize) -> bool,
+) -> Vec<u32> {
+    let plain =
+        |t: usize| held[t] == NONE && fill[t].conf <= PLAIN && fill[t].flat && !fill[t].open;
+    let fits = |t: usize, s: usize| invert[s] && fill[t].size < fill[s].size && lost(t, s);
+    let mut host = held.to_vec();
+    for t in (0..host.len()).filter(|&t| plain(t)) {
+        let mut along = std::collections::HashMap::<u32, usize>::new();
+        for &k in &rims.rim[t] {
+            for &s in rims.near(k).iter().filter(|&&s| s as usize != t) {
+                if fits(t, s as usize) {
+                    *along.entry(s).or_default() += 1;
+                }
+            }
+        }
+        if let Some((&s, _)) = along
+            .iter()
+            .max_by_key(|&(&s, &k)| (k, std::cmp::Reverse(s)))
+        {
+            host[t] = s;
+        }
+    }
+    loop {
+        let parted: Vec<usize> = (0..host.len())
+            .filter(|&t| held[t] == NONE && host[t] != NONE)
+            .filter(|&t| {
+                let s = host[t];
+                let other = |u: u32| u as usize != t && u != s && host[u as usize] != s;
+                let (mut met, mut against) = (0usize, 0usize);
+                for &k in rims.rim[t].iter().filter(|&&k| rims.near(k).len() > 1) {
+                    met += 1;
+                    against += usize::from(rims.near(k).iter().any(|&u| other(u)));
+                }
+                against as f64 > COLLAPSE * met as f64
+            })
+            .collect();
+        if parted.is_empty() {
+            return host;
+        }
+        parted.into_iter().for_each(|t| host[t] = NONE);
+    }
+}
+
+/// WCAG contrast ratio of two luminances.
+fn contrast(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `c` with each surface that has a `host` turned into content of it. Near
+/// those fills, content takes its paper and ink again as [`classify`] does
+/// with the remaining surfaces.
+fn absorb(c: &Confidence, host: &[u32], fill: &[Fill]) -> Confidence {
+    let (w, h, n) = (c.width, c.height, c.owner.len());
+    let mut e = c.clone();
+    let mut moved = vec![0f32; n];
+    for k in 0..n {
+        let o = c.owner[k];
+        if o != NONE && host[o as usize] != NONE {
+            e.kind[k] = Kind::Content;
+            e.owner[k] = host[o as usize];
+            moved[k] = 1.0;
+        }
+    }
+    let radius = 3 * THIN;
+    let near = box_blur(&moved, w, h, radius);
+    let on: Vec<f32> = e
+        .kind
+        .iter()
+        .map(|&k| f32::from(k == Kind::Surface))
+        .collect();
+    let weight = box_blur(&on, w, h, radius);
+    let blurred = [0, 1, 2].map(|q| {
+        let m: Vec<f32> = c.paper[q].iter().zip(&on).map(|(&v, &m)| v * m).collect();
+        box_blur(&m, w, h, radius)
+    });
+    let r = THIN as isize;
+    for k in (0..n).filter(|&k| near[k] > 0.0 && e.kind[k] == Kind::Content) {
+        let local = if weight[k] > 0.01 {
+            [0, 1, 2].map(|q| (blurred[q][k] / weight[k]) as f64)
+        } else {
+            fill[e.owner[k] as usize].mean
+        };
+        (0..3).for_each(|q| e.paper[q][k] = local[q] as f32);
+        let (x, y) = ((k % w) as isize, (k / w) as isize);
+        e.ink[k] = (-r..=r).all(|dy| {
+            (-r..=r).all(|dx| {
+                let (xx, yy) = (x + dx, y + dy);
+                let outside = xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize;
+                outside || {
+                    let j = yy as usize * w + xx as usize;
+                    let at = [0, 1, 2].map(|q| c.paper[q][j] as f64);
+                    e.kind[j] != Kind::Surface || dist(at, local) <= INK_STEP / 2.0
+                }
+            })
+        });
+    }
+    let kept = |s: &u32| host[*s as usize] == NONE;
+    for (t, a) in e.adjacent.iter_mut().enumerate() {
+        if host[t] == NONE {
+            a.retain(kept);
+        } else {
+            a.clear();
+        }
+    }
+    e.touches.iter_mut().for_each(|t| t.retain(kept));
+    e
 }
 
 /// How much of dimmed surface `t` counts against inverting its neighbour
