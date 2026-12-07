@@ -6,6 +6,7 @@
 //! The JS computes in f64 (`Math`) and stores in `Float32Array`. Do the same
 //! here: f64 maths, f32 storage, or the output drifts.
 
+use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
 pub fn srgb_to_linear(c: f64) -> f64 {
@@ -160,6 +161,114 @@ pub fn oklab_to_linear_clipped(l: f64, a: f64, b: f64) -> [f64; 3] {
         }
     }
     oklab_to_linear(l, a * lo, b * lo).map(clamp01)
+}
+
+const HUE_BINS: usize = 4096;
+
+static SATURATION: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    (0..=HUE_BINS)
+        .map(|i| {
+            let (b, a) = (i as f64 * TAU / HUE_BINS as f64).sin_cos();
+            let (mut lo, mut hi) = (0.0, 2.0);
+            for _ in 0..30 {
+                let mid = (lo + hi) / 2.0;
+                if oklab_to_linear(1.0, mid * a, mid * b)
+                    .iter()
+                    .all(|&c| c >= 0.0)
+                {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            lo
+        })
+        .collect()
+});
+
+// `Gamut::max_chroma` above the cusp ports the Halley step of
+// `find_gamut_intersection` from <https://bottosson.github.io/posts/gamutclipping/>.
+//
+// Copyright (c) 2021 Björn Ottosson
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+pub(crate) struct Gamut {
+    k: [f64; 3],
+    s: f64,
+    cusp: f64,
+    room: f64,
+}
+
+impl Gamut {
+    pub(crate) fn of(l: f64, a: f64, b: f64) -> Gamut {
+        let c = a.hypot(b);
+        let (a, b) = (a / c, b / c);
+        let table = &*SATURATION;
+        let u = b.atan2(a).rem_euclid(TAU) / TAU * HUE_BINS as f64;
+        let i = (u as usize).min(HUE_BINS - 1);
+        let s = table[i] + (u - i as f64) * (table[i + 1] - table[i]);
+        let [r, g, bl] = oklab_to_linear(1.0, s * a, s * b);
+        let mut gamut = Gamut {
+            k: [
+                0.3963377774 * a + 0.2158037573 * b,
+                -0.1055613458 * a - 0.0638541728 * b,
+                -0.0894841775 * a - 1.291485548 * b,
+            ],
+            s,
+            cusp: (1.0 / r.max(g).max(bl)).cbrt(),
+            room: 0.0,
+        };
+        gamut.room = gamut.max_chroma(l).max(c);
+        gamut
+    }
+
+    pub(crate) fn gain(&self, l2: f64) -> f64 {
+        (self.max_chroma(l2) / self.room).min(1.0)
+    }
+
+    fn max_chroma(&self, l: f64) -> f64 {
+        const RGB: [[f64; 3]; 3] = [
+            [4.0767416621, -3.3077115913, 0.2309699292],
+            [-1.2684380046, 2.6097574011, -0.3413193965],
+            [-0.0041960863, -0.7034186147, 1.707614701],
+        ];
+        let (k, cusp) = (self.k, self.cusp);
+        let l = clamp01(l);
+        if l <= cusp {
+            return self.s * l;
+        }
+        let mut t = self.s * cusp * (1.0 - l) / (1.0 - cusp);
+        for _ in 0..3 {
+            let x = k.map(|k| l + t * k);
+            let f0 = x.map(|x| x * x * x);
+            let f1 = [0, 1, 2].map(|j| 3.0 * k[j] * x[j] * x[j]);
+            let f2 = [0, 1, 2].map(|j| 6.0 * k[j] * k[j] * x[j]);
+            let dot = |w: &[f64; 3], f: [f64; 3]| w[0] * f[0] + w[1] * f[1] + w[2] * f[2];
+            let step = RGB.iter().map(|w| {
+                let (r, r1, r2) = (dot(w, f0) - 1.0, dot(w, f1), dot(w, f2));
+                let u = r1 / (r1 * r1 - 0.5 * r * r2);
+                if u >= 0.0 { -r * u } else { f64::MAX }
+            });
+            t += step.fold(f64::MAX, f64::min);
+        }
+        t
+    }
 }
 
 /// JS `clamp01`: NaN passes through, like `x < 0 ? 0 : x > 1 ? 1 : x`.

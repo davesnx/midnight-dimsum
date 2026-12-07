@@ -227,3 +227,23 @@ fn v008_inverts_a_page_and_keeps_a_light_blue_band_blue() {
         at(120, 64)
     );
 }
+
+/// OKLab hue in degrees of linear RGB.
+fn oklab_hue(rgb: [f64; 3]) -> f64 {
+    let [_, a, b] = linear_to_oklab(rgb[0], rgb[1], rgb[2]);
+    b.atan2(a).to_degrees()
+}
+
+#[test]
+fn ink_keeps_its_oklab_hue() {
+    let ctx = page_context();
+    let p = InvertParams::default();
+    let paper = lab(linear([255, 255, 255]));
+    for c in [[0, 0, 255], [0, 0, 0x40], [0x1a, 0x23, 0x7e], [0x40, 0, 0]] {
+        let rgb = linear(c);
+        let out = invert_pixel(rgb, lab(rgb), paper, true, &ctx, &p);
+        let d = (oklab_hue(out) - oklab_hue(rgb)).abs();
+        let d = d.min(360.0 - d);
+        assert!(d < 3.0, "{c:?}: hue moves {d:.1} degrees, to {out:?}");
+    }
+}

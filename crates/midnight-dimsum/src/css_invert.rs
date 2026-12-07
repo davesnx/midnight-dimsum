@@ -29,7 +29,7 @@
 
 use crate::color::{clamp01, linear_to_srgb, luminance, oklab_to_linear, srgb_to_linear, toe_inv};
 use crate::context::Context;
-use crate::contrast_invert::{place, position};
+use crate::contrast_invert::{level, position, with_luminance};
 use crate::smart::InvertParams;
 
 /// Luminance part of the `hueRotate` matrix (§9.6).
@@ -92,7 +92,7 @@ pub fn filter_linear(rgb: [f64; 3]) -> [f64; 3] {
 /// Layer 2 of `v009`: one pixel (`rgb` linear, `lab` its toe OKLab) of an
 /// inverted surface, as linear RGB. The CSS filter gives the colour (HSL
 /// hue and saturation) and, as a position on the WCAG contrast scale, the
-/// level; [`place`] fits that level into the surface or content range and
+/// level; [`level`] fits that level into the surface or content range and
 /// the page range, as in `v008`.
 pub fn invert_pixel(
     rgb: [f64; 3],
@@ -105,7 +105,7 @@ pub fn invert_pixel(
     let css = filter_linear(rgb);
     let [r, g, b] = css;
     let plain = position(luminance(r, g, b));
-    place(css, plain, lab, paper, ink, ctx, p)
+    with_luminance(css, level(plain, lab, paper, ink, ctx, p))
 }
 
 /// [`invert_pixel`] of a surface of colour `paper` (toe OKLab).

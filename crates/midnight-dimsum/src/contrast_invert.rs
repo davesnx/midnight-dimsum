@@ -7,7 +7,8 @@
 //! `(Y1 + 0.05) / (Y2 + 0.05)` of any two colours is the same after
 //! inversion, and then finds the colour with the same HSL hue and saturation
 //! (HSL of encoded sRGB) whose luminance is `f(Y)`, by bisection on HSL
-//! lightness.
+//! lightness ([`invert`]). HSL hue is not perceived hue (blue turns purple),
+//! so `v008` keeps the OKLab hue instead ([`with_luminance_oklab`]).
 //!
 //! On the WCAG contrast scale ([`position`]) `f` is a reflection, so the
 //! page mapping in [`invert_pixel`] scales that scale onto the range from
@@ -16,7 +17,8 @@
 //! pairs.
 
 use crate::color::{
-    clamp01, linear_to_srgb, luminance, oklab_to_linear, smoothstep, srgb_to_linear, toe_inv,
+    Gamut, clamp01, linear_to_oklab, linear_to_srgb, luminance, oklab_to_linear,
+    oklab_to_linear_clipped, smoothstep, srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
 use crate::smart::InvertParams;
@@ -92,6 +94,31 @@ pub fn with_luminance(rgb: [f64; 3], y: f64) -> [f64; 3] {
     hsl_linear(h, s, (lo + hi) / 2.0)
 }
 
+/// The colour with the OKLab hue of `rgb` (linear) whose relative luminance
+/// is `y`, by bisection on OKLab lightness. Its chroma shrinks as the gamut
+/// at the new lightness has less room than at the old one, as in `v006`,
+/// and never grows.
+pub fn with_luminance_oklab(rgb: [f64; 3], y: f64) -> [f64; 3] {
+    let [r, g, b] = rgb.map(clamp01);
+    let [l, a, b] = linear_to_oklab(r, g, b);
+    let gamut = (a.hypot(b) > 0.0).then(|| Gamut::of(l, a, b));
+    let at = |l2: f64| {
+        let k = gamut.as_ref().map_or(0.0, |g| g.gain(l2));
+        oklab_to_linear_clipped(l2, k * a, k * b)
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..BISECT {
+        let mid = (lo + hi) / 2.0;
+        let [r, g, b] = at(mid);
+        if luminance(r, g, b) > y {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    at((lo + hi) / 2.0)
+}
+
 /// The article's `invertCP` on linear RGB: black becomes white, white
 /// black, and the WCAG contrast ratio of any two inverted colours is kept.
 pub fn invert(rgb: [f64; 3]) -> [f64; 3] {
@@ -110,7 +137,8 @@ fn lab_luminance(lab: [f64; 3]) -> f64 {
 /// `surface_top`) or, for ink (`ink` and far from `paper`), the content
 /// range (at least `content_floor`), like `v006`; that position is then
 /// placed between the page background (0) and the page text (1) on the same
-/// scale.
+/// scale ([`level`]), and the pixel keeps its OKLab hue
+/// ([`with_luminance_oklab`]).
 pub fn invert_pixel(
     rgb: [f64; 3],
     lab: [f64; 3],
@@ -121,22 +149,20 @@ pub fn invert_pixel(
 ) -> [f64; 3] {
     let [r, g, b] = rgb;
     let plain = position(invert_luminance(luminance(r, g, b)));
-    place(rgb, plain, lab, paper, ink, ctx, p)
+    with_luminance_oklab(rgb, level(plain, lab, paper, ink, ctx, p))
 }
 
 /// The page mapping of [`invert_pixel`]: position `plain` on the WCAG
 /// contrast scale takes the surface or content range and is placed between
-/// the page background and the page text; the result has the HSL hue and
-/// saturation of `colour` (linear RGB).
-pub fn place(
-    colour: [f64; 3],
+/// the page background and the page text; returns that relative luminance.
+pub fn level(
     plain: f64,
     lab: [f64; 3],
     paper: [f64; 3],
     ink: bool,
     ctx: &Context,
     p: &InvertParams,
-) -> [f64; 3] {
+) -> f64 {
     let surface = plain.min(p.surface_top);
     let content = plain.max(p.content_floor);
     let d = (0..3)
@@ -147,5 +173,5 @@ pub fn place(
     let t = clamp01(surface + w * (content - surface));
     let lo = position(lab_luminance(ctx.bg_lab));
     let hi = position(lab_luminance(ctx.text_lab));
-    with_luminance(colour, luminance_at(lo + t * (hi - lo)))
+    luminance_at(lo + t * (hi - lo))
 }

@@ -1,8 +1,10 @@
 //! The `v006` transform (smart invert) on synthetic images, through the
 //! public API.
 
-use midnight_dimsum::color::{DECODE, linear_to_oklab, luminance};
-use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::color::{DECODE, linear_to_oklab, luminance, oklab_to_linear, toe};
+use midnight_dimsum::context::Context;
+use midnight_dimsum::smart::{InvertParams, invert_pixel};
+use midnight_dimsum::{Job, Note, Rgb8, Rgba, Scratch, Settings, Transform};
 
 struct Img {
     w: u32,
@@ -669,5 +671,96 @@ fn a_dark_disc_on_an_inverted_page_stays_visible() {
             "{t:?}: bar {:?} not dimmed",
             out.at(x, y)
         );
+    }
+}
+
+fn grey_page() -> Context {
+    Context::new(&Settings {
+        bg: Rgb8([18, 18, 18]),
+        text: Rgb8([224, 224, 224]),
+        ..Settings::default()
+    })
+}
+
+/// Toe OKLab of plain OKLab.
+fn toe_lab(lab: [f64; 3]) -> [f64; 3] {
+    [toe(lab[0]), lab[1], lab[2]]
+}
+
+fn oklab8(c: [u8; 3]) -> [f64; 3] {
+    let [r, g, b] = c.map(|v| DECODE[v as usize] as f64);
+    linear_to_oklab(r, g, b)
+}
+
+fn chroma(rgb: [f64; 3]) -> f64 {
+    let [_, a, b] = linear_to_oklab(rgb[0], rgb[1], rgb[2]);
+    a.hypot(b)
+}
+
+#[test]
+fn inversion_never_raises_the_chroma_of_a_colour() {
+    let ctx = grey_page();
+    let p = InvertParams::default();
+    let white = toe_lab(oklab8(PAPER));
+    let colours = [
+        ([0xf0, 0xec, 0xff], false),
+        ([0xe8, 0xf0, 0xff], false),
+        ([0x00, 0x20, 0x00], true),
+        ([0x00, 0x00, 0x40], true),
+    ];
+    for (c, ink) in colours {
+        let lab = toe_lab(oklab8(c));
+        let paper = if ink { white } else { lab };
+        let out = invert_pixel(lab, paper, ink, &ctx, &p);
+        let (before, after) = (lab[1].hypot(lab[2]), chroma(out));
+        assert!(
+            after <= before + 0.002,
+            "{c:?}: chroma {before:.3} -> {after:.3}"
+        );
+    }
+}
+
+/// Largest chroma at OKLab lightness `l` and hue `h` (radians) that every
+/// smaller chroma also fits in the gamut, by a scan in steps of 1e-4.
+fn gamut_edge(l: f64, h: f64) -> f64 {
+    let (b, a) = h.sin_cos();
+    let fits = |c: f64| {
+        oklab_to_linear(l, c * a, c * b)
+            .iter()
+            .all(|v| (0.0..=1.0).contains(v))
+    };
+    let mut c = 0.0;
+    while fits(c + 1e-4) {
+        c += 1e-4;
+    }
+    c
+}
+
+#[test]
+fn a_blue_on_the_gamut_edge_stays_on_the_edge() {
+    let ctx = grey_page();
+    let p = InvertParams::default();
+    let white = toe_lab(oklab8(PAPER));
+    for k in 0..=16 {
+        let h = (262.0 + 0.25 * k as f64).to_radians();
+        for l in [0.3, 0.45, 0.6, 0.75] {
+            let c = 0.999 * gamut_edge(l, h);
+            let lab = toe_lab([l, c * h.cos(), c * h.sin()]);
+            for ink in [false, true] {
+                let paper = if ink { white } else { lab };
+                let out = invert_pixel(lab, paper, ink, &ctx, &p);
+                let [l2, a2, b2] = linear_to_oklab(out[0], out[1], out[2]);
+                let edge = gamut_edge(l2, h);
+                if edge >= c {
+                    continue;
+                }
+                let got = a2.hypot(b2);
+                assert!(
+                    (got / edge - 1.0).abs() < 0.01,
+                    "hue {:.2}, L {l} -> {l2:.3}: chroma {got:.4}, gamut edge {edge:.4}",
+                    h.to_degrees()
+                );
+            }
+        }
     }
 }

@@ -13,11 +13,8 @@
 //!
 //! When the layers are unsure, the result is dimmed, never a negative.
 
-use std::f64::consts::TAU;
-use std::sync::LazyLock;
-
 use crate::color::{
-    clamp01, in_gamut, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
+    Gamut, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
     srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
@@ -729,54 +726,14 @@ pub fn invert_pixel(
     let lr = bg_l + t * range;
     let c = a.hypot(b);
     let own = smoothstep((c - 2.0 * NEUTRAL) / (4.0 * NEUTRAL));
-    let k = if c > 0.0 {
-        own * cmax(toe_inv(lr), a, b) / cmax(toe_inv(l), a, b).max(c)
+    let k = if own > 0.0 {
+        own * Gamut::of(toe_inv(l), a, b).gain(toe_inv(lr))
     } else {
         0.0
     };
     let a2 = k * a + (1.0 - t) * bg_a + t * tx_a;
     let b2 = k * b + (1.0 - t) * bg_b + t * tx_b;
     oklab_to_linear_clipped(toe_inv(clamp01(lr)), a2, b2)
-}
-
-const LUT_L: usize = 128;
-const LUT_H: usize = 96;
-
-/// Largest in-gamut OKLab chroma per (L, hue), by bisection.
-static CMAX: LazyLock<Vec<f32>> = LazyLock::new(|| {
-    let mut t = vec![0f32; (LUT_L + 1) * LUT_H];
-    for li in 0..=LUT_L {
-        let l = li as f64 / LUT_L as f64;
-        for hi in 0..LUT_H {
-            let (s, c) = (hi as f64 * TAU / LUT_H as f64).sin_cos();
-            let (mut lo, mut up) = (0.0, 0.5);
-            for _ in 0..20 {
-                let mid = (lo + up) / 2.0;
-                if in_gamut(oklab_to_linear(l, mid * c, mid * s)) {
-                    lo = mid;
-                } else {
-                    up = mid;
-                }
-            }
-            t[li * LUT_H + hi] = lo as f32;
-        }
-    }
-    t
-});
-
-/// Largest in-gamut chroma at OKLab lightness `l` with the hue of (a, b).
-fn cmax(l: f64, a: f64, b: f64) -> f64 {
-    let t = &*CMAX;
-    let u = clamp01(l) * LUT_L as f64;
-    let l0 = (u as usize).min(LUT_L - 1);
-    let fl = u - l0 as f64;
-    let v = b.atan2(a).rem_euclid(TAU) / TAU * LUT_H as f64;
-    let h0 = (v as usize) % LUT_H;
-    let h1 = (h0 + 1) % LUT_H;
-    let fh = v - v.floor();
-    let at = |li: usize, hi: usize| t[li * LUT_H + hi] as f64;
-    let row = |li: usize| at(li, h0) + fh * (at(li, h1) - at(li, h0));
-    row(l0) + fl * (row(l0 + 1) - row(l0))
 }
 
 /// The pixel function of layer 2.
