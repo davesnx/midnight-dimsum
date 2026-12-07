@@ -121,6 +121,22 @@ pub fn invert_pixel(
 ) -> [f64; 3] {
     let [r, g, b] = rgb;
     let plain = position(invert_luminance(luminance(r, g, b)));
+    place(rgb, plain, lab, paper, ink, ctx, p)
+}
+
+/// The page mapping of [`invert_pixel`]: position `plain` on the WCAG
+/// contrast scale takes the surface or content range and is placed between
+/// the page background and the page text; the result has the HSL hue and
+/// saturation of `colour` (linear RGB).
+pub fn place(
+    colour: [f64; 3],
+    plain: f64,
+    lab: [f64; 3],
+    paper: [f64; 3],
+    ink: bool,
+    ctx: &Context,
+    p: &InvertParams,
+) -> [f64; 3] {
     let surface = plain.min(p.surface_top);
     let content = plain.max(p.content_floor);
     let d = (0..3)
@@ -131,5 +147,5 @@ pub fn invert_pixel(
     let t = clamp01(surface + w * (content - surface));
     let lo = position(lab_luminance(ctx.bg_lab));
     let hi = position(lab_luminance(ctx.text_lab));
-    with_luminance(rgb, luminance_at(lo + t * (hi - lo)))
+    with_luminance(colour, luminance_at(lo + t * (hi - lo)))
 }

@@ -61,10 +61,13 @@ pub enum Transform {
     V008,
     /// v0.0.8-1: v0.0.8 with flat shading and raised light panels.
     V0081,
+    /// v0.0.9: v0.0.6 with CSS `invert(1) hue-rotate(180deg)` as its invert
+    /// layer.
+    V009,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 18] = [
+    pub const ALL: [Transform; 19] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -83,6 +86,7 @@ impl Transform {
         Transform::V0061,
         Transform::V008,
         Transform::V0081,
+        Transform::V009,
     ];
 
     /// The id used by the bench.
@@ -106,6 +110,7 @@ impl Transform {
             Transform::V0061 => "v0061",
             Transform::V008 => "v008",
             Transform::V0081 => "v0081",
+            Transform::V009 => "v009",
         }
     }
 
@@ -335,6 +340,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::V0061 => smart(p, ctx, cache(), Layer::Oklab, Rules::default()),
         Transform::V008 => smart(p, ctx, cache(), Layer::Contrast, Rules::OFF),
         Transform::V0081 => smart(p, ctx, cache(), Layer::Contrast, Rules::default()),
+        Transform::V009 => smart(p, ctx, cache(), Layer::Css, Rules::OFF),
     }
 }
 
@@ -346,14 +352,7 @@ pub fn css_brightness(p: &Planes, f: f64) -> Planes {
 /// CSS `filter: invert(1) hue-rotate(180deg)`, the usual "smart invert" hack.
 /// Filter functions operate on encoded sRGB (Filter Effects 1, §6).
 pub fn css_invert_hue(p: &Planes) -> Planes {
-    map_encoded(p, |r, g, b| {
-        let (r, g, b) = (1.0 - r, 1.0 - g, 1.0 - b);
-        [
-            -0.574 * r + 1.43 * g + 0.144 * b,
-            0.426 * r + 0.43 * g + 0.144 * b,
-            0.426 * r + 1.43 * g - 0.856 * b,
-        ]
-    })
+    map_encoded(p, |r, g, b| crate::css_invert::filter([r, g, b]))
 }
 
 /// Chromium Auto Dark Mode's image filter: Skia SkHighContrastFilter with
