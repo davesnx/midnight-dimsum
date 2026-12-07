@@ -50,10 +50,12 @@ pub enum Transform {
     InvertAll,
     /// Experiment: `InvertAll` when the page covers the image, else `Grey`.
     Whole,
+    /// v0.0.6: smart invert (confidence map, one decision per surface).
+    V006,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 14] = [
+    pub const ALL: [Transform; 15] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -68,6 +70,7 @@ impl Transform {
         Transform::Grey,
         Transform::InvertAll,
         Transform::Whole,
+        Transform::V006,
     ];
 
     /// The id used by the bench.
@@ -87,6 +90,7 @@ impl Transform {
             Transform::Grey => "grey",
             Transform::InvertAll => "invertAll",
             Transform::Whole => "whole",
+            Transform::V006 => "v006",
         }
     }
 
@@ -134,6 +138,17 @@ pub enum Note {
         /// Share of the image the page mask covers.
         page: f64,
     },
+    Smart {
+        /// Surfaces inverted.
+        surfaces: usize,
+        /// Share of the image inverted.
+        inverted: f64,
+        /// Share of the image that is photo.
+        photo: f64,
+        light_share: f64,
+        /// White level, as a brightness() factor.
+        level: f64,
+    },
 }
 
 impl fmt::Display for Note {
@@ -174,6 +189,20 @@ impl fmt::Display for Note {
                 "{}, page {}",
                 if *inverted { "invert all" } else { "grey" },
                 pct(*page)
+            ),
+            Note::Smart {
+                surfaces,
+                inverted,
+                photo,
+                light_share,
+                level,
+            } => write!(
+                f,
+                "surfaces inverted {surfaces}, inverted {}, photo {}, light {} → white {}",
+                pct(*inverted),
+                pct(*photo),
+                pct(*light_share),
+                to_fixed(*level, 2)
             ),
         }
     }
@@ -287,6 +316,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
             out.note = Some(Note::Whole { inverted, page });
             out
         }
+        Transform::V006 => crate::smart::smart(p, ctx, cache()),
     }
 }
 
@@ -525,7 +555,7 @@ const PAPER_RADIUS: usize = 2;
 const TINT_RAMP: f64 = 0.2;
 
 /// Below this OKLab chroma a pixel is neutral and skips the ink search.
-const NEUTRAL: f64 = 0.005;
+pub(crate) const NEUTRAL: f64 = 0.005;
 
 /// `invert_range` with kept colours unmixed at their edges. An anti-aliased
 /// edge pixel is a mix, in sRGB, of white paper and the ink next to it;
@@ -855,7 +885,12 @@ fn diluted_rims(region: &crate::mask::Region, lab: &crate::mask::Lab, w: usize) 
 }
 
 /// Calls `f` with each 8-connected area of pixels for which `member` holds.
-fn components(w: usize, n: usize, member: impl Fn(usize) -> bool, mut f: impl FnMut(&[usize])) {
+pub(crate) fn components(
+    w: usize,
+    n: usize,
+    member: impl Fn(usize) -> bool,
+    mut f: impl FnMut(&[usize]),
+) {
     let h = n / w;
     let mut seen = vec![false; n];
     let mut part = Vec::new();

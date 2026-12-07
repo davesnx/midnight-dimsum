@@ -594,7 +594,7 @@ fn modal_part(c: &[u32], lab: &Lab) -> Vec<u32> {
 
 /// 4-connected components of the pixels `inside` accepts, joining
 /// neighbours `join` accepts.
-fn components(
+pub(crate) fn components(
     w: usize,
     h: usize,
     inside: impl Fn(usize) -> bool,
@@ -626,7 +626,7 @@ fn components(
 }
 
 /// `m` (`sw` x `sh`) scaled to `w` x `h`, nearest neighbour.
-fn nearest<T: Copy>(m: &[T], sw: usize, sh: usize, w: usize, h: usize) -> Vec<T> {
+pub(crate) fn nearest<T: Copy>(m: &[T], sw: usize, sh: usize, w: usize, h: usize) -> Vec<T> {
     let xs: Vec<usize> = (0..w).map(|x| (x * sw / w).min(sw - 1)).collect();
     (0..h)
         .flat_map(|y| {

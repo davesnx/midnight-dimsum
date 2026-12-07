@@ -1,0 +1,334 @@
+//! The `v006` transform (smart invert) on synthetic images, through the
+//! public API.
+
+use midnight_dimsum::color::{DECODE, linear_to_oklab, luminance};
+use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
+
+struct Img {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+}
+
+impl Img {
+    fn new(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Img {
+        let mut data = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                data.extend(f(x, y));
+                data.push(255);
+            }
+        }
+        Img { w, h, data }
+    }
+
+    fn at(&self, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * self.w + x) * 4) as usize;
+        [self.data[i], self.data[i + 1], self.data[i + 2]]
+    }
+
+    fn linear(&self, x: u32, y: u32) -> [f64; 3] {
+        self.at(x, y).map(|c| DECODE[c as usize] as f64)
+    }
+
+    fn lum(&self, x: u32, y: u32) -> f64 {
+        let [r, g, b] = self.linear(x, y);
+        luminance(r, g, b)
+    }
+
+    fn run(&self) -> (Img, f64) {
+        let mut scratch = Scratch::new();
+        let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
+        let mut job = Job::new(img, &Settings::default(), &mut scratch);
+        let mut out = vec![0u8; self.data.len()];
+        let outcome = job.process(Transform::V006, &mut out).expect("process");
+        let Some(Note::Smart { inverted, .. }) = outcome.note else {
+            panic!("note {:?}", outcome.note);
+        };
+        let img = Img {
+            w: self.w,
+            h: self.h,
+            data: out,
+        };
+        (img, inverted)
+    }
+
+    fn pixels(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        (0..self.h).flat_map(move |y| (0..self.w).map(move |x| (x, y)))
+    }
+}
+
+const PAPER: [u8; 3] = [255, 255, 255];
+const INK: [u8; 3] = [20, 20, 20];
+
+/// Lines of "words" (bars 2 px tall) every 12 px inside `x0..x1`, `y0..y1`.
+fn is_text(x: u32, y: u32, x0: u32, x1: u32, y0: u32, y1: u32) -> bool {
+    let inside = x >= x0 + 8 && x + 8 < x1 && y >= y0 + 8 && y + 8 < y1;
+    inside && (y - y0) % 12 < 2 && (x * 7 / 5 + y) % 37 < 30
+}
+
+fn page(w: u32, h: u32) -> Img {
+    Img::new(w, h, |x, y| {
+        if is_text(x, y, 0, w, 0, h) {
+            INK
+        } else {
+            PAPER
+        }
+    })
+}
+
+/// A deterministic pseudo-random byte stream.
+fn noise(seed: u32) -> impl FnMut() -> u8 {
+    let mut s = seed;
+    move || {
+        s = s.wrapping_mul(1103515245).wrapping_add(12345) & 0x7fff_ffff;
+        (s >> 16) as u8
+    }
+}
+
+/// Smooth gradients with texture on top: a stand-in for a photo.
+fn photo(w: u32, h: u32, seed: u32) -> Vec<[u8; 3]> {
+    let mut rand = noise(seed);
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = ((i % w) as f64 / w as f64, (i / w) as f64 / h as f64);
+            let base = [60.0 + 180.0 * x, 90.0 + 120.0 * y, 200.0 - 120.0 * x * y];
+            let t = rand() as f64 / 255.0 - 0.5;
+            base.map(|c| (c + 70.0 * t).clamp(0.0, 255.0) as u8)
+        })
+        .collect()
+}
+
+/// Mean output luminance per tenth of the pixels sorted by input luminance.
+fn tenths(pairs: &mut [(f64, f64)]) -> Vec<f64> {
+    pairs.sort_by(|p, q| p.0.total_cmp(&q.0));
+    pairs
+        .chunks(pairs.len().div_ceil(10))
+        .map(|c| c.iter().map(|p| p.1).sum::<f64>() / c.len() as f64)
+        .collect()
+}
+
+/// Dimmed, not inverted: never brighter, and the light/dark order is kept.
+fn assert_dimmed(input: &Img, out: &Img, region: impl Fn(u32, u32) -> bool) {
+    let mut pairs = Vec::new();
+    for (x, y) in input.pixels().filter(|&(x, y)| region(x, y)) {
+        let (a, b) = (input.lum(x, y), out.lum(x, y));
+        assert!(b <= a + 1e-3, "({x}, {y}) brighter: {a} -> {b}");
+        pairs.push((a, b));
+    }
+    let t = tenths(&mut pairs);
+    for k in 1..t.len() {
+        assert!(t[k] > t[k - 1], "order lost at tenth {k}: {t:?}");
+    }
+}
+
+fn text_pixel(img: &Img, ink: [u8; 3]) -> (u32, u32) {
+    img.pixels()
+        .find(|&(x, y)| {
+            x + 1 < img.w
+                && y + 1 < img.h
+                && img.at(x, y) == ink
+                && img.at(x + 1, y) == ink
+                && img.at(x, y + 1) == ink
+        })
+        .expect("a text pixel")
+}
+
+#[test]
+fn black_text_on_white_inverts() {
+    let img = page(240, 160);
+    let (tx, ty) = text_pixel(&img, INK);
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.9, "inverted share {inverted}");
+    let (paper, text) = (out.lum(120, 3), out.lum(tx, ty));
+    assert!(paper < 0.01, "paper {:?}", out.at(120, 3));
+    assert!(text > 5.0 * paper + 0.05, "text {:?}", out.at(tx, ty));
+}
+
+#[test]
+fn a_photo_is_only_dimmed() {
+    let px = photo(240, 180, 7);
+    let img = Img::new(240, 180, |x, y| px[(y * 240 + x) as usize]);
+    let (out, inverted) = img.run();
+    assert_eq!(inverted, 0.0);
+    assert_dimmed(&img, &out, |_, _| true);
+}
+
+#[test]
+fn a_page_with_a_photo_inverts_the_page_only() {
+    let (w, h) = (320, 240);
+    let rect = (100, 220, 70, 170);
+    let inside = move |x: u32, y: u32| x >= rect.0 && x < rect.1 && y >= rect.2 && y < rect.3;
+    let px = photo(rect.1 - rect.0, rect.3 - rect.2, 11);
+    let img = Img::new(w, h, |x, y| {
+        if inside(x, y) {
+            px[((y - rect.2) * (rect.1 - rect.0) + x - rect.0) as usize]
+        } else if is_text(x, y, 0, w, 0, h) && !inside(x, y) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.5, "inverted share {inverted}");
+    assert!(out.lum(w / 2, 3) < 0.01, "paper {:?}", out.at(w / 2, 3));
+    let core =
+        |x: u32, y: u32| x >= rect.0 + 2 && x + 2 < rect.1 && y >= rect.2 + 2 && y + 2 < rect.3;
+    assert_dimmed(&img, &out, core);
+}
+
+#[test]
+fn text_on_gradient_paper_inverts() {
+    let (w, h) = (240, 160);
+    let img = Img::new(w, h, |x, y| {
+        if is_text(x, y, 0, w, 0, h) {
+            INK
+        } else {
+            let v = (255 - 40 * y / h) as u8;
+            [v, v, (v as u32 * 97 / 100) as u8]
+        }
+    });
+    let (tx, ty) = text_pixel(&img, INK);
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.9, "inverted share {inverted}");
+    for y in [2, h / 2, h - 3] {
+        assert!(out.lum(3, y) < 0.02, "paper at y {y}: {:?}", out.at(3, y));
+    }
+    assert!(out.lum(tx, ty) > 0.1, "text {:?}", out.at(tx, ty));
+}
+
+#[test]
+fn noise_never_inverts() {
+    let mut rand = noise(99);
+    let full: Vec<[u8; 3]> = (0..200 * 150).map(|_| [rand(), rand(), rand()]).collect();
+    let mut rand = noise(5);
+    let faint: Vec<[u8; 3]> = (0..200 * 150)
+        .map(|_| {
+            let v = 210 + rand() / 6;
+            [v, v, v]
+        })
+        .collect();
+    let mut rand = noise(42);
+    let speckle: Vec<[u8; 3]> = (0..200 * 150)
+        .map(|_| if rand() < 40 { INK } else { PAPER })
+        .collect();
+    for (name, px) in [("full", full), ("faint", faint), ("speckle", speckle)] {
+        let img = Img::new(200, 150, |x, y| px[(y * 200 + x) as usize]);
+        let (_, inverted) = img.run();
+        assert_eq!(inverted, 0.0, "{name}");
+    }
+}
+
+#[test]
+fn the_same_decision_at_1x_and_2x() {
+    let text = page(300, 200);
+    let px = photo(300, 200, 3);
+    let pic = Img::new(300, 200, |x, y| px[(y * 300 + x) as usize]);
+    for (name, small) in [("page", text), ("photo", pic)] {
+        let large = Img::new(600, 400, |x, y| small.at(x / 2, y / 2));
+        let (_, a) = small.run();
+        let (_, b) = large.run();
+        assert!((a - b).abs() < 0.05, "{name}: 1x {a} vs 2x {b}");
+    }
+}
+
+#[test]
+fn no_surface_gets_two_treatments() {
+    let (w, h) = (300, 240);
+    let blue = [200, 225, 250];
+    let grey = [235, 235, 235];
+    let card = |x: u32, y: u32| (40..160).contains(&x) && (40..200).contains(&y);
+    let bar = |x: u32, y: u32| (190..280).contains(&x) && (20..220).contains(&y);
+    let img = Img::new(w, h, |x, y| {
+        if card(x, y) {
+            if is_text(x, y, 40, 160, 40, 200) {
+                INK
+            } else {
+                blue
+            }
+        } else if bar(x, y) {
+            if is_text(x, y, 190, 280, 20, 220) {
+                INK
+            } else {
+                grey
+            }
+        } else if is_text(x, y, 0, w, 0, h) && x < 30 {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.5, "inverted share {inverted}");
+    let far_from_others = |x: u32, y: u32| {
+        let c = img.at(x, y);
+        (x.saturating_sub(3)..(x + 4).min(w))
+            .all(|xx| (y.saturating_sub(3)..(y + 4).min(h)).all(|yy| img.at(xx, yy) == c))
+    };
+    for colour in [PAPER, blue, grey] {
+        let outs: Vec<[u8; 3]> = img
+            .pixels()
+            .filter(|&(x, y)| img.at(x, y) == colour && far_from_others(x, y))
+            .map(|(x, y)| out.at(x, y))
+            .collect();
+        assert!(!outs.is_empty());
+        for c in 0..3 {
+            let lo = outs.iter().map(|o| o[c]).min().unwrap();
+            let hi = outs.iter().map(|o| o[c]).max().unwrap();
+            assert!(hi - lo <= 1, "{colour:?} -> channel {c} spans {lo}..{hi}");
+        }
+    }
+}
+
+#[test]
+fn a_dark_surface_with_light_text_is_not_made_brighter() {
+    let surface = [32, 34, 38];
+    let text = [230, 230, 230];
+    let img = Img::new(240, 160, |x, y| {
+        if is_text(x, y, 0, 240, 0, 160) {
+            text
+        } else {
+            surface
+        }
+    });
+    let (tx, ty) = text_pixel(&img, text);
+    let (out, _) = img.run();
+    for (x, y) in img.pixels().filter(|&(x, y)| img.at(x, y) == surface) {
+        assert!(
+            out.lum(x, y) <= img.lum(x, y) + 1e-4,
+            "({x}, {y}) {:?} -> {:?}",
+            img.at(x, y),
+            out.at(x, y)
+        );
+    }
+    assert!(out.lum(tx, ty) > 4.0 * out.lum(120, 3), "text not readable");
+}
+
+#[test]
+fn red_text_on_white_stays_red_and_readable() {
+    let red = [224, 0, 0];
+    let (w, h) = (240, 160);
+    let img = Img::new(w, h, |x, y| {
+        let bar = x >= 8 && x + 8 < w && (y % 16) < 4 && y > 8 && y + 8 < h;
+        if bar && (x * 7 / 5 + y) % 37 < 30 {
+            red
+        } else {
+            PAPER
+        }
+    });
+    let (tx, ty) = text_pixel(&img, red);
+    let (tx, ty) = (tx + 1, ty + 1);
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.9, "inverted share {inverted}");
+    let hue = |rgb: [f64; 3]| {
+        let [_, a, b] = linear_to_oklab(rgb[0], rgb[1], rgb[2]);
+        (b.atan2(a).to_degrees(), a.hypot(b))
+    };
+    let (h0, _) = hue(img.linear(tx, ty));
+    let (h1, c1) = hue(out.linear(tx, ty));
+    assert!((h1 - h0).abs() < 15.0, "hue {h0} -> {h1}");
+    assert!(c1 > 0.1, "chroma {c1}, {:?}", out.at(tx, ty));
+    let (text, paper) = (out.lum(tx, ty), out.lum(w / 2, 3));
+    let contrast = (text + 0.05) / (paper + 0.05);
+    assert!(contrast > 3.0, "contrast {contrast}: {:?}", out.at(tx, ty));
+}

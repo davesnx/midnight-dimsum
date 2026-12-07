@@ -132,7 +132,7 @@ pub fn toe_inv(x: f64) -> f64 {
     (x * x + K1 * x) / (K3 * (x + K2))
 }
 
-fn in_gamut(rgb: [f64; 3]) -> bool {
+pub(crate) fn in_gamut(rgb: [f64; 3]) -> bool {
     const EPS: f64 = 1e-4;
     rgb.iter().all(|&c| (-EPS..=1.0 + EPS).contains(&c))
 }

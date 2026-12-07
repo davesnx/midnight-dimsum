@@ -1195,7 +1195,7 @@ pub fn feather(mask: &[u8], w: usize, h: usize, r: usize) -> Vec<f32> {
     box_blur(&a, w, h, r)
 }
 
-fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let (wi, hi, r) = (w as isize, h as isize, r as isize);
     let mut tmp = vec![0f32; w * h];
     let mut out = vec![0f32; w * h];

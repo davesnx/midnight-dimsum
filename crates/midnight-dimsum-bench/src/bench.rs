@@ -182,6 +182,7 @@ pub fn transform_label(t: Transform) -> (&'static str, &'static str) {
         Transform::Grey => ("Grey (experiment)", "candidate"),
         Transform::InvertAll => ("Invert all + dim (experiment)", "candidate"),
         Transform::Whole => ("Whole image: grey or invert (experiment)", "candidate"),
+        Transform::V006 => ("v0.0.6", "candidate"),
     }
 }
 
