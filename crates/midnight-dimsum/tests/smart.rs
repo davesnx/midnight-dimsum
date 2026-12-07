@@ -431,3 +431,151 @@ fn white_next_to_a_large_black_fill_gets_one_treatment() {
         out.at(225, 120)
     );
 }
+
+/// sRGB mix of two colours: `t` of `b` over `a`.
+fn mix(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
+    [0, 1, 2].map(|c| (a[c] as f64 + t * (b[c] as f64 - a[c] as f64)).round() as u8)
+}
+
+/// Mean of the three channels, as a stand-in for encoded lightness.
+fn grey(c: [u8; 3]) -> f64 {
+    c.iter().map(|&v| v as f64).sum::<f64>() / 3.0
+}
+
+const GREEN: [u8; 3] = [30, 150, 60];
+
+/// A page of black text above a black axis at `y = 220`, with bars of
+/// `GREEN` standing on it: (x0, x1, top).
+fn bars_page(bars: &[(u32, u32, u32)], label: impl Fn(u32, u32) -> bool) -> Img {
+    let (w, h) = (320, 240);
+    Img::new(w, h, |x, y| {
+        let bar = bars
+            .iter()
+            .any(|&(x0, x1, top)| x >= x0 && x < x1 && y >= top && y < 220);
+        if bar && label(x, y) {
+            PAPER
+        } else if bar {
+            GREEN
+        } else if is_text(x, y, 0, w, 0, 80) || (220..222).contains(&y) && (20..300).contains(&x) {
+            INK
+        } else {
+            PAPER
+        }
+    })
+}
+
+#[test]
+fn a_label_inside_a_bar_is_dimmed_with_the_bar() {
+    let (x0, x1, top) = (130, 160, 150);
+    let label = move |x: u32, y: u32| {
+        (top + 2..top + 9).contains(&y) && (x0 + 4..x1 - 4).contains(&x) && (x - x0) % 5 < 2
+    };
+    let img = bars_page(&[(x0, x1, top)], label);
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.5, "inverted share {inverted}");
+    assert!(out.lum(300, 100) < 0.01, "paper {:?}", out.at(300, 100));
+    let bar: Vec<[u8; 3]> = img
+        .pixels()
+        .filter(|&(x, y)| img.at(x, y) == GREEN && x > x0 && x + 1 < x1 && y > top && y < 219)
+        .map(|(x, y)| out.at(x, y))
+        .collect();
+    for c in 0..3 {
+        let lo = bar.iter().map(|o| o[c]).min().unwrap();
+        let hi = bar.iter().map(|o| o[c]).max().unwrap();
+        assert!(hi - lo <= 2, "bar channel {c} spans {lo}..{hi}");
+    }
+    let bar_lum = out.lum(145, 190);
+    for (x, y) in img.pixels().filter(|&(x, y)| label(x, y)) {
+        assert!(
+            out.lum(x, y) > 2.0 * bar_lum,
+            "label ({x}, {y}) {:?} not lighter than its bar {:?}",
+            out.at(x, y),
+            out.at(145, 190)
+        );
+    }
+}
+
+#[test]
+fn a_thin_bar_looks_like_a_wide_bar_of_its_colour() {
+    let img = bars_page(
+        &[(60, 100, 217), (140, 200, 100), (230, 280, 140)],
+        |_, _| false,
+    );
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.5, "inverted share {inverted}");
+    let (thin, wide) = (out.at(80, 218), out.at(170, 160));
+    for c in 0..3 {
+        assert!(
+            thin[c].abs_diff(wide[c]) <= 3,
+            "thin bar {thin:?}, wide bar {wide:?}"
+        );
+    }
+}
+
+#[test]
+fn no_rim_between_a_fill_and_the_paper_is_lighter_than_both() {
+    let (x0, x1, top) = (120, 180, 110);
+    let base = bars_page(&[(x0, x1, top)], |_, _| false);
+    let img = Img::new(base.w, base.h, |x, y| {
+        let rim_x = (x == x0 - 1 || x == x1) && (top..220).contains(&y);
+        let rim_y = y == top - 1 && (x0..x1).contains(&x);
+        match (rim_x, rim_y) {
+            (true, _) => mix(PAPER, GREEN, 0.5),
+            (_, true) => mix(PAPER, GREEN, 0.3),
+            _ => base.at(x, y),
+        }
+    });
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.5, "inverted share {inverted}");
+    let (fill, paper) = (out.lum(150, 160), out.lum(100, 160));
+    for (x, y) in img.pixels() {
+        let c = img.at(x, y);
+        if c != mix(PAPER, GREEN, 0.5) && c != mix(PAPER, GREEN, 0.3) {
+            continue;
+        }
+        assert!(
+            out.lum(x, y) <= fill.max(paper) + 1e-3,
+            "rim ({x}, {y}) {:?}: fill {:?}, paper {:?}",
+            out.at(x, y),
+            out.at(150, 160),
+            out.at(100, 160)
+        );
+    }
+}
+
+#[test]
+fn anti_aliased_text_keeps_its_stroke_weight() {
+    let (w, h) = (240, 160);
+    let img = Img::new(w, h, |x, y| {
+        let row = (y + 1) % 12;
+        let word = x >= 8 && x + 8 < w && y >= 8 && y + 8 < h && (x * 7 / 5 + y) % 37 < 30;
+        match (word, row) {
+            (true, 0) => mix(PAPER, INK, 0.3),
+            (true, 1 | 2) => INK,
+            (true, 3) => mix(PAPER, INK, 0.6),
+            _ => PAPER,
+        }
+    });
+    let (out, inverted) = img.run();
+    assert!(inverted > 0.9, "inverted share {inverted}");
+    let (tx, ty) = text_pixel(&img, INK);
+    let (ink_out, paper_out) = (grey(out.at(tx, ty)), grey(out.at(120, 3)));
+    let dark = img
+        .pixels()
+        .filter(|&(x, y)| {
+            let v = grey(img.at(x, y));
+            (v - grey(INK)).abs() < (v - grey(PAPER)).abs()
+        })
+        .count() as f64;
+    let heavy = img
+        .pixels()
+        .filter(|&(x, y)| {
+            let v = grey(out.at(x, y));
+            (v - ink_out).abs() < (v - paper_out).abs()
+        })
+        .count() as f64;
+    assert!(
+        (heavy - dark).abs() <= 0.15 * dark,
+        "ink-like pixels: {dark} in, {heavy} out"
+    );
+}

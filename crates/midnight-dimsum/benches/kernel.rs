@@ -94,6 +94,7 @@ fn main() {
         fixed_sum: None,
         white_y,
         channel_cap: true,
+        whole_highlight: false,
     };
 
     let (mut p, mut lab, mut inv, mut dimmed) = (

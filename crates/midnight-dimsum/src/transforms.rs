@@ -537,10 +537,10 @@ pub(crate) fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> 
 }
 
 /// Neighbourhood radius in which an edge pixel looks for its ink.
-const UNMIX_RADIUS: usize = 1;
+pub(crate) const UNMIX_RADIUS: usize = 1;
 /// Most an edge pixel may stray (sRGB, per channel) from the mix of paper
 /// white and its ink.
-const UNMIX_TOLERANCE: f32 = 0.05;
+pub(crate) const UNMIX_TOLERANCE: f32 = 0.05;
 
 /// A pixel this close to the page paper's darkness (1 - sRGB) is paper.
 const PAPER_BAND: f32 = 0.03;
@@ -787,6 +787,7 @@ pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Outpu
                 fixed_sum: opt.fixed_sum,
                 white_y,
                 channel_cap,
+                whole_highlight: false,
             },
         ),
     };
@@ -957,6 +958,11 @@ pub struct DimOpts<'a> {
     /// Where the highlights land, as linear luminance.
     pub white_y: f64,
     pub channel_cap: bool,
+    /// The highlight that lands at `white_y` is the whole image's (alpha
+    /// weighted), not that of the weighted pixels: a part dimmed next to
+    /// inverted parts keeps the image's white as its reference, so it is
+    /// never lifted above the image dimmed whole.
+    pub whole_highlight: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -973,6 +979,7 @@ pub struct DimResult {
 pub struct DimScratch {
     y: Vec<f32>,
     hist: Vec<f64>,
+    whole: Vec<f64>,
 }
 
 fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
@@ -1006,10 +1013,16 @@ pub fn dim(
     let f = Curve::new(ctx.max_y.min(white_y * 1.25), 0.6);
     s.hist.clear();
     s.hist.resize(BINS, 0.0);
+    s.whole.clear();
+    s.whole
+        .resize(if opt.whole_highlight { BINS } else { 0 }, 0.0);
     let mut fixed_sum = opt.fixed_sum.unwrap_or(0.0);
     for i in 0..n {
         let a = p.a[i] as f64;
         s.hist[bin(s.y[i])] += opt.weight.map_or(a, |w| w[i] as f64);
+        if opt.whole_highlight {
+            s.whole[bin(s.y[i])] += a;
+        }
         if opt.fixed_sum.is_none() {
             fixed_sum += (1.0 - a) * ctx.y_bg;
         }
@@ -1024,10 +1037,11 @@ pub fn dim(
         }
         sum / n as f64
     };
-    let total: f64 = hist.iter().sum();
+    let top = if opt.whole_highlight { &s.whole } else { hist };
+    let total: f64 = top.iter().sum();
     let mut acc = 0.0;
     let mut k99 = BINS - 1;
-    for (k, &h) in hist.iter().enumerate() {
+    for (k, &h) in top.iter().enumerate() {
         acc += h;
         if acc >= 0.99 * total {
             k99 = k;
@@ -1105,6 +1119,7 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
                 fixed_sum: None,
                 white_y,
                 channel_cap,
+                whole_highlight: false,
             },
         )
     };
@@ -1169,6 +1184,7 @@ fn grey(p: &Planes, ctx: &Context) -> Output {
             fixed_sum: None,
             white_y: srgb_to_linear(level),
             channel_cap: true,
+            whole_highlight: false,
         },
     )
 }

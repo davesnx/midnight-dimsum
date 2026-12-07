@@ -15,16 +15,16 @@ use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
 use crate::color::{
-    clamp01, in_gamut, oklab_to_linear, oklab_to_linear_clipped, smoothstep, srgb_to_linear,
-    toe_inv,
+    clamp01, in_gamut, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
+    srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
 use crate::surfaces::nearest;
 use crate::transforms::{
-    Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, dim, keep_weight, text_invert_context,
-    white_level,
+    Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE, dim,
+    keep_weight, text_invert_context, white_level,
 };
 
 /// Largest OKLab step (central difference) and second difference between
@@ -159,6 +159,12 @@ pub struct Confidence {
     /// Per surface, the surfaces of another colour that share content with
     /// it (an outline between them).
     pub adjacent: Vec<Vec<u32>>,
+    /// The stroke of a content pixel off its surface's colour (`u32::MAX`
+    /// for any other): strokes are joined where they touch.
+    pub piece: Vec<u32>,
+    /// Per stroke, the surfaces around it (pixels of their colour next to
+    /// it).
+    pub touches: Vec<Vec<u32>>,
 }
 
 /// Layer 1: classifies the image (`p`, from `img`) over white at the mask
@@ -204,6 +210,8 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
         paper: full.paper,
         ink: full.ink,
         adjacent: full.adjacent,
+        piece: full.piece,
+        touches: full.touches,
     }
 }
 
@@ -229,6 +237,8 @@ struct Classes {
     paper: [Vec<f32>; 3],
     ink: Vec<bool>,
     adjacent: Vec<Vec<u32>>,
+    piece: Vec<u32>,
+    touches: Vec<Vec<u32>>,
 }
 
 #[derive(Default, Clone)]
@@ -411,12 +421,43 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
             }
         }
         for &i in piece {
-            let o = local_surface(&owner, &kind, w, h, i, radius).unwrap_or(*host);
-            owner[i] = o;
-            surfs[o as usize].content += 1;
-            surfs[o as usize].marks += usize::from(marks[i] == 2);
+            owner[i] = *host;
         }
     }
+    let mut own_paper = paper.clone();
+    for (i, o, local) in surrounding(lab, &kind, &owner, w, h, p.smooth, radius) {
+        owner[i] = o;
+        if let Some(local) = local {
+            (0..3).for_each(|k| own_paper[k][i] = local[k]);
+        }
+        surfs[o as usize].content += 1;
+        surfs[o as usize].marks += usize::from(marks[i] == 2);
+    }
+    let stroke: Vec<bool> = (0..n)
+        .map(|i| {
+            let local = [0, 1, 2].map(|q| own_paper[q][i] as f64);
+            kind[i] == Kind::Content && dist(colour(lab, i), local) > 2.0 * p.smooth
+        })
+        .collect();
+    let mut piece_of = vec![NONE; n];
+    let mut touches: Vec<Vec<u32>> = Vec::new();
+    crate::transforms::components(
+        w,
+        n,
+        |i| stroke[i],
+        |piece| {
+            let mut touched: Vec<u32> = Vec::new();
+            for &i in piece {
+                piece_of[i] = touches.len() as u32;
+                for (inside, j) in neighbours(i, w, n) {
+                    if inside && !stroke[j] && owner[j] != NONE && !touched.contains(&owner[j]) {
+                        touched.push(owner[j]);
+                    }
+                }
+            }
+            touches.push(touched);
+        },
+    );
     let mut id = vec![NONE; surfs.len()];
     let mut merged: Vec<Surf> = Vec::new();
     for s in 0..surfs.len() as u32 {
@@ -431,6 +472,12 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
     let surfs = merged;
     for o in owner.iter_mut().filter(|o| **o != NONE) {
         *o = id[*o as usize];
+    }
+    for t in &mut touches {
+        let mut merged: Vec<u32> = t.iter().map(|&s| id[s as usize]).collect();
+        merged.sort_unstable();
+        merged.dedup();
+        *t = merged;
     }
     let mut adjacent: Vec<Vec<u32>> = vec![Vec::new(); surfs.len()];
     for (a, b) in pairs {
@@ -496,40 +543,120 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
         kind,
         owner,
         conf,
-        paper,
+        paper: own_paper,
         ink,
         adjacent,
+        piece: piece_of,
+        touches,
     }
 }
 
-/// The surface with the most pixels within `r` of `i`: the one that
-/// encloses a content pixel (a label inside a bar belongs to the bar).
-fn local_surface(
-    owner: &[u32],
+/// Per content pixel (whose `owner` is its piece's host), the surface that
+/// surrounds it and that surface's colour there. Each surface first takes
+/// the content pixels of its own colour (within `2 * smooth` of the surface
+/// pixel they grow from): the fill around a label inside a bar. Any other
+/// content pixel belongs to the surface met most often looking left, right,
+/// up and down within `reach` (the nearest on a tie; its host when none is
+/// met).
+fn surrounding(
+    lab: &Lab,
     kind: &[Kind],
+    owner: &[u32],
     w: usize,
     h: usize,
-    i: usize,
-    r: usize,
-) -> Option<u32> {
-    let (x, y) = (i % w, i / w);
-    let mut votes: Vec<(u32, usize)> = Vec::new();
-    for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
-        for xx in x.saturating_sub(r)..=(x + r).min(w - 1) {
-            let j = yy * w + xx;
-            if kind[j] != Kind::Surface {
-                continue;
-            }
-            match votes.iter_mut().find(|v| v.0 == owner[j]) {
-                Some(v) => v.1 += 1,
-                None => votes.push((owner[j], 1)),
+    smooth: f64,
+    reach: usize,
+) -> Vec<(usize, u32, Option<[f32; 3]>)> {
+    let n = w * h;
+    let mut grown = vec![NONE; n];
+    let mut seed = vec![[0f64; 3]; n];
+    let mut queue = std::collections::VecDeque::new();
+    for i in (0..n).filter(|&i| kind[i] == Kind::Surface) {
+        grown[i] = owner[i];
+        seed[i] = colour(lab, i);
+        queue.push_back(i);
+    }
+    while let Some(i) = queue.pop_front() {
+        for (inside, j) in neighbours(i, w, n) {
+            if inside
+                && kind[j] == Kind::Content
+                && grown[j] == NONE
+                && dist(colour(lab, j), seed[i]) <= 2.0 * smooth
+            {
+                grown[j] = grown[i];
+                seed[j] = seed[i];
+                queue.push_back(j);
             }
         }
     }
-    votes
-        .into_iter()
-        .max_by_key(|&(s, v)| (v, std::cmp::Reverse(s)))
-        .map(|(s, _)| s)
+    let mut near = vec![[NONE as usize; 4]; n];
+    for y in 0..h {
+        let row = y * w..(y + 1) * w;
+        let mut last = NONE as usize;
+        for i in row.clone() {
+            near[i][0] = last;
+            if grown[i] != NONE {
+                last = i;
+            }
+        }
+        last = NONE as usize;
+        for i in row.rev() {
+            near[i][1] = last;
+            if grown[i] != NONE {
+                last = i;
+            }
+        }
+    }
+    for x in 0..w {
+        let mut last = NONE as usize;
+        for i in (x..n).step_by(w) {
+            near[i][2] = last;
+            if grown[i] != NONE {
+                last = i;
+            }
+        }
+        last = NONE as usize;
+        for i in (x..n).step_by(w).rev() {
+            near[i][3] = last;
+            if grown[i] != NONE {
+                last = i;
+            }
+        }
+    }
+    let span = |i: usize, j: usize| {
+        if i.abs_diff(j) < w {
+            i.abs_diff(j)
+        } else {
+            i.abs_diff(j) / w
+        }
+    };
+    (0..n)
+        .filter(|&i| kind[i] == Kind::Content)
+        .map(|i| {
+            if grown[i] != NONE {
+                return (i, grown[i], Some(seed[i].map(|v| v as f32)));
+            }
+            let hits: Vec<usize> = near[i]
+                .into_iter()
+                .filter(|&j| j != NONE as usize && span(i, j) <= reach)
+                .collect();
+            let best = hits
+                .iter()
+                .map(|&j| {
+                    let same = hits.iter().filter(|&&k| grown[k] == grown[j]);
+                    (same.count(), std::cmp::Reverse(span(i, j)), j)
+                })
+                .max();
+            let Some((_, _, j)) = best else {
+                return (i, owner[i], None);
+            };
+            let o = grown[j];
+            let same: Vec<usize> = hits.iter().copied().filter(|&k| grown[k] == o).collect();
+            let local = [0, 1, 2]
+                .map(|q| same.iter().map(|&k| seed[k][q]).sum::<f64>() / same.len() as f64);
+            (i, o, Some(local.map(|v| v as f32)))
+        })
+        .collect()
 }
 
 /// Layer 2: one pixel (toe OKLab) of an inverted surface, as linear RGB.
@@ -629,7 +756,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     let mut dimmed = Planes::default();
     let fill = fills(&c);
     loop {
-        let (label, ink) = labels(&c, &invert, &cell, lab, w, h);
+        let (label, ink) = labels(&c, &invert, &fill, &cell, lab, w, h);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -652,6 +779,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
             fixed_sum: Some(fixed),
             white_y,
             channel_cap: true,
+            whole_highlight: true,
         };
         let r = dim(p, &ctx3, opt, &mut scratch, &mut dimmed);
         let lum = |q: &Planes, i: usize| ctx3.lum(q.r[i] as f64, q.g[i] as f64, q.b[i] as f64);
@@ -691,6 +819,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
             (out.r[i], out.g[i], out.b[i]) = (inv.r[i], inv.g[i], inv.b[i]);
             share += 1.0;
         }
+        let out = unmix(p, &out, &label, &c, &cell, &ctx3, &ip);
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
             planes: out,
@@ -708,6 +837,80 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     }
 }
 
+/// Anti-aliased pixels next to an inverted surface: a pixel that is a mix
+/// (in sRGB) of the surface's local colour and a neighbour within
+/// `UNMIX_RADIUS` farther from it (`UNMIX_TOLERANCE` per channel) becomes
+/// the same mix of the inverted surface and that neighbour's output. Stroke
+/// edges keep their weight, and a rim between inverted paper and a dimmed
+/// fill lies between the two. Surface pixels of inverted surfaces, and
+/// pixels with no inverted pixel near, keep `out`.
+fn unmix(
+    p: &Planes,
+    out: &Planes,
+    label: &[u32],
+    c: &Confidence,
+    cell: &[usize],
+    ctx: &Context,
+    ip: &InvertParams,
+) -> Planes {
+    let (w, h) = (p.width as usize, p.height as usize);
+    let srgb = |q: &Planes, i: usize| [q.r[i], q.g[i], q.b[i]].map(|v| linear_to_srgb(v as f64));
+    let surface = |j: usize| label[j] != NONE && c.kind[cell[j]] == Kind::Surface;
+    let mut res = out.clone();
+    for i in 0..w * h {
+        if surface(i) {
+            continue;
+        }
+        let (x, y) = (i % w, i / w);
+        let near = || {
+            (y.saturating_sub(UNMIX_RADIUS)..(y + UNMIX_RADIUS + 1).min(h)).flat_map(move |ny| {
+                (x.saturating_sub(UNMIX_RADIUS)..(x + UNMIX_RADIUS + 1).min(w))
+                    .map(move |nx| ny * w + nx)
+            })
+        };
+        let from = if label[i] != NONE {
+            Some(cell[i])
+        } else {
+            near().find(|&j| label[j] != NONE).map(|j| cell[j])
+        };
+        let Some(k) = from else {
+            continue;
+        };
+        let paper = [0, 1, 2].map(|q| c.paper[q][k] as f64);
+        let paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(linear_to_srgb);
+        let paper_out = invert_pixel(paper, paper, false, ctx, ip).map(linear_to_srgb);
+        let si = srgb(p, i);
+        let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
+        let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
+        let mut best: Option<(usize, f64)> = None;
+        let mut reach = norm(di);
+        for j in near() {
+            if p.a[j] < 0.5 {
+                continue;
+            }
+            let sj = srgb(p, j);
+            let dj: [f64; 3] = [0, 1, 2].map(|q| sj[q] - paper_in[q]);
+            let nj = norm(dj);
+            if nj <= reach {
+                continue;
+            }
+            let f = (0..3).map(|q| di[q] * dj[q]).sum::<f64>() / nj;
+            let tol = UNMIX_TOLERANCE as f64;
+            if (0.0..=1.0).contains(&f) && (0..3).all(|q| (di[q] - f * dj[q]).abs() <= tol) {
+                best = Some((j, f));
+                reach = nj;
+            }
+        }
+        if let Some((j, f)) = best {
+            let ink = srgb(out, j);
+            let v = [0, 1, 2]
+                .map(|q| srgb_to_linear(paper_out[q] + f * (ink[q] - paper_out[q])) as f32);
+            (res.r[i], res.g[i], res.b[i]) = (v[0], v[1], v[2]);
+        }
+    }
+    res
+}
+
 /// A surface's area and colour, for [`COLLAPSE`].
 struct Fill {
     /// Surface pixels at the mask size.
@@ -717,6 +920,8 @@ struct Fill {
     /// Its colours lie within half of [`INK_STEP`] of their mean (root mean
     /// square): one flat fill, not a texture.
     flat: bool,
+    /// Mean colour of its surface pixels (toe OKLab).
+    mean: [f64; 3],
 }
 
 fn fills(c: &Confidence) -> Vec<Fill> {
@@ -741,6 +946,7 @@ fn fills(c: &Confidence) -> Vec<Fill> {
             size: size[s],
             colour: keep_weight(mean[s][1].hypot(mean[s][2])),
             flat: (spread[s] / size[s].max(1) as f64).sqrt() <= INK_STEP / 2.0,
+            mean: mean[s],
         })
         .collect()
 }
@@ -761,9 +967,14 @@ fn held(s: &Fill, t: &Fill) -> f64 {
 /// whether it may take the content range. Surfaces end at real edges: next
 /// to the other treatment, a pixel within half of [`INK_STEP`] of the
 /// surface colour is inverted with the surface range, any other is dimmed.
+/// Content within half of [`INK_STEP`] of a dimmed flat coloured fill
+/// that its stroke touches is part of that drawing and dimmed with it (a
+/// thin bar on the axis of wide bars); a stroke the inverted surface alone
+/// surrounds (coloured text) is not.
 fn labels(
     c: &Confidence,
     invert: &[bool],
+    fill: &[Fill],
     cell: &[usize],
     lab: &Lab,
     w: usize,
@@ -795,11 +1006,24 @@ fn labels(
         other
     };
     let band: Vec<Option<usize>> = (0..sw * sh).map(near).collect();
+    let sibling = |i: usize, k: usize| {
+        let v = colour(lab, i);
+        keep_weight(lab.chroma(i)) > 0.0
+            && c.piece[k] != NONE
+            && c.touches[c.piece[k] as usize].iter().any(|&s| {
+                let t = &fill[s as usize];
+                !invert[s as usize] && t.flat && t.colour > 0.0 && dist(v, t.mean) <= INK_STEP / 2.0
+            })
+    };
     let mut label = vec![NONE; w * h];
     let mut ink = vec![false; w * h];
     for i in 0..w * h {
         let k = cell[i];
         label[i] = inv_cell[k];
+        if label[i] != NONE && c.kind[k] == Kind::Content && sibling(i, k) {
+            label[i] = NONE;
+            continue;
+        }
         let Some(j) = band[k] else {
             ink[i] = label[i] != NONE && c.ink[k];
             continue;
