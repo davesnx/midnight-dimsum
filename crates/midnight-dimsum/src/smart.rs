@@ -308,8 +308,11 @@ pub(crate) fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
 }
 
 /// One size of layer 1. Surfaces are smooth components with a core; the
-/// other pixels form pieces, each on the surface it touches most. A piece
-/// whose marks (pixels off the local surface colour) are mostly thick is
+/// other pixels form pieces, each on the surface it touches most. The paper
+/// of a piece's pixel is the colour of the surfaces near it; with none in
+/// reach of the blur, the colour of the nearest pixel (through the piece) of
+/// a surface it touches within half of `ink_step` of its host's colour. A
+/// piece whose marks (pixels off the local surface colour) are mostly thick is
 /// photo, any other is content; surfaces of one colour that a content
 /// piece touches are one surface (table cells, the inside of a letter).
 fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) -> Classes {
@@ -347,6 +350,7 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
         box_blur(&m, w, h, radius)
     });
     let mut paper = [lab.l.clone(), lab.a.clone(), lab.b.clone()];
+    let mut nearest = vec![NONE; n];
 
     let mut marks = vec![0u8; n];
     let mut pieces: Vec<(Vec<usize>, u32)> = Vec::new();
@@ -367,9 +371,34 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
                 .iter()
                 .max_by_key(|&(&s, &v)| (v, std::cmp::Reverse(s)))
                 .map_or(NONE, |(&s, _)| s);
+            let mut queue = std::collections::VecDeque::new();
+            if host != NONE {
+                let mean = surfs[host as usize].mean();
+                let family = |s: u32| dist(surfs[s as usize].mean(), mean) <= p.ink_step / 2.0;
+                for &i in piece {
+                    let seed = neighbours(i, w, n)
+                        .into_iter()
+                        .find(|&(inside, j)| inside && owner[j] != NONE && family(owner[j]));
+                    if let Some((_, j)) = seed {
+                        nearest[i] = j as u32;
+                        queue.push_back(i);
+                    }
+                }
+            }
+            while let Some(i) = queue.pop_front() {
+                for (inside, j) in neighbours(i, w, n) {
+                    if inside && owner[j] == NONE && nearest[j] == NONE {
+                        nearest[j] = nearest[i];
+                        queue.push_back(j);
+                    }
+                }
+            }
             for &i in piece {
                 let local = if weight[i] > 0.01 {
                     [0, 1, 2].map(|k| blurred[k][i] / weight[i])
+                } else if nearest[i] != NONE {
+                    let j = nearest[i] as usize;
+                    [lab.l[j], lab.a[j], lab.b[j]]
                 } else if host != NONE {
                     surfs[host as usize].mean().map(|v| v as f32)
                 } else {

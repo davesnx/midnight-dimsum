@@ -37,11 +37,15 @@ impl Img {
     }
 
     fn run(&self) -> (Img, f64) {
+        self.run_as(Transform::V006)
+    }
+
+    fn run_as(&self, t: Transform) -> (Img, f64) {
         let mut scratch = Scratch::new();
         let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
         let mut job = Job::new(img, &Settings::default(), &mut scratch);
         let mut out = vec![0u8; self.data.len()];
-        let outcome = job.process(Transform::V006, &mut out).expect("process");
+        let outcome = job.process(t, &mut out).expect("process");
         let Some(Note::Smart { inverted, .. }) = outcome.note else {
             panic!("note {:?}", outcome.note);
         };
@@ -578,4 +582,42 @@ fn anti_aliased_text_keeps_its_stroke_weight() {
         (heavy - dark).abs() <= 0.15 * dark,
         "ink-like pixels: {dark} in, {heavy} out"
     );
+}
+
+#[test]
+fn white_inside_a_hatched_shape_takes_the_colour_of_its_card() {
+    let (page, card, border, green) = ([245; 3], PAPER, [190; 3], [0, 150, 70]);
+    let on_card = |x: u32, y: u32| (500..1100).contains(&x) && (100..530).contains(&y);
+    let rim =
+        |x: u32, y: u32| on_card(x, y) && !(503..1097).contains(&x) || !(103..527).contains(&y);
+    let img = Img::new(1200, 630, |x, y| {
+        let shape = (650..950).contains(&x) && (200..430).contains(&y);
+        let outline = shape && !((653..947).contains(&x) && (203..427).contains(&y));
+        let hatch = shape && (y - 200) % 10 < 3;
+        let link = (500..650).contains(&x) && (300..303).contains(&y);
+        let rule = (350..500).contains(&x) && (100..530).contains(&y) && (y - 100) % 30 < 2;
+        if on_card(x, y) && (outline || hatch || link) {
+            green
+        } else if on_card(x, y) && rim(x, y) || rule {
+            border
+        } else if on_card(x, y) {
+            card
+        } else {
+            page
+        }
+    });
+    for t in [Transform::V006, Transform::V008] {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.9, "{t:?}: inverted share {inverted}");
+        let card_out = out.at(1050, 480);
+        for y in [246, 306, 366] {
+            for x in [760, 800, 840] {
+                assert_eq!(
+                    out.at(x, y),
+                    card_out,
+                    "{t:?}: white between hatch lines at ({x}, {y})"
+                );
+            }
+        }
+    }
 }
