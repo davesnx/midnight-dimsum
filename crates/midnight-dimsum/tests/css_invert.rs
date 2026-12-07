@@ -195,3 +195,56 @@ fn v009_inverts_a_page_and_keeps_a_light_blue_band_blue() {
         at(120, 64)
     );
 }
+
+fn chroma(rgb: [f64; 3]) -> f64 {
+    let [_, a, b] = linear_to_oklab(rgb[0], rgb[1], rgb[2]);
+    a.hypot(b)
+}
+
+/// White paper with three bands of text: dark purple, navy and dark grey.
+#[test]
+fn v009_ink_keeps_its_chroma_and_grey_stays_grey() {
+    const INKS: [[u8; 3]; 3] = [[0x5b, 0x21, 0xb6], [0x0b, 0x1b, 0x4d], [0x20, 0x20, 0x20]];
+    let (w, h) = (240, 144);
+    let text = |x: u32, y: u32| x >= 8 && x + 8 < w && y % 12 < 2 && (x * 7 / 5 + y) % 37 < 30;
+    let colour = |x: u32, y: u32| {
+        if text(x, y) {
+            INKS[(y / 48) as usize]
+        } else {
+            PAPER
+        }
+    };
+    let data: Vec<u8> = (0..h)
+        .flat_map(|y| {
+            (0..w).flat_map(move |x| {
+                let [r, g, b] = colour(x, y);
+                [r, g, b, 255]
+            })
+        })
+        .collect();
+    let mut scratch = Scratch::new();
+    let img = Rgba::new(w, h, &data).expect("valid image");
+    let mut job = Job::new(img, &Settings::default(), &mut scratch);
+    let mut out = vec![0u8; data.len()];
+    job.process(Transform::V009, &mut out).expect("process");
+    let at = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [out[i], out[i + 1], out[i + 2]]
+    };
+    assert!(wcag_y(linear(at(120, 6))) < 0.01, "paper {:?}", at(120, 6));
+    for (k, ink) in INKS.iter().enumerate() {
+        let (x, y) = (0..w)
+            .flat_map(|x| (0..48).map(move |y| (x, k as u32 * 48 + y)))
+            .find(|&(x, y)| text(x, y) && text(x + 1, y) && text(x, y + 1))
+            .expect("a text pixel");
+        let got = at(x, y);
+        assert!(wcag_y(linear(got)) > 0.1, "ink {ink:?} -> {got:?}");
+        assert!(
+            chroma(linear(got)) <= chroma(linear(*ink)) + 0.01,
+            "ink {ink:?} -> {got:?}"
+        );
+        if ink[0] == ink[1] && ink[1] == ink[2] {
+            assert!(got[0] == got[1] && got[1] == got[2], "grey -> {got:?}");
+        }
+    }
+}

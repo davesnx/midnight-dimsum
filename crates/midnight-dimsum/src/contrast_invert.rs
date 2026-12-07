@@ -100,7 +100,12 @@ pub fn with_luminance(rgb: [f64; 3], y: f64) -> [f64; 3] {
 /// and never grows.
 pub fn with_luminance_oklab(rgb: [f64; 3], y: f64) -> [f64; 3] {
     let [r, g, b] = rgb.map(clamp01);
-    let [l, a, b] = linear_to_oklab(r, g, b);
+    with_luminance_lab(linear_to_oklab(r, g, b), y)
+}
+
+/// [`with_luminance_oklab`] of the OKLab colour `[l, a, b]`, which may lie
+/// outside the gamut.
+pub fn with_luminance_lab([l, a, b]: [f64; 3], y: f64) -> [f64; 3] {
     let gamut = (a.hypot(b) > 0.0).then(|| Gamut::of(l, a, b));
     let at = |l2: f64| {
         let k = gamut.as_ref().map_or(0.0, |g| g.gain(l2));
