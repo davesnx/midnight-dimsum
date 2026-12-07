@@ -52,10 +52,12 @@ pub enum Transform {
     Whole,
     /// v0.0.6: smart invert (confidence map, one decision per surface).
     V006,
+    /// v0.0.8: v0.0.6 with contrast-preserving inversion as its invert layer.
+    V008,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 15] = [
+    pub const ALL: [Transform; 16] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -71,6 +73,7 @@ impl Transform {
         Transform::InvertAll,
         Transform::Whole,
         Transform::V006,
+        Transform::V008,
     ];
 
     /// The id used by the bench.
@@ -91,6 +94,7 @@ impl Transform {
             Transform::InvertAll => "invertAll",
             Transform::Whole => "whole",
             Transform::V006 => "v006",
+            Transform::V008 => "v008",
         }
     }
 
@@ -316,7 +320,8 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
             out.note = Some(Note::Whole { inverted, page });
             out
         }
-        Transform::V006 => crate::smart::smart(p, ctx, cache()),
+        Transform::V006 => crate::smart::smart(p, ctx, cache(), crate::smart::Layer::Oklab),
+        Transform::V008 => crate::smart::smart(p, ctx, cache(), crate::smart::Layer::Contrast),
     }
 }
 
