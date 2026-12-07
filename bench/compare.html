@@ -19,6 +19,8 @@
   canvas { width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 12px; border: 1px solid var(--line); display: block; }
   figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
   figcaption b { color: var(--text); font-weight: 500; }
+  .ion { display: block; }
+  .ion strong { color: #f4212e; font-weight: 500; }
 </style>
 </head>
 <body>
@@ -26,7 +28,8 @@
   <h1 id="title">Original → v0.0.4</h1>
   <label title="Page background">bg <input id="bg" type="color"></label>
   <label title="Page primary text">text <input id="text" type="color"></label>
-  <p>Default settings otherwise. <code>?ids=a,b,c</code> or <code>?source=…</code> picks images; <code>?transform=matte</code> compares another transform. <a href="./">Back to the bench</a></p>
+  <label id="disagree-box" hidden title="Images where the InvertOrNot model and our label disagree"><input id="disagree" type="checkbox"> only InvertOrNot disagreements</label>
+  <p>Default settings otherwise. <code>?ids=a,b,c</code> or <code>?source=…</code> picks images; <code>?transform=matte</code> compares another transform; <code>?disagree=1</code> keeps the images where InvertOrNot (<code>make invertornot</code>) and our label disagree. <a href="./">Back to the bench</a></p>
 </header>
 <main id="list"></main>
 <script type="module">
@@ -58,10 +61,31 @@
   document.body.style.setProperty("--bg", settings.bg);
   document.body.style.setProperty("--text", settings.text);
   const manifest = await (await fetch("/api/manifest")).json();
+  const labels = await (await fetch("/api/labels")).json();
+  const scores = await fetch("/corpus/invertornot.json").then((r) => (r.ok ? r.json() : null), () => null);
+  const kind = { cssInvertHue: "invert", invertRange: "invert", cssBrightness: "dim", rolloff: "dim", matte: "split" };
+  const opinion = (id) => {
+    const p = scores?.[id];
+    if (typeof p !== "number") return null;
+    const best = labels[id]?.best;
+    const k = kind[best];
+    return { p, best, k, disagree: (k === "invert" || k === "dim") && (k === "invert") !== (p >= 0.5) };
+  };
+  const onlyDisagree = scores && q.get("disagree") === "1";
+  if (scores) {
+    const box = document.getElementById("disagree");
+    box.checked = onlyDisagree;
+    box.onchange = () => {
+      if (box.checked) q.set("disagree", "1"); else q.delete("disagree");
+      location.search = q;
+    };
+    document.getElementById("disagree-box").hidden = false;
+  }
   const want = q.get("ids")?.split(",");
   const source = q.get("source");
   const list = (want ? want.map((id) => manifest.find((e) => e.id === id)).filter(Boolean) : manifest)
-    .filter((e) => !source || e.source === source);
+    .filter((e) => !source || e.source === source)
+    .filter((e) => !onlyDisagree || opinion(e.id)?.disagree);
   const canvas = (rgba, label) => {
     const c = document.createElement("canvas");
     c.width = rgba.width; c.height = rgba.height;
@@ -98,6 +122,14 @@
     const cap = document.createElement("figcaption");
     cap.innerHTML = `<b></b> · ${entry.source} · ${t.note ?? ""}${t.gain ? ` gain ${t.gain.toFixed(2)}` : ""}`;
     cap.querySelector("b").textContent = entry.title || entry.file;
+    const o = opinion(entry.id);
+    if (o) {
+      const line = document.createElement("span");
+      line.className = "ion";
+      line.textContent = `InvertOrNot: ${o.p >= 0.5 ? "invert" : "keep"} ${o.p.toFixed(2)} · ours: ${o.best ? `${o.best}${o.k ? ` (${o.k})` : ""}` : "no label"}`;
+      if (o.disagree) line.append(" · ", Object.assign(document.createElement("strong"), { textContent: "disagree" }));
+      cap.append(line);
+    }
     fig.append(pair, cap);
   }
   document.body.dataset.done = "1";

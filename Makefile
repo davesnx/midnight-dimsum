@@ -90,6 +90,11 @@ corpus: ## Decode the corpus to RGBA PAM for bench and the corpus tests (uses MA
 $(PAM_DIR):
 	MAX_SIDE=$(MAX_SIDE) scripts/corpus-pam.sh $(PAM_DIR)
 
+.PHONY: invertornot
+invertornot: ## Score the corpus with the InvertOrNot model into corpus/invertornot.json (review aid for compare.html)
+	[ -d node_modules/onnxruntime-web ] || npm ci --no-audit --no-fund
+	node scripts/invertornot.mjs
+
 .PHONY: serve
 serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:PORT/bench/ (uses PORT)
 	node scripts/serve.mjs --port $(PORT)
