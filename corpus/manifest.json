@@ -630,6 +630,15 @@
     "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
   },
   {
+    "id": "blog-maxleiter-rational-r1000",
+    "file": "blog-maxleiter-rational-r1000.jpg",
+    "source": "maxleiter.com",
+    "hint": "black and white photo of a computer, typed caption on the white paper below it",
+    "title": "Formatting code should be unnecessary: Rational R1000 press photo",
+    "url": "https://maxleiter.com/_vercel/image?url=https%3A%2F%2Ftddeuevmbjbaaeoi.public.blob.vercel-storage.com%2Fblog%2Fformatting%2Frational.jpg%3Fw%3D400&w=1080&q=75",
+    "page": "https://maxleiter.com/blog/formatting"
+  },
+  {
     "id": "blog-mkdocs-material-sequence-light",
     "file": "blog-mkdocs-material-sequence-light.png",
     "source": "github.com",
