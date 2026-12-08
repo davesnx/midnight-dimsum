@@ -40,13 +40,14 @@ pub struct SoftWhiteParams {
     pub vivid: f64,
     /// OKLab chroma from which a pixel has no tint.
     pub colour: f64,
-    /// OKLab chroma of the tint, as a share of the pixel's OKLab lightness.
+    /// OKLab chroma of the tint at full strength, as a share of the pixel's
+    /// OKLab lightness.
     pub tint: f64,
-    /// OKLab chroma of the image's light greys from which they set the hue
-    /// on a neutral background.
+    /// OKLab chroma of the image's light greys from which they set the hue,
+    /// at full strength, on a neutral background.
     pub image_hue: f64,
     /// Chroma over lightness (OKLab, with the flare) of the background from
-    /// which it alone sets the hue.
+    /// which it alone sets the hue, at full strength.
     pub bg_hue: f64,
 }
 
@@ -69,11 +70,13 @@ impl Default for SoftWhiteParams {
     }
 }
 
-/// OKLab (a, b) direction of the tint when neither the background nor the
-/// image has a hue: 250 degrees, a slight blue.
-const BLUE: [f64; 2] = [-0.342, -0.940];
+/// The tint when neither the background nor the image has a hue, as an OKLab
+/// (a, b) vector in units of [`SoftWhiteParams::tint`]: a fifth of the full
+/// strength at 250 degrees, a slight cool cast.
+const COOL: [f64; 2] = [-0.068, -0.188];
 
-/// `from` turned toward the direction of `v`, fully when `v` is `full` long.
+/// `from` blended toward the unit vector along `v`, fully when `v` is `full`
+/// long.
 fn turned(from: [f64; 2], v: [f64; 2], full: f64) -> [f64; 2] {
     let length = v[0].hypot(v[1]);
     if length <= 0.0 {
@@ -244,7 +247,7 @@ pub fn soft_white(p: &Planes, ctx: &Context, s: &SoftWhiteParams) -> Planes {
     }
     let [r, g, b] = ctx.bg_lin.map(|c| c + FLARE);
     let [bg_l, bg_a, bg_b] = linear_to_oklab(r, g, b);
-    let image = turned(BLUE, [lean[0] / lean[2], lean[1] / lean[2]], s.image_hue);
+    let image = turned(COOL, [lean[0] / lean[2], lean[1] / lean[2]], s.image_hue);
     let [da, db] = turned(image, [bg_a / bg_l, bg_b / bg_l], s.bg_hue);
     let tint = oklab_to_linear(1.0, s.tint * da, s.tint * db);
     for (i, goal, w) in soft {

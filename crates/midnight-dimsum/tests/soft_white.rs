@@ -103,7 +103,6 @@ fn no_neutral_near_white_is_left_where_v008_has_one() {
         assert!(before.chunks_exact(4).any(is_white), "v0.0.8 has no white");
         let light = lightest(&after);
         assert!(contrast(light, &BLACK) < 5.6, "still light: {light:?}");
-        assert!(chroma(light) > 0.01, "no tint: {light:?}");
         assert!(chroma(light) < 0.03, "a loud tint: {light:?}");
     }
 }
@@ -145,12 +144,40 @@ fn text_on_a_grey_panel_keeps_the_minimum_contrast() {
 }
 
 #[test]
-fn the_tint_follows_a_coloured_background_and_is_blue_on_black() {
+fn the_tint_follows_a_coloured_background() {
     let data = page([255; 3], [0; 3]);
     let tint = |bg| ab(lightest(&run(&data, &settings(bg), Transform::V008Grey)));
-    assert!(tint(BLACK)[1] < -0.01, "black {:?}", tint(BLACK));
     assert!(tint(X_DIM)[1] < -0.01, "X dim {:?}", tint(X_DIM));
     assert!(tint(WARM)[1] > 0.01, "warm {:?}", tint(WARM));
+}
+
+#[test]
+fn an_image_without_colour_stays_near_neutral_on_black() {
+    for data in [page([255; 3], [0; 3]), page([0; 3], [255; 3])] {
+        let out = run(&data, &settings(BLACK), Transform::V008Grey);
+        let light = lightest(&out);
+        assert!(chroma(light) < 0.006, "{light:?}: {}", chroma(light));
+        assert!(ab(light)[1] <= 0.0, "a warm cast: {light:?}");
+    }
+}
+
+#[test]
+fn the_tint_grows_gradually_with_the_colour_of_the_image() {
+    let tint: Vec<f64> = (0..=20u8)
+        .map(|k| {
+            let mut row = [[0x99 + k / 2, 0x99, 0x99 - k]; 64];
+            row[0] = [0x99; 3];
+            let o = step(&row, &settings(BLACK))[0];
+            linear_to_oklab(o[0], o[1], o[2])[2]
+        })
+        .collect();
+    assert!(tint[0].abs() < 0.006, "{tint:?}");
+    assert!(tint[20] > 0.01, "{tint:?}");
+    assert!(
+        tint.windows(2)
+            .all(|t| (-1e-6..0.004).contains(&(t[1] - t[0]))),
+        "{tint:?}"
+    );
 }
 
 #[test]
