@@ -380,6 +380,9 @@ function renderGrid() {
   }
 }
 
+const idLink = (entry) =>
+  h("a", { class: "id", href: `compare.html?${new URLSearchParams({ ids: entry.id })}`, target: "_blank" }, entry.id);
+
 function metaBlock(entry) {
   const sel = h("select", { "aria-label": `Class of: ${entry.title || entry.file}` }, h("option", { value: "" }, "label…"), CLASSES.map((c) => h("option", { value: c }, c)));
   sel.value = state.labels[entry.id]?.label || "";
@@ -387,6 +390,7 @@ function metaBlock(entry) {
   return h(
     "div",
     { class: "meta" },
+    idLink(entry),
     h("div", { class: "title" }, entry.title || entry.file),
     h("div", {}, entry.source, entry.page ? [" · ", h("a", { href: entry.page, target: "_blank" }, "post")] : null),
     sel,
@@ -453,7 +457,7 @@ function renderFeed() {
     const post = h(
       "article",
       { class: "post", "data-id": entry.id },
-      h("div", { class: "who" }, entry.source),
+      h("div", { class: "who" }, entry.source, " · ", idLink(entry)),
       h("div", { class: "txt" }, entry.title || ""),
       h("div", { class: "img" }, h("div", { class: "placeholder" })),
     );
