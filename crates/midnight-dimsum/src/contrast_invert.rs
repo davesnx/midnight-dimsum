@@ -16,6 +16,8 @@
 //! two inverted pixels of one range becomes `r^s`, with `s` the same for all
 //! pairs.
 
+use std::cell::RefCell;
+
 use crate::color::{
     Gamut, clamp01, linear_to_oklab, linear_to_srgb, luminance, oklab_to_linear,
     oklab_to_linear_clipped, smoothstep, srgb_to_linear, toe_inv,
@@ -152,29 +154,71 @@ pub fn invert_pixel(
     ctx: &Context,
     p: &InvertParams,
 ) -> [f64; 3] {
-    let [r, g, b] = rgb;
-    let plain = position(invert_luminance(luminance(r, g, b)));
-    with_luminance_oklab(rgb, level(plain, lab, paper, ink, ctx, p))
+    invert_weighted(rgb, ink_weight(lab, paper, ink, p), ctx, p)
 }
 
-/// The page mapping of [`invert_pixel`]: position `plain` on the WCAG
-/// contrast scale takes the surface or content range and is placed between
-/// the page background and the page text; returns that relative luminance.
-pub fn level(
-    plain: f64,
-    lab: [f64; 3],
-    paper: [f64; 3],
-    ink: bool,
-    ctx: &Context,
-    p: &InvertParams,
-) -> f64 {
-    let surface = plain.min(p.surface_top);
-    let content = plain.max(p.content_floor);
+fn invert_weighted(rgb: [f64; 3], w: f64, ctx: &Context, p: &InvertParams) -> [f64; 3] {
+    let [r, g, b] = rgb;
+    let plain = position(invert_luminance(luminance(r, g, b)));
+    with_luminance_oklab(rgb, level(plain, w, ctx, p))
+}
+
+/// [`invert_pixel`] that keeps its last results by their exact input: an
+/// image repeats few colours many times.
+pub(crate) struct Inverter {
+    ctx: Context,
+    p: InvertParams,
+    slots: RefCell<Vec<([u64; 4], [f64; 3])>>,
+}
+
+impl Inverter {
+    const BITS: u32 = 12;
+
+    pub(crate) fn new(ctx: Context, p: InvertParams) -> Self {
+        let slots = RefCell::new(vec![([u64::MAX; 4], [0.0; 3]); 1 << Self::BITS]);
+        Inverter { ctx, p, slots }
+    }
+
+    pub(crate) fn pixel(
+        &self,
+        rgb: [f64; 3],
+        lab: [f64; 3],
+        paper: [f64; 3],
+        ink: bool,
+    ) -> [f64; 3] {
+        let w = ink_weight(lab, paper, ink, &self.p);
+        let key = [rgb[0], rgb[1], rgb[2], w].map(f64::to_bits);
+        let hash = key.iter().fold(0u64, |h, k| {
+            (h.rotate_left(5) ^ k).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        });
+        let slot = &mut self.slots.borrow_mut()[(hash >> (64 - Self::BITS)) as usize];
+        if slot.0 != key {
+            *slot = (key, invert_weighted(rgb, w, &self.ctx, &self.p));
+        }
+        slot.1
+    }
+}
+
+/// How much of the content range a pixel takes: 0 the surface range, 1 the
+/// content range.
+pub fn ink_weight(lab: [f64; 3], paper: [f64; 3], ink: bool, p: &InvertParams) -> f64 {
+    if !ink {
+        return 0.0;
+    }
     let d = (0..3)
         .map(|k| (lab[k] - paper[k]).powi(2))
         .sum::<f64>()
         .sqrt();
-    let w = if ink { smoothstep(d / p.ink_step) } else { 0.0 };
+    smoothstep(d / p.ink_step)
+}
+
+/// The page mapping of [`invert_pixel`]: position `plain` on the WCAG
+/// contrast scale takes the surface or content range (by `w`, see
+/// [`ink_weight`]) and is placed between the page background and the page
+/// text; returns that relative luminance.
+pub fn level(plain: f64, w: f64, ctx: &Context, p: &InvertParams) -> f64 {
+    let surface = plain.min(p.surface_top);
+    let content = plain.max(p.content_floor);
     let t = clamp01(surface + w * (content - surface));
     let lo = position(lab_luminance(ctx.bg_lab));
     let hi = position(lab_luminance(ctx.text_lab));

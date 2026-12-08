@@ -14,10 +14,11 @@
 //! When the layers are unsure, the result is dimmed, never a negative.
 
 use crate::color::{
-    Gamut, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
+    DECODE, Gamut, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
     srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
+use crate::contrast_invert::Inverter;
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
@@ -770,16 +771,20 @@ pub enum Layer {
 
 /// The output of an inverted surface of colour `paper` (toe OKLab), as
 /// linear RGB.
-fn surface_out(layer: Layer, paper: [f64; 3], ctx: &Context, ip: &InvertParams) -> [f64; 3] {
+fn surface_out(
+    layer: Layer,
+    inverter: &Inverter,
+    paper: [f64; 3],
+    ctx: &Context,
+    ip: &InvertParams,
+) -> [f64; 3] {
     match layer {
         Layer::Oklab => invert_pixel(paper, paper, false, ctx, ip),
-        Layer::Contrast => crate::contrast_invert::invert_pixel(
+        Layer::Contrast => inverter.pixel(
             oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(clamp01),
             paper,
             paper,
             false,
-            ctx,
-            ip,
         ),
         Layer::Css => crate::css_invert::surface_pixel(paper, ctx, ip),
     }
@@ -805,12 +810,14 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         nearest(&idx, sw, sh, w, h)
     };
     let lab = cache.lab;
+    let inverter = Inverter::new(ctx3, ip);
+    let surface_out = |paper: [f64; 3]| surface_out(layer, &inverter, paper, &ctx3, &ip);
     let inverted = |i: usize, paper: [f64; 3], ink: bool| {
         let rgb = [p.r[i], p.g[i], p.b[i]].map(f64::from);
         let v = colour(lab, i);
         match layer {
             Layer::Oklab => invert_pixel(v, paper, ink, &ctx3, &ip),
-            Layer::Contrast => crate::contrast_invert::invert_pixel(rgb, v, paper, ink, &ctx3, &ip),
+            Layer::Contrast => inverter.pixel(rgb, v, paper, ink),
             Layer::Css => crate::css_invert::invert_pixel(rgb, v, paper, ink, &ctx3, &ip),
         }
     };
@@ -921,7 +928,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 let t = &fill[t as usize];
                 t.flat && !t.open && dist(t.mean, colour(lab, i)) <= INK_STEP / 2.0
             };
-            let [r, g, b] = surface_out(layer, paper_of(i), &ctx3, &ip);
+            let [r, g, b] = surface_out(paper_of(i));
             contrast(lum(&dimmed, i), ctx3.lum(r, g, b)) >= FILL_CONTRAST
                 && eff.adjacent[s as usize]
                     .iter()
@@ -942,11 +949,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             let pan = panels(&eff, &invert);
             let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
             let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
-            let mode_out: Vec<[f64; 3]> = pan
-                .mode
-                .iter()
-                .map(|&m| surface_out(layer, m, &ctx3, &ip))
-                .collect();
+            let mode_out: Vec<[f64; 3]> = pan.mode.iter().map(|&m| surface_out(m)).collect();
             let fit = |v: [f64; 3], i: usize, shading: Option<[f64; 3]>| {
                 adjust(v, px[i], shading, &pan, &mode_out, &rules, lum3)
             };
@@ -961,17 +964,11 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 let v = fit(v, i, shading(i));
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
-            let paper_out = |i: usize| {
-                fit(
-                    surface_out(layer, paper_of(i), &ctx3, &ip),
-                    i,
-                    Some(paper_of(i)),
-                )
-            };
-            unmix(p, &out, &label, &eff, &cell, &papers, paper_out)
+            let paper_out = |i: usize| fit(surface_out(paper_of(i)), i, Some(paper_of(i)));
+            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
         } else {
-            let paper_out = |i: usize| surface_out(layer, paper_of(i), &ctx3, &ip);
-            unmix(p, &out, &label, &eff, &cell, &papers, paper_out)
+            let paper_out = |i: usize| surface_out(paper_of(i));
+            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
         };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
@@ -1000,7 +997,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
 /// output of the local surface colour of an inverted full-size pixel
 /// (linear RGB).
 fn unmix(
-    p: &Planes,
+    img: Rgba<'_>,
     out: &Planes,
     label: &[u32],
     c: &Confidence,
@@ -1008,10 +1005,12 @@ fn unmix(
     papers: &[usize],
     paper_out: impl Fn(usize) -> [f64; 3],
 ) -> Planes {
-    let (w, h) = (p.width as usize, p.height as usize);
-    let srgb = |q: &Planes, i: usize| [q.r[i], q.g[i], q.b[i]].map(|v| linear_to_srgb(v as f64));
+    let (w, h) = (out.width as usize, out.height as usize);
+    let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
+    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.data()[4 * i + q] as usize]);
     let surface = |j: usize| label[j] != NONE && c.kind[cell[j]] == Kind::Surface;
     let mut res = out.clone();
+    let (mut last, mut paper_in) = (usize::MAX, [0f64; 3]);
     for i in 0..w * h {
         if surface(i) {
             continue;
@@ -1031,19 +1030,21 @@ fn unmix(
         let Some(from) = from else {
             continue;
         };
-        let paper = paper_at(c, papers[from]);
-        let paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(linear_to_srgb);
-        let paper_out = paper_out(from).map(linear_to_srgb);
-        let si = srgb(p, i);
+        if last != papers[from] {
+            last = papers[from];
+            let [l, a, b] = paper_at(c, last);
+            paper_in = oklab_to_linear(toe_inv(l), a, b).map(linear_to_srgb);
+        }
+        let si = srgb(i);
         let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
         let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
         let mut best: Option<(usize, f64)> = None;
         let mut reach = norm(di);
         for j in near() {
-            if p.a[j] < 0.5 {
+            if img.data()[4 * j + 3] < 128 {
                 continue;
             }
-            let sj = srgb(p, j);
+            let sj = srgb(j);
             let dj: [f64; 3] = [0, 1, 2].map(|q| sj[q] - paper_in[q]);
             let nj = norm(dj);
             if nj <= reach {
@@ -1057,7 +1058,8 @@ fn unmix(
             }
         }
         if let Some((j, f)) = best {
-            let ink = srgb(out, j);
+            let paper_out = paper_out(from).map(linear_to_srgb);
+            let ink = [out.r[j], out.g[j], out.b[j]].map(|v| linear_to_srgb(v as f64));
             let v = [0, 1, 2]
                 .map(|q| srgb_to_linear(paper_out[q] + f * (ink[q] - paper_out[q])) as f32);
             (res.r[i], res.g[i], res.b[i]) = (v[0], v[1], v[2]);

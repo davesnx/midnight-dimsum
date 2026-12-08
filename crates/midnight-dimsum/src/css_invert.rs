@@ -31,7 +31,7 @@ use crate::color::{
     clamp01, linear_to_oklab, linear_to_srgb, luminance, oklab_to_linear, srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
-use crate::contrast_invert::{level, position, with_luminance_lab};
+use crate::contrast_invert::{ink_weight, level, position, with_luminance_lab};
 use crate::smart::InvertParams;
 
 /// Luminance part of the `hueRotate` matrix (§9.6).
@@ -114,7 +114,10 @@ pub fn invert_pixel(
     let [l, a, b] = linear_to_oklab(r, g, b);
     let c = ca.hypot(cb);
     let k = if c > 0.0 { a.hypot(b) / c } else { 0.0 };
-    with_luminance_lab([l, k * ca, k * cb], level(plain, lab, paper, ink, ctx, p))
+    with_luminance_lab(
+        [l, k * ca, k * cb],
+        level(plain, ink_weight(lab, paper, ink, p), ctx, p),
+    )
 }
 
 /// [`invert_pixel`] of a surface of colour `paper` (toe OKLab).

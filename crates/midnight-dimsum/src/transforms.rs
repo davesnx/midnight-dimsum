@@ -124,8 +124,22 @@ impl Transform {
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
 
-    /// Whether the transform reads the OKLab planes or the page mask.
+    /// Whether the transform reads the page mask.
     pub fn needs_mask(self) -> bool {
+        self.needs_lab()
+            && !matches!(
+                self,
+                Transform::V006
+                    | Transform::V0061
+                    | Transform::V008
+                    | Transform::V008Grey
+                    | Transform::V0081
+                    | Transform::V009
+            )
+    }
+
+    /// Whether the transform reads the OKLab planes.
+    pub fn needs_lab(self) -> bool {
         !matches!(
             self,
             Transform::None
@@ -261,9 +275,17 @@ impl Output {
 pub struct Cache<'a> {
     pub img: Rgba<'a>,
     pub lab: &'a Lab,
-    pub region: &'a Region,
+    /// The page mask, for a transform that needs it
+    /// ([`Transform::needs_mask`]).
+    pub region: Option<&'a Region>,
     /// `invertRange` outputs already computed for this image.
     pub inverted: &'a Inverted,
+}
+
+impl<'a> Cache<'a> {
+    fn region(&self) -> &'a Region {
+        self.region.expect("transform needs the page mask")
+    }
 }
 
 /// `invertRange` outputs of one image, keyed by the context fields it reads.
@@ -306,7 +328,7 @@ impl Inverted {
 
 /// Runs one transform.
 pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) -> Output {
-    let cache = || cache.expect("transform needs the OKLab planes and the page mask");
+    let cache = || cache.expect("transform needs the OKLab planes");
     match t {
         Transform::None => Output::plain(p.clone()),
         Transform::CssBrightness => Output::plain(css_brightness(p, 0.6)),
@@ -314,7 +336,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::ChromiumHsl => Output::plain(chromium_hsl(p)),
         Transform::InvertRange => {
             let c = cache();
-            Output::plain((*c.inverted.get(p, c.lab, ctx, c.region)).clone())
+            Output::plain((*c.inverted.get(p, c.lab, ctx, c.region())).clone())
         }
         Transform::Rolloff => rolloff(p, ctx, RollOpts::default()),
         Transform::Matte => matte(p, ctx, cache(), Photo::Rolloff),
@@ -326,9 +348,9 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::InvertAll => invert_all(p, ctx, cache()),
         Transform::Whole => {
             let c = cache();
-            let page = c.region.stats.closed_frac;
+            let page = c.region().stats.closed_frac;
             let inverted = page >= WHOLE_PAGE && {
-                let f = crate::analyze::features(c.img, p, c.lab, c.region, ctx);
+                let f = crate::analyze::features(c.img, p, c.lab, c.region(), ctx);
                 f.chromium
                     .is_some_and(|cr| cr.chromatic_pixel_ratio <= WHOLE_CHROMATIC)
                     && f.dark_frac <= WHOLE_DARK
@@ -783,7 +805,7 @@ pub enum Photo {
 /// `matte`: the page (and the text on it) is inverted into the page range,
 /// everything else gets `photo`; the two are blended with a feathered mask.
 pub fn matte(p: &Planes, ctx: &Context, cache: Cache<'_>, photo: Photo) -> Output {
-    let region = cache.region;
+    let region = cache.region();
     let m = &region.soft;
     let inv = cache.inverted.get(p, cache.lab, ctx, region);
     let inv = &*inv;
@@ -1094,20 +1116,28 @@ pub fn dim(
     // Second shoulder on the brightest channel: a vivid red can sit under the
     // luminance cap while its red channel is far above it.
     let fc = opt.channel_cap.then_some(f);
+    let gain = |r: f64, gr: f64, b: f64, y: f64| {
+        let k = if y > 0.0 { f.apply(g * y) / y } else { g };
+        let m = r.max(gr).max(b) * k;
+        match fc {
+            Some(fc) if m > 0.0 => {
+                let c = fc.apply(m) / m;
+                (k * c, c < 0.999)
+            }
+            _ => (k, false),
+        }
+    };
     let mut capped = 0.0;
+    let mut last = [f64::NAN; 3];
+    let (mut k, mut cap) = (0.0, false);
     for i in 0..n {
         let (r, gr, b) = (p.r[i] as f64, p.g[i] as f64, p.b[i] as f64);
-        let y = s.y[i] as f64;
-        let mut k = if y > 0.0 { f.apply(g * y) / y } else { g };
-        if let Some(fc) = fc {
-            let m = r.max(gr).max(b) * k;
-            if m > 0.0 {
-                let c = fc.apply(m) / m;
-                if c < 0.999 {
-                    capped += p.a[i] as f64;
-                }
-                k *= c;
-            }
+        if [r, gr, b] != last {
+            last = [r, gr, b];
+            (k, cap) = gain(r, gr, b, s.y[i] as f64);
+        }
+        if cap {
+            capped += p.a[i] as f64;
         }
         out.r[i] = (r * k) as f32;
         out.g[i] = (gr * k) as f32;
@@ -1124,7 +1154,7 @@ pub fn dim(
 /// Algorithm v0.0.4: invert the text zones, dim everything else so its
 /// highlights land at a white level that drops as the image gets lighter.
 pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: bool) -> Output {
-    let region = cache.region;
+    let region = cache.region();
     let (light_share, level) = white_level(p, ctx, Some(region));
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
@@ -1171,17 +1201,18 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context, region: Option<&Region>) ->
     let s = &ctx.settings;
     let page = region.filter(|r| r.stats.is_page);
     let (mut opaque, mut light) = (0.0, 0.0);
+    let (mut last, mut is_light) = (f64::NAN, false);
     for i in 0..p.len() {
         if (p.a[i] as f64) < 0.5 {
             continue;
         }
         let weight = page.map_or(1.0, |r| 1.0 - r.soft[i] as f64);
         opaque += weight;
-        if linear_to_srgb(
-            ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64)
-                .max(0.0),
-        ) >= 0.7
-        {
+        let y = ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64);
+        if y != last {
+            (last, is_light) = (y, linear_to_srgb(y.max(0.0)) >= 0.7);
+        }
+        if is_light {
             light += weight;
         }
     }
@@ -1221,16 +1252,16 @@ fn grey(p: &Planes, ctx: &Context) -> Output {
 fn invert_all(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     let n = p.len();
     let region = Region {
-        edge: cache.region.edge.clone(),
+        edge: cache.region().edge.clone(),
         closed: vec![1; n],
         soft: vec![1.0; n],
-        solid: cache.region.solid.clone(),
-        tinted: cache.region.tinted.clone(),
+        solid: cache.region().solid.clone(),
+        tinted: cache.region().tinted.clone(),
         seam: Vec::new(),
         stats: RegionStats {
             closed_frac: 1.0,
             is_page: true,
-            ..cache.region.stats
+            ..cache.region().stats
         },
     };
     let inverted = Inverted::default();
@@ -1238,7 +1269,7 @@ fn invert_all(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
         p,
         ctx,
         Cache {
-            region: &region,
+            region: Some(&region),
             inverted: &inverted,
             ..cache
         },

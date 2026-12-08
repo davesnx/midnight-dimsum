@@ -164,12 +164,14 @@ impl<'a, 's> Job<'a, 's> {
         }
         if transform.needs_mask() {
             self.ensure_region();
+        } else if transform.needs_lab() {
+            self.ensure_lab();
         }
         let s = &*self.s;
-        let cache = s.region.as_ref().map(|region| transforms::Cache {
+        let cache = s.lab_ready.then_some(transforms::Cache {
             img: self.img,
             lab: &s.lab,
-            region,
+            region: s.region.as_ref(),
             inverted: &s.inverted,
         });
         let o = transforms::run(transform, &s.input, &self.ctx, cache);
