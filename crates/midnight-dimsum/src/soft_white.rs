@@ -242,12 +242,10 @@ pub fn soft_white(p: &Planes, ctx: &Context, s: &SoftWhiteParams) -> Planes {
         soft.push((i, goal, w));
     }
     let mut out = p.clone();
-    if lean[2] <= 0.0 {
-        return out;
-    }
+    let total = lean[2].max(f64::MIN_POSITIVE);
     let [r, g, b] = ctx.bg_lin.map(|c| c + FLARE);
     let [bg_l, bg_a, bg_b] = linear_to_oklab(r, g, b);
-    let image = turned(COOL, [lean[0] / lean[2], lean[1] / lean[2]], s.image_hue);
+    let image = turned(COOL, [lean[0] / total, lean[1] / total], s.image_hue);
     let [da, db] = turned(image, [bg_a / bg_l, bg_b / bg_l], s.bg_hue);
     let tint = oklab_to_linear(1.0, s.tint * da, s.tint * db);
     for (i, goal, w) in soft {

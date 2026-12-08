@@ -243,6 +243,17 @@ fn vivid_colours_stay_as_they_are() {
 }
 
 #[test]
+fn a_soft_colour_is_as_dark_without_a_grey_in_the_image() {
+    let green = [140, 180, 110];
+    for bg in [BLACK, X_DIM, WARM] {
+        let alone = step(&[green], &settings(bg))[0];
+        let with_grey = step(&[green, [0x99; 3]], &settings(bg))[0];
+        assert_ne!(alone, linear(&green), "{bg:?}");
+        assert_eq!(alone, with_grey, "{bg:?}");
+    }
+}
+
+#[test]
 fn alpha_is_kept() {
     let data = image(|x, y| {
         let v = if is_text(x, y) { 255 } else { 0 };
