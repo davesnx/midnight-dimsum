@@ -1,5 +1,14 @@
 [
   {
+    "id": "blog-arnav-pi-subagents",
+    "file": "blog-arnav-pi-subagents.webp",
+    "source": "arnav.tech",
+    "hint": "light terminal screenshot on pale lavender: purple, green and orange text, white text on purple labels",
+    "title": "I wrote my own pi subagent manager, and here's why: terminal cover",
+    "url": "https://arnav.tech/_astro/cover.DM0gN_dL_1MSLvx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
     "id": "blog-bottosson-cam16-gamut",
     "file": "blog-bottosson-cam16-gamut.png",
     "source": "bottosson.github.io",
