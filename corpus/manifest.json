@@ -1,5 +1,14 @@
 [
   {
+    "id": "blog-arnav-npm-downloads",
+    "file": "blog-arnav-npm-downloads.webp",
+    "source": "arnav.tech",
+    "hint": "npm stats on white: grey and black text, purple sparkline with pale fill, small green badge, thin dividers",
+    "title": "I wrote my own pi subagent manager, and here's why: npm weekly downloads",
+    "url": "https://arnav.tech/_astro/npm-weekly-downloads.BsAGa-yl_8vaCx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
     "id": "blog-arnav-pi-subagents",
     "file": "blog-arnav-pi-subagents.webp",
     "source": "arnav.tech",
