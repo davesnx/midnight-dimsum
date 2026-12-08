@@ -1,5 +1,23 @@
 [
   {
+    "id": "blog-arnav-npm-downloads",
+    "file": "blog-arnav-npm-downloads.webp",
+    "source": "arnav.tech",
+    "hint": "npm stats on white: grey and black text, purple sparkline with pale fill, small green badge, thin dividers",
+    "title": "I wrote my own pi subagent manager, and here's why: npm weekly downloads",
+    "url": "https://arnav.tech/_astro/npm-weekly-downloads.BsAGa-yl_8vaCx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
+    "id": "blog-arnav-pi-subagents",
+    "file": "blog-arnav-pi-subagents.webp",
+    "source": "arnav.tech",
+    "hint": "light terminal screenshot on pale lavender: purple, green and orange text, white text on purple labels",
+    "title": "I wrote my own pi subagent manager, and here's why: terminal cover",
+    "url": "https://arnav.tech/_astro/cover.DM0gN_dL_1MSLvx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
     "id": "blog-bottosson-cam16-gamut",
     "file": "blog-bottosson-cam16-gamut.png",
     "source": "bottosson.github.io",
@@ -628,6 +646,15 @@
     "title": "Figures for Dark Mode | Pick of the Week: plot recoloured, margin left white",
     "url": "https://blogs.mathworks.com/pick/files/potw_darkmodeplot_3.png",
     "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-maxleiter-rational-r1000",
+    "file": "blog-maxleiter-rational-r1000.jpg",
+    "source": "maxleiter.com",
+    "hint": "black and white photo of a computer, typed caption on the white paper below it",
+    "title": "Formatting code should be unnecessary: Rational R1000 press photo",
+    "url": "https://maxleiter.com/_vercel/image?url=https%3A%2F%2Ftddeuevmbjbaaeoi.public.blob.vercel-storage.com%2Fblog%2Fformatting%2Frational.jpg%3Fw%3D400&w=1080&q=75",
+    "page": "https://maxleiter.com/blog/formatting"
   },
   {
     "id": "blog-mkdocs-material-sequence-light",

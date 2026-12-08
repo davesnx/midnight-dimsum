@@ -58,7 +58,9 @@ pub const CONTENT_FLOOR: f64 = 0.8;
 /// outline) that stay dimmed are larger than this share of it: one drawing
 /// would get two treatments. A flat, strongly coloured neighbour smaller
 /// than a neutral surface (a bar on a chart's page) counts less (see
-/// `held`): it keeps its look next to the inverted page.
+/// `held`): it keeps its look next to the inverted page. The flat open
+/// page around a closed, even, neutral panel counts only when it comes out
+/// lighter than the panel by [`FILL_CONTRAST`].
 pub const COLLAPSE: f64 = 0.25;
 /// Least WCAG contrast ratio a dimmed plain fill (flat, [`PLAIN`], clear
 /// of photo and the image border) keeps against the larger inverted
@@ -70,7 +72,10 @@ pub const COLLAPSE: f64 = 0.25;
 pub const FILL_CONTRAST: f64 = 1.25;
 /// Highest mean confidence (that it carries content) of a plain fill for
 /// [`FILL_CONTRAST`]: a fill this unsure is a shape, not a panel or a
-/// picture with content of its own.
+/// picture with content of its own. A neutral fill within [`INK_STEP`] of
+/// black, even and bare (`Fill::even`, `Fill::bare`) is plain too, whatever
+/// its confidence: ink drawn as a shape (a dot, a button), which only its
+/// own edge makes look enclosed, not a textured one (hair in a drawing).
 pub const PLAIN: f64 = 0.3;
 
 /// Size of the second run of layer 1, as a share of the mask size (not a
@@ -865,13 +870,25 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             brighter.into_iter().for_each(|s| invert[s] = false);
             continue;
         }
+        let shown: Vec<f64> = shown.iter().map(|&(v, k)| v / k.max(1) as f64).collect();
+        let panel = |s: usize, t: usize| {
+            let sibling = |u: usize| {
+                u != s
+                    && invert[u]
+                    && !fill[u].open
+                    && fill[u].even
+                    && dist(fill[u].mean, fill[s].mean) <= INK_STEP / 2.0
+            };
+            let smaller = fill[s].size < fill[t].size;
+            !fill[s].open || smaller && eff.adjacent[t].iter().any(|&u| sibling(u as usize))
+        };
         let collapsed: Vec<usize> = (0..c.surfaces)
             .filter(|&s| {
                 let against: f64 = eff.adjacent[s]
                     .iter()
                     .map(|&t| t as usize)
                     .filter(|&t| !invert[t])
-                    .map(|t| held(&fill[s], &fill[t]))
+                    .map(|t| held(&fill[s], &fill[t], panel(s, t), shown[s], shown[t]))
                     .sum();
                 invert[s] && against > dp.collapse * fill[s].size as f64
             })
@@ -880,7 +897,6 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             collapsed.into_iter().for_each(|s| invert[s] = false);
             continue;
         }
-        let shown: Vec<f64> = shown.iter().map(|&(v, k)| v / k.max(1) as f64).collect();
         let lum_of = |v: [f64; 3]| {
             let rgb = oklab_to_linear(toe_inv(v[0]), v[1], v[2]).map(clamp01);
             ctx3.lum(rgb[0], rgb[1], rgb[2])
@@ -1059,6 +1075,14 @@ struct Fill {
     /// Its colours lie within half of [`INK_STEP`] of their mean (root mean
     /// square): one flat fill, not a texture.
     flat: bool,
+    /// Its colours lie within [`SMOOTH`] of their mean (root mean square):
+    /// even paper, not the soft light on the backdrop of a photo.
+    even: bool,
+    /// Its surface pixels are at least [`OPEN`] of its pixels, content
+    /// included but not the content along its outline (not
+    /// [`Confidence::ink`]), whose share grows as the fill gets smaller: it
+    /// carries little content of its own.
+    bare: bool,
     /// Mean colour of its surface pixels (toe OKLab).
     mean: [f64; 3],
     /// Some of its surface pixels touch photo or the image border: it is
@@ -1085,9 +1109,11 @@ fn fills(c: &Confidence) -> Vec<Fill> {
     let mut open = vec![false; c.surfaces];
     let n = c.owner.len();
     let mut conf = vec![(0f64, 0usize); c.surfaces];
+    let mut inner = vec![0usize; c.surfaces];
     for k in (0..n).filter(|&k| c.owner[k] != NONE) {
         let o = &mut conf[c.owner[k] as usize];
         (o.0, o.1) = (o.0 + c.conf[k] as f64, o.1 + 1);
+        inner[c.owner[k] as usize] += usize::from(c.kind[k] == Kind::Content && c.ink[k]);
     }
     for (k, s) in (0..n).filter_map(surface) {
         spread[s] += dist(at(k), mean[s]).powi(2);
@@ -1100,6 +1126,8 @@ fn fills(c: &Confidence) -> Vec<Fill> {
             size: size[s],
             colour: keep_weight(mean[s][1].hypot(mean[s][2])),
             flat: (spread[s] / size[s].max(1) as f64).sqrt() <= INK_STEP / 2.0,
+            even: (spread[s] / size[s].max(1) as f64).sqrt() <= SMOOTH,
+            bare: size[s] as f64 >= OPEN * (size[s] + inner[s]) as f64,
             mean: mean[s],
             open: open[s],
             conf: conf[s].0 / conf[s].1.max(1) as f64,
@@ -1145,13 +1173,13 @@ fn rims(c: &Confidence) -> Rims {
 }
 
 /// Per surface, the inverted surface it is a mark on, or `NONE`: a plain
-/// fill ([`PLAIN`], flat, not [`Fill::open`]) on a larger inverted surface
-/// whose contrast with it was `lost` when dimmed (of those, the one along
-/// most of its rim). A fill is part of a drawing, and stays dimmed with
-/// it, when more than [`COLLAPSE`] of its rim where surfaces meet lies near
-/// other surfaces (not its host, nor fills on it). A fill keeps its `held`
-/// host: should the host be dimmed after all, the fill is dimmed with it
-/// as before.
+/// fill ([`PLAIN`], or black, [`Fill::even`] and [`Fill::bare`]; flat, not
+/// [`Fill::open`]) on a larger inverted surface whose contrast with it was
+/// `lost` when dimmed (of those, the one along most of its rim). A fill is
+/// part of a drawing, and stays dimmed with it, when more than [`COLLAPSE`]
+/// of its rim where surfaces meet lies near other surfaces (not its host,
+/// nor fills on it). A fill keeps its `held` host: should the host be
+/// dimmed after all, the fill is dimmed with it as before.
 fn hosts(
     rims: &Rims,
     invert: &[bool],
@@ -1159,8 +1187,12 @@ fn hosts(
     held: &[u32],
     lost: impl Fn(usize, usize) -> bool,
 ) -> Vec<u32> {
-    let plain =
-        |t: usize| held[t] == NONE && fill[t].conf <= PLAIN && fill[t].flat && !fill[t].open;
+    let plain = |t: usize| {
+        let f = &fill[t];
+        let ink = f.colour == 0.0 && f.mean[0] <= INK_STEP;
+        let shape = f.conf <= PLAIN || ink && f.even && f.bare;
+        held[t] == NONE && shape && f.flat && !f.open
+    };
     let fits = |t: usize, s: usize| invert[s] && fill[t].size < fill[s].size && lost(t, s);
     let mut host = held.to_vec();
     for t in (0..host.len()).filter(|&t| plain(t)) {
@@ -1205,9 +1237,10 @@ fn contrast(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// `c` with each surface that has a `host` turned into content of it. Near
-/// those fills, content takes its paper and ink again as [`classify`] does
-/// with the remaining surfaces.
+/// `c` with each surface that has a `host` turned into content of it. The
+/// pixels of those fills take as paper the colour of their host's surface
+/// near them, and content near them takes its ink again as [`classify`]
+/// does with the remaining surfaces.
 fn absorb(c: &Confidence, host: &[u32], fill: &[Fill]) -> Confidence {
     let (w, h, n) = (c.width, c.height, c.owner.len());
     let mut e = c.clone();
@@ -1221,25 +1254,31 @@ fn absorb(c: &Confidence, host: &[u32], fill: &[Fill]) -> Confidence {
         }
     }
     let radius = 3 * THIN;
+    let mut hosting: Vec<u32> = host.iter().copied().filter(|&s| s != NONE).collect();
+    hosting.sort_unstable();
+    hosting.dedup();
+    for s in hosting {
+        let on: Vec<f32> = (0..n)
+            .map(|j| f32::from(e.kind[j] == Kind::Surface && e.owner[j] == s))
+            .collect();
+        let weight = box_blur(&on, w, h, radius);
+        let blurred = [0, 1, 2].map(|q| {
+            let m: Vec<f32> = c.paper[q].iter().zip(&on).map(|(&v, &m)| v * m).collect();
+            box_blur(&m, w, h, radius)
+        });
+        for k in (0..n).filter(|&k| moved[k] > 0.0 && e.owner[k] == s) {
+            let local = if weight[k] > 0.01 {
+                [0, 1, 2].map(|q| blurred[q][k] / weight[k])
+            } else {
+                fill[s as usize].mean.map(|v| v as f32)
+            };
+            (0..3).for_each(|q| e.paper[q][k] = local[q]);
+        }
+    }
     let near = box_blur(&moved, w, h, radius);
-    let on: Vec<f32> = e
-        .kind
-        .iter()
-        .map(|&k| f32::from(k == Kind::Surface))
-        .collect();
-    let weight = box_blur(&on, w, h, radius);
-    let blurred = [0, 1, 2].map(|q| {
-        let m: Vec<f32> = c.paper[q].iter().zip(&on).map(|(&v, &m)| v * m).collect();
-        box_blur(&m, w, h, radius)
-    });
     let r = THIN as isize;
     for k in (0..n).filter(|&k| near[k] > 0.0 && e.kind[k] == Kind::Content) {
-        let local = if weight[k] > 0.01 {
-            [0, 1, 2].map(|q| (blurred[q][k] / weight[k]) as f64)
-        } else {
-            fill[e.owner[k] as usize].mean
-        };
-        (0..3).for_each(|q| e.paper[q][k] = local[q] as f32);
+        let local = [0, 1, 2].map(|q| e.paper[q][k] as f64);
         let (x, y) = ((k % w) as isize, (k / w) as isize);
         e.ink[k] = (-r..=r).all(|dy| {
             (-r..=r).all(|dx| {
@@ -1268,13 +1307,29 @@ fn absorb(c: &Confidence, host: &[u32], fill: &[Fill]) -> Confidence {
 /// How much of dimmed surface `t` counts against inverting its neighbour
 /// `s` ([`COLLAPSE`]): all of it, less its colour when it is a flat
 /// coloured fill smaller than `s` and `s` is neutral (a bar on a page).
-fn held(s: &Fill, t: &Fill) -> f64 {
+/// The flat open page around an even, neutral panel ([`Fill::open`],
+/// [`Fill::even`]) counts only when its output (mean luminance `out_t`) is
+/// lighter than the output of the panel (`out_s`) by at least
+/// [`FILL_CONTRAST`]: a dark page around a white card splits nothing. A
+/// panel is `closed`, or smaller than the page and has a closed, even,
+/// inverted sibling of its colour on it: the image edge that cuts one card
+/// of a column does not make it the page. Around a coloured panel (a tile,
+/// a logo) the page counts in full, by the panel's colour, and so does a
+/// picture around a panel (a speech bubble in a comic) or the page around a
+/// photo's lit backdrop.
+fn held(s: &Fill, t: &Fill, closed: bool, out_s: f64, out_t: f64) -> f64 {
     let figure = if t.flat && t.size < s.size {
         t.colour * (1.0 - s.colour)
     } else {
         0.0
     };
-    t.size as f64 * (1.0 - figure)
+    let lighter = out_t > out_s && contrast(out_t, out_s) >= FILL_CONTRAST;
+    let page = if closed && s.even && t.open && t.flat && !lighter {
+        1.0 - s.colour
+    } else {
+        0.0
+    };
+    t.size as f64 * (1.0 - figure) * (1.0 - page)
 }
 
 /// Per full-size pixel: the inverted surface it belongs to (or `NONE`), and

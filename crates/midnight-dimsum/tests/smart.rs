@@ -438,6 +438,348 @@ fn white_next_to_a_large_black_fill_gets_one_treatment() {
     );
 }
 
+/// A `card` at 60..260 x 50..230 with text, thin box outlines and a solid
+/// anti-aliased black dot at `DOT` (radius 8) with a grey arrow line down
+/// to the box, on a `page` that reaches the image border and is larger than
+/// the card.
+fn card_on(card_colour: [u8; 3], page: impl Fn(u32, u32) -> [u8; 3]) -> Img {
+    let card = |x: u32, y: u32| (60..260).contains(&x) && (50..230).contains(&y);
+    let outline = |x: u32, y: u32| {
+        let boxed = (90..230).contains(&x) && (70..210).contains(&y);
+        let inner = (91..229).contains(&x) && (71..209).contains(&y);
+        boxed && !inner || (159..160).contains(&x) && (70..210).contains(&y)
+    };
+    let marker = |x: u32, y: u32| {
+        let d = (x as f64 - DOT.0 as f64).hypot(y as f64 - DOT.1 as f64);
+        let disc = |r: f64| (r + 0.5 - d).clamp(0.0, 1.0);
+        disc(8.0)
+    };
+    let arrow = |x: u32, y: u32| (119..121).contains(&x) && (DOT.1..209).contains(&y);
+    Img::new(360, 280, |x, y| {
+        if !card(x, y) {
+            page(x, y)
+        } else if outline(x, y) || is_text(x, y, 160, 230, 70, 210) {
+            INK
+        } else if arrow(x, y) && marker(x, y) < 1.0 {
+            [85, 85, 85]
+        } else {
+            mix(card_colour, INK, marker(x, y))
+        }
+    })
+}
+
+const DOT: (u32, u32) = (120, 150);
+
+#[test]
+fn a_white_card_on_a_dark_page_inverts() {
+    let navy = [16, 24, 40];
+    let img = card_on(PAPER, |_, _| navy);
+    let (reference, _) = Img::new(360, 280, |_, _| navy).run();
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, _) = img.run_as(t);
+        let (card, page, line) = (out.lum(120, 60), out.lum(20, 140), out.lum(159, 140));
+        assert!(card < 0.01, "{t:?}: card {:?}", out.at(120, 60));
+        assert!(
+            ratio(card, page) < 1.25,
+            "{t:?}: card {:?}, page {:?}",
+            out.at(120, 60),
+            out.at(20, 140)
+        );
+        assert!(
+            line > 5.0 * card + 0.05,
+            "{t:?}: line {:?}",
+            out.at(159, 140)
+        );
+        let dot = out.lum(DOT.0, DOT.1);
+        assert!(
+            ratio(dot, card) > 3.0,
+            "{t:?}: dot {:?}, card {:?}",
+            out.at(DOT.0, DOT.1),
+            out.at(120, 60)
+        );
+        assert!(
+            ratio(page, reference.lum(20, 140)) < 1.1,
+            "{t:?}: page {:?}, dimmed alone {:?}",
+            out.at(20, 140),
+            reference.at(20, 140)
+        );
+    }
+}
+
+#[test]
+fn a_white_card_on_a_light_page_that_stays_dimmed_is_dimmed() {
+    let img = card_on(PAPER, |_, _| [200, 215, 235]);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, inverted) = img.run_as(t);
+        assert_eq!(inverted, 0.0, "{t:?}: inverted share");
+        let (card, line) = (out.lum(120, 60), out.lum(159, 140));
+        assert!(
+            card > 4.0 * line + 0.02,
+            "{t:?}: card {:?}, line {:?}",
+            out.at(120, 60),
+            out.at(159, 140)
+        );
+    }
+}
+
+#[test]
+fn a_coloured_tile_on_a_dark_page_is_dimmed() {
+    let img = card_on([230, 70, 190], |_, _| [16, 24, 40]);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, inverted) = img.run_as(t);
+        assert_eq!(inverted, 0.0, "{t:?}: inverted share");
+        let (tile, line) = (out.lum(120, 60), out.lum(159, 140));
+        assert!(
+            tile > 2.0 * line + 0.01,
+            "{t:?}: tile {:?}, line {:?}",
+            out.at(120, 60),
+            out.at(159, 140)
+        );
+    }
+}
+
+#[test]
+fn a_black_button_on_an_inverted_page_stays_visible() {
+    let button = |x: u32, y: u32| (110..250).contains(&x) && (200..236).contains(&y);
+    let label = |x: u32, y: u32| {
+        (125..235).contains(&x) && ((208..211).contains(&y) || (224..227).contains(&y))
+    };
+    let img = Img::new(360, 280, |x, y| {
+        if button(x, y) {
+            if label(x, y) { PAPER } else { INK }
+        } else if is_text(x, y, 0, 360, 0, 190) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, _) = img.run_as(t);
+        let (page, fill) = (out.lum(20, 250), out.lum(120, 205));
+        assert!(page < 0.01, "{t:?}: page {:?}", out.at(20, 250));
+        assert!(
+            ratio(fill, page) > 3.0,
+            "{t:?}: button {:?}, page {:?}",
+            out.at(120, 205),
+            out.at(20, 250)
+        );
+    }
+}
+
+#[test]
+fn a_coloured_or_grey_fill_with_a_label_on_an_inverted_page_stays_dimmed() {
+    let fill = |x: u32, y: u32| (200..320).contains(&x) && (200..250).contains(&y);
+    let label = |x: u32, y: u32| {
+        (215..305).contains(&x) && ((210..213).contains(&y) || (232..235).contains(&y))
+    };
+    for colour in [[30, 45, 110], [60, 64, 70]] {
+        let img = Img::new(360, 280, |x, y| {
+            if fill(x, y) {
+                if label(x, y) { PAPER } else { colour }
+            } else if is_text(x, y, 0, 360, 0, 190) {
+                INK
+            } else {
+                PAPER
+            }
+        });
+        for t in [Transform::V006, Transform::V008] {
+            let (out, _) = img.run_as(t);
+            let (x, y) = (205, 205);
+            assert!(
+                out.lum(x, y) <= img.lum(x, y) + 1e-3,
+                "{t:?}: {:?} -> {:?}",
+                img.at(x, y),
+                out.at(x, y)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_white_card_on_a_picture_is_dimmed() {
+    let img = card_on(PAPER, |x, y| {
+        let light = 0.03 + 0.97 * (x + y) as f64 / 640.0;
+        [150.0 * light, 50.0 * light, 30.0 * light].map(|c| c as u8)
+    });
+    for t in [Transform::V006, Transform::V008] {
+        let (out, inverted) = img.run_as(t);
+        assert_eq!(
+            inverted,
+            0.0,
+            "{t:?}: inverted share; card {:?} page {:?} {:?} {:?}",
+            out.at(120, 60),
+            out.at(20, 140),
+            out.at(180, 20),
+            out.at(5, 5)
+        );
+    }
+}
+
+#[test]
+fn a_photo_with_a_light_backdrop_on_a_dark_page_is_dimmed() {
+    let px = photo(70, 90, 3);
+    let textured = |x: u32, y: u32| Some(px[((y - 100) * 70 + x - 170) as usize]);
+    let keys = |x: u32, y: u32| (x % 4 < 2 && y % 4 < 2).then_some([40, 40, 45]);
+    let navy = [16, 24, 40];
+    for (name, object) in [
+        (
+            "textured",
+            &textured as &dyn Fn(u32, u32) -> Option<[u8; 3]>,
+        ),
+        ("keys", &keys),
+    ] {
+        let img = Img::new(360, 280, |x, y| {
+            let backdrop = (60..260).contains(&x) && (50..230).contains(&y);
+            let inside = (170..240).contains(&x) && (100..190).contains(&y);
+            let fall = (x as f64 - 60.0) / 200.0 + (y as f64 - 50.0) / 180.0;
+            if !backdrop {
+                navy
+            } else if let Some(c) = inside.then(|| object(x, y)).flatten() {
+                c
+            } else if is_text(x, y, 60, 160, 50, 230) {
+                INK
+            } else {
+                [(250.0 - 22.0 * fall) as u8; 3]
+            }
+        });
+        for t in [Transform::V006, Transform::V008] {
+            let (out, _) = img.run_as(t);
+            let (x, y) = (100, 215);
+            assert!(
+                out.lum(x, y) > 0.1,
+                "{name}, {t:?}: backdrop {:?} inverted",
+                out.at(x, y)
+            );
+        }
+    }
+}
+
+/// The card of [`card_on`] on a navy page, drawn at `k` times its size,
+/// with an anti-aliased black dot of radius `r` at `dot` (card units) and a
+/// grey line down from it; with `label`, a white bar across the dot.
+fn dot_card(k: f64, dot: (f64, f64), r: f64, label: bool) -> Img {
+    let (w, h) = ((360.0 * k) as u32, (280.0 * k) as u32);
+    Img::new(w, h, |x, y| {
+        let (u, v) = ((x as f64 + 0.5) / k, (y as f64 + 0.5) / k);
+        let card = (60.0..260.0).contains(&u) && (50.0..230.0).contains(&v);
+        let boxed = (90.0..230.0).contains(&u) && (70.0..210.0).contains(&v);
+        let inner = (91.0..229.0).contains(&u) && (71.0..209.0).contains(&v);
+        let outline = boxed && !inner || (159.0..160.0).contains(&u) && boxed;
+        let d = (u - dot.0).hypot(v - dot.1) * k;
+        let bar = label
+            && (dot.1 - 1.0..dot.1 + 1.0).contains(&v)
+            && (dot.0 - r / 2.0..dot.0 + r / 2.0).contains(&u);
+        let marker = if bar {
+            0.0
+        } else {
+            (r * k + 0.5 - d).clamp(0.0, 1.0)
+        };
+        let arrow = (dot.0 - 1.0..dot.0 + 1.0).contains(&u) && (dot.1..209.0).contains(&v);
+        if !card {
+            [16, 24, 40]
+        } else if outline || is_text(u as u32, v as u32, 160, 230, 70, 210) {
+            INK
+        } else if arrow && marker < 1.0 {
+            [85, 85, 85]
+        } else {
+            mix(PAPER, INK, marker)
+        }
+    })
+}
+
+#[test]
+fn a_black_dot_near_the_edge_of_a_white_card_leaves_the_edge_dark() {
+    let img = dot_card(1.0, (120.0, 62.0), 8.0, false);
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, _) = img.run_as(t);
+        let card = out.lum(100, 100);
+        assert!(card < 0.01, "{t:?}: card {:?}", out.at(100, 100));
+        for (x, y) in (104..137).flat_map(|x| (50..53).map(move |y| (x, y))) {
+            assert!(
+                out.lum(x, y) < 0.02,
+                "{t:?}: card edge at {x},{y}: {:?}",
+                out.at(x, y)
+            );
+        }
+        assert!(
+            ratio(out.lum(120, 62), card) > 3.0,
+            "{t:?}: dot {:?}",
+            out.at(120, 62)
+        );
+    }
+}
+
+#[test]
+fn a_labelled_black_dot_on_a_white_card_turns_light_at_two_image_sizes() {
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for k in [1.0, 2.0] {
+        let img = dot_card(k, (120.0, 150.0), 10.0, true);
+        let at = |u: f64, v: f64| ((u * k) as u32, (v * k) as u32);
+        let ((cx, cy), (dx, dy)) = (at(100.0, 100.0), at(120.0, 156.5));
+        for t in [Transform::V006, Transform::V008] {
+            let (out, _) = img.run_as(t);
+            let card = out.lum(cx, cy);
+            assert!(card < 0.01, "{k}x, {t:?}: card {:?}", out.at(cx, cy));
+            assert!(
+                ratio(out.lum(dx, dy), card) > 3.0,
+                "{k}x, {t:?}: dot {:?}, card {:?}",
+                out.at(dx, dy),
+                out.at(cx, cy)
+            );
+        }
+    }
+}
+
+/// White cards with text at `cards` (x0, x1, y0, y1) on a navy page, 360 x 280.
+fn cards_on_navy(cards: &[(u32, u32, u32, u32)]) -> Img {
+    Img::new(360, 280, |x, y| {
+        let on = cards
+            .iter()
+            .find(|&&(x0, x1, y0, y1)| (x0..x1).contains(&x) && (y0..y1).contains(&y));
+        match on {
+            Some(&(x0, x1, y0, y1)) if is_text(x, y, x0, x1, y0, y1.min(270)) => INK,
+            Some(_) => PAPER,
+            None => [16, 24, 40],
+        }
+    })
+}
+
+#[test]
+fn a_white_card_cut_by_the_image_edge_inverts_with_the_card_above_it() {
+    let img = cards_on_navy(&[(60, 260, 20, 130), (60, 260, 160, 280)]);
+    for t in [Transform::V006, Transform::V008] {
+        let (out, _) = img.run_as(t);
+        for (x, y) in [(64, 24), (64, 164), (64, 276)] {
+            assert!(
+                out.lum(x, y) < 0.01,
+                "{t:?}: card at {x},{y}: {:?}",
+                out.at(x, y)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_light_page_above_a_dark_band_with_a_white_box_stays_dimmed() {
+    let band = |x: u32, y: u32| y >= 170 && !((120..240).contains(&x) && (200..250).contains(&y));
+    let img = Img::new(360, 280, |x, y| {
+        if band(x, y) {
+            [16, 24, 40]
+        } else if is_text(x, y, 0, 360, 0, 170) || is_text(x, y, 120, 240, 200, 250) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    for t in [Transform::V006, Transform::V008] {
+        let (out, _) = img.run_as(t);
+        assert!(out.lum(4, 4) > 0.1, "{t:?}: page {:?}", out.at(4, 4));
+    }
+}
+
 /// sRGB mix of two colours: `t` of `b` over `a`.
 fn mix(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
     [0, 1, 2].map(|c| (a[c] as f64 + t * (b[c] as f64 - a[c] as f64)).round() as u8)
@@ -880,7 +1222,7 @@ fn thick_and_thin_strokes_of_a_word_get_one_look() {
     }
 }
 
-const DOT: f64 = 15.0;
+const DOT_RADIUS: f64 = 15.0;
 
 /// Centres of the dots of [`dot_grid`], at many places on the mask grid.
 fn dot_centres() -> impl Iterator<Item = (u32, u32)> {
@@ -903,7 +1245,7 @@ fn dot_grid(dot: [u8; 3]) -> Img {
             return ground;
         }
         let (cx, cy) = ((131 + 61 * kx) as f64, (703 + 71 * ky) as f64);
-        let cover = (DOT + 0.5 - (x as f64 - cx).hypot(y as f64 - cy)).clamp(0.0, 1.0);
+        let cover = (DOT_RADIUS + 0.5 - (x as f64 - cx).hypot(y as f64 - cy)).clamp(0.0, 1.0);
         mix(
             ground,
             [dot[0] + kx as u8, dot[1] + ky as u8, dot[2]],
