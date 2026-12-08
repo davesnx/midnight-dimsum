@@ -226,3 +226,94 @@ fn alpha_is_kept() {
     let alpha = |d: &[u8]| d.chunks_exact(4).map(|c| c[3]).collect::<Vec<_>>();
     assert_eq!(alpha(&out), alpha(&data));
 }
+
+#[test]
+fn a_pale_colour_never_ends_lighter_than_a_lighter_grey() {
+    let pale = [
+        [150, 145, 95],
+        [153, 140, 110],
+        [120, 150, 150],
+        [150, 135, 155],
+        [140, 150, 120],
+    ];
+    for bg in [BLACK, X_DIM, WARM] {
+        for c in pale {
+            let grey = (0..=255)
+                .map(|v| [v; 3])
+                .find(|g| y(g) >= y(&c))
+                .expect("a lighter grey");
+            let out = step(&[c, grey], &settings(bg));
+            let [a, b] = [0, 1].map(|k| luminance(out[k][0], out[k][1], out[k][2]));
+            assert!(a <= b + 1e-6, "{bg:?}: {c:?} {a}, {grey:?} {b}");
+        }
+    }
+}
+
+/// A black page with white text and, in its middle, a grey panel with white
+/// text: the contrast of the panel's text in `v008` and `v008grey`, and the
+/// luminance of the page's text in `v008grey`.
+fn panel(width: u32, height: u32) -> (f64, f64, f64) {
+    let (w, h) = (480u32, 360u32);
+    let text = |x: u32, y: u32| {
+        (8..w - 8).contains(&x)
+            && (8..h - 8).contains(&y)
+            && y % 12 < 3
+            && (x * 7 / 5 + y) % 37 < 30
+    };
+    let on = |x: u32, y: u32| x.abs_diff(w / 2) * 2 < width && y.abs_diff(h / 2) * 2 < height;
+    let pixels = || (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+    let data: Vec<u8> = pixels()
+        .flat_map(|(x, y)| match (text(x, y), on(x, y)) {
+            (true, _) => [255; 4],
+            (_, true) => [0x50, 0x50, 0x50, 255],
+            _ => [0, 0, 0, 255],
+        })
+        .collect();
+    let run = |t| {
+        let mut scratch = Scratch::new();
+        let mut out = vec![0u8; data.len()];
+        Job::new(
+            Rgba::new(w, h, &data).expect("image"),
+            &settings(BLACK),
+            &mut scratch,
+        )
+        .process(t, &mut out)
+        .expect("process");
+        out
+    };
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    let near = |ink: bool| {
+        pixels()
+            .filter(|&(x, y)| text(x, y) == ink && on(x, y))
+            .min_by_key(|&(x, y)| x.abs_diff(w / 2) + y.abs_diff(h / 2))
+            .map(|(x, y)| at(x, y))
+            .expect("a pixel on the panel")
+    };
+    let (ink, paper) = (near(true), near(false));
+    let corner = pixels().find(|&(x, y)| text(x, y)).map(|(x, y)| at(x, y));
+    let (before, after) = (run(Transform::V008), run(Transform::V008Grey));
+    let ratio = |o: &[u8]| contrast(&o[ink..], &o[paper..]);
+    (
+        ratio(&before),
+        ratio(&after),
+        y(&after[corner.expect("text")..]),
+    )
+}
+
+#[test]
+fn text_on_a_small_panel_keeps_its_contrast() {
+    for (w, h) in [(40, 30), (80, 60), (110, 180)] {
+        let (before, after, _) = panel(w, h);
+        assert!(before >= 4.5, "{w}x{h}: v0.0.8 {before}");
+        assert!(after >= 4.45, "{w}x{h}: {before} -> {after}");
+    }
+}
+
+#[test]
+fn the_page_gets_lighter_gradually_with_the_size_of_a_panel() {
+    let page: Vec<f64> = (70..=130).step_by(10).map(|w| panel(w, 180).2).collect();
+    assert!(
+        page.windows(2).all(|p| (p[1] / p[0]).ln().abs() < 0.08),
+        "{page:?}"
+    );
+}
