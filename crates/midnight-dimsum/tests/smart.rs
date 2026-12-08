@@ -24,6 +24,34 @@ impl Img {
         Img { w, h, data }
     }
 
+    /// At most `side` on the long side, each pixel the mean of what it covers.
+    fn shrunk(&self, side: u32) -> Img {
+        let scale = side.min(self.h) as f64 / self.h as f64;
+        let spans = |len: u32| -> Vec<Vec<(u32, f64)>> {
+            let small = (len as f64 * scale).round();
+            let step = len as f64 / small;
+            let span = |k: u32| {
+                let (a, b) = (k as f64 * step, (k + 1) as f64 * step);
+                let cover = |x: u32| (b.min(x as f64 + 1.0) - a.max(x as f64)) / step;
+                (a as u32..len.min(b.ceil() as u32))
+                    .map(|x| (x, cover(x)))
+                    .collect()
+            };
+            (0..small as u32).map(span).collect()
+        };
+        let (columns, rows) = (spans(self.w), spans(self.h));
+        Img::new(columns.len() as u32, rows.len() as u32, |x, y| {
+            let mut sum = [0.0; 3];
+            for &(yy, b) in &rows[y as usize] {
+                for &(xx, a) in &columns[x as usize] {
+                    let v = self.at(xx, yy);
+                    (0..3).for_each(|q| sum[q] += a * b * v[q] as f64);
+                }
+            }
+            sum.map(|v| v.round() as u8)
+        })
+    }
+
     fn at(&self, x: u32, y: u32) -> [u8; 3] {
         let i = ((y * self.w + x) * 4) as usize;
         [self.data[i], self.data[i + 1], self.data[i + 2]]
@@ -1016,6 +1044,9 @@ fn a_dark_disc_on_an_inverted_page_stays_visible() {
     }
 }
 
+/// Long sides at which the bench shows an image, and full size.
+const SIZES: [u32; 6] = [320, 480, 640, 720, 1080, 1516];
+
 /// A chart page with a grid of pale to dark green dots on faint lines, three
 /// of them around a pocket of paper, a black frame that cuts one of these, and
 /// a green button with white letters that the lines join to the dots.
@@ -1084,6 +1115,31 @@ fn paper_between_dots_looks_like_the_page() {
         for (x, y) in [(812, 843), (815, 844), (817, 842)] {
             assert_eq!(img.at(x, y), img.at(1000, 1400));
             assert_eq!(out.at(x, y), page, "{t:?}: pocket at ({x}, {y})");
+        }
+    }
+}
+
+#[test]
+fn paper_between_dots_looks_like_the_page_at_every_size() {
+    let full = dots_and_button();
+    for side in SIZES {
+        let img = full.shrunk(side);
+        let at = |v: u32| v * img.h / full.h;
+        let page = [at(1000), at(1400)];
+        let pocket: Vec<(u32, u32)> = (at(836)..=at(849))
+            .flat_map(|y| (at(808)..=at(818)).map(move |x| (x, y)))
+            .filter(|&(x, y)| img.at(x, y) == img.at(page[0], page[1]))
+            .collect();
+        assert!(!pocket.is_empty(), "no paper in the pocket at {side}");
+        for t in SMART {
+            let (out, _) = img.run_as(t);
+            for &(x, y) in &pocket {
+                assert!(
+                    apart(out.at(x, y), out.at(page[0], page[1])) <= 2,
+                    "{t:?} at {side}: pocket at ({x}, {y}) is {:?}",
+                    out.at(x, y)
+                );
+            }
         }
     }
 }
@@ -1308,6 +1364,28 @@ fn a_word_beside_dots_of_its_colour_keeps_its_ink() {
             for x in [g + 7, g + 21, g + 31] {
                 let lum = out.lum(x, 1410);
                 assert!(lum >= 0.15, "{t:?}: stroke at {x} has luminance {lum}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dots_of_nearly_one_colour_look_alike_at_every_size() {
+    for colour in [[0x6a, 0xb8, 0x79], [0x2f, 0x5f, 0x3b]] {
+        let full = dot_grid(colour);
+        for side in SIZES {
+            let img = full.shrunk(side);
+            let at = |v: u32| v * img.h / full.h;
+            for t in SMART {
+                let (out, _) = img.run_as(t);
+                let first = out.at(at(131), at(703));
+                for (cx, cy) in dot_centres() {
+                    let dot = out.at(at(cx), at(cy));
+                    assert!(
+                        apart(dot, first) <= 16,
+                        "{t:?} {colour:?} at {side}: dot at ({cx}, {cy}) is {dot:?}, the first {first:?}"
+                    );
+                }
             }
         }
     }

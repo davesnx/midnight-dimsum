@@ -1431,7 +1431,9 @@ const SIDES: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 /// claims the pixels of its colour, and those farther than half of
 /// [`INK_STEP`] from their own paper. A claimed piece with little
 /// [`CONTACT`] with that surface (less for a wide one, see [`OPENING`]) is a
-/// mark, a letter that its panel cuts off or a border, and keeps its own cell.
+/// mark, a letter that its panel cuts off or a border, and keeps its own cell,
+/// unless it is wide and lies mostly along two or more [`plain`] shapes larger
+/// than itself: paper between them, whose opening soft edges may close.
 fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) -> Vec<usize> {
     let n = label.len();
     let reach = w.div_ceil(c.width);
@@ -1468,6 +1470,9 @@ fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) ->
         }
     }
     let claimed = from.clone();
+    let thick = thickness(c, w);
+    let mut of = vec![NONE; n];
+    let mut sizes: Vec<usize> = Vec::new();
     let mut seen = vec![false; n];
     for i in 0..n {
         if seen[i] || claimed[i] == cell[i] {
@@ -1502,8 +1507,35 @@ fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) ->
             }
         }
         let width = 2.0 * piece.len() as f64 / outline as f64 * c.width as f64 / w as f64;
-        let least = if width < GAP_WIDTH { CONTACT } else { OPENING };
-        if (contact as f64) < least * outline as f64 {
+        let wide = width >= GAP_WIDTH;
+        let least = if wide { OPENING } else { CONTACT };
+        if contact as f64 >= least * outline as f64 {
+            continue;
+        }
+        let mut sides = Vec::new();
+        for (&a, side) in piece.iter().flat_map(|a| SIDES.map(|side| (a, side))) {
+            if !wide || along(a, side, 1, w, n).is_none_or(part) {
+                continue;
+            }
+            let Some(b) = along(a, side, PAST_EDGE, w, n).filter(|&b| !part(b)) else {
+                continue;
+            };
+            if of[b] == NONE {
+                let shape = flood(b, sizes.len() as u32, &mut of, w, |j| {
+                    dist(colour(lab, j), colour(lab, b)) <= 2.0 * SMOOTH
+                });
+                sizes.push(if plain(&shape, w, thick) {
+                    shape.len()
+                } else {
+                    0
+                });
+            }
+            if sizes[of[b] as usize] > piece.len() {
+                sides.push(of[b]);
+            }
+        }
+        let between = sides.iter().any(|&s| s != sides[0]);
+        if !between || 2 * sides.len() <= outline - contact {
             piece.into_iter().for_each(|j| from[j] = cell[j]);
         }
     }
@@ -1532,7 +1564,7 @@ fn flat_shapes(
 ) -> Vec<bool> {
     let n = label.len();
     let scale = w as f64 / c.width as f64;
-    let thick = (2.0 * THIN as f64 * scale).ceil() as usize;
+    let thick = thickness(c, w);
     let gap = (THIN as f64 * scale).ceil() as usize;
     let paper = |i: usize| dist(colour(lab, i), paper_at(c, papers[i])) <= INK_STEP / 2.0;
     let mark: Vec<bool> = (0..n)
@@ -1546,19 +1578,8 @@ fn flat_shapes(
             continue;
         }
         let id = shapes.len() as u32;
-        let mut shape = vec![i];
-        of[i] = id;
-        let mut next = 0;
-        while next < shape.len() {
-            for (inside, j) in neighbours(shape[next], w, n) {
-                if inside && of[j] == NONE && mark[j] && near(i, j, 2.0 * SMOOTH) {
-                    of[j] = id;
-                    shape.push(j);
-                }
-            }
-            next += 1;
-        }
-        let plain = shape.len() >= thick * thick && plain(&shape, w, thick);
+        let shape = flood(i, id, &mut of, w, |j| mark[j] && near(i, j, 2.0 * SMOOTH));
+        let plain = plain(&shape, w, thick);
         let stroke = !plain && shape.len() >= thick;
         shapes.push((if plain { shape } else { Vec::new() }, stroke));
     }
@@ -1625,7 +1646,30 @@ fn flat_shapes(
     fills
 }
 
+fn thickness(c: &Confidence, w: usize) -> usize {
+    (2.0 * THIN as f64 * w as f64 / c.width as f64).ceil() as usize
+}
+
+fn flood(i: usize, id: u32, of: &mut [u32], w: usize, part: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut shape = vec![i];
+    of[i] = id;
+    let mut next = 0;
+    while next < shape.len() {
+        for (inside, j) in neighbours(shape[next], w, of.len()) {
+            if inside && of[j] == NONE && part(j) {
+                of[j] = id;
+                shape.push(j);
+            }
+        }
+        next += 1;
+    }
+    shape
+}
+
 fn plain(shape: &[usize], w: usize, thick: usize) -> bool {
+    if shape.len() < thick * thick {
+        return false;
+    }
     let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
     for &i in shape {
         (x0, x1) = (x0.min(i % w), x1.max(i % w));
