@@ -77,6 +77,20 @@ pub const PLAIN: f64 = 0.3;
 /// threshold: where the two runs disagree, confidence is 0).
 pub const SCALE: f64 = 0.75;
 
+/// Share of a piece's outline along the surface that reaches it from which
+/// the piece is a part of that surface (see [`papers`]).
+const CONTACT: f64 = 1.0 / 3.0;
+/// The same share for a piece at least [`GAP_WIDTH`] wide: a gap between
+/// shapes that opens to the surface, not a line that starts there.
+const OPENING: f64 = 1.0 / 8.0;
+/// Mean width of a gap, in mask cells.
+const GAP_WIDTH: f64 = 0.75;
+/// Least share of the span of its rows, and of its columns, that a plain
+/// shape covers: letters that cut a panel open leave less.
+const SOLID: f64 = 0.9;
+/// Steps out of a piece to a pixel past its soft edge.
+const PAST_EDGE: usize = UNMIX_RADIUS + 2;
+
 const NONE: u32 = u32::MAX;
 
 /// Parameters of layer 1.
@@ -786,6 +800,15 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         nearest(&idx, sw, sh, w, h)
     };
     let lab = cache.lab;
+    let inverted = |i: usize, paper: [f64; 3], ink: bool| {
+        let rgb = [p.r[i], p.g[i], p.b[i]].map(f64::from);
+        let v = colour(lab, i);
+        match layer {
+            Layer::Oklab => invert_pixel(v, paper, ink, &ctx3, &ip),
+            Layer::Contrast => crate::contrast_invert::invert_pixel(rgb, v, paper, ink, &ctx3, &ip),
+            Layer::Css => crate::css_invert::invert_pixel(rgb, v, paper, ink, &ctx3, &ip),
+        }
+    };
     let mut scratch = DimScratch::default();
     let mut dimmed = Planes::default();
     let fill = fills(&c);
@@ -793,7 +816,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     let mut eff = c.clone();
     let mut rim = None;
     loop {
-        let (label, ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
+        let (mut label, ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -805,27 +828,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 weight[i] = a as f32;
                 continue;
             }
-            let k = cell[i];
-            let paper = [0, 1, 2].map(|q| eff.paper[q][k] as f64);
-            let rgb = match layer {
-                Layer::Oklab => invert_pixel(colour(lab, i), paper, ink[i], &ctx3, &ip),
-                Layer::Contrast => crate::contrast_invert::invert_pixel(
-                    [p.r[i], p.g[i], p.b[i]].map(f64::from),
-                    colour(lab, i),
-                    paper,
-                    ink[i],
-                    &ctx3,
-                    &ip,
-                ),
-                Layer::Css => crate::css_invert::invert_pixel(
-                    [p.r[i], p.g[i], p.b[i]].map(f64::from),
-                    colour(lab, i),
-                    paper,
-                    ink[i],
-                    &ctx3,
-                    &ip,
-                ),
-            };
+            let rgb = inverted(i, paper_at(&eff, cell[i]), ink[i]);
             (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
             fixed += a * ctx3.lum(rgb[0], rgb[1], rgb[2]);
         }
@@ -895,13 +898,30 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             invert.clone_from(&decided);
             continue;
         }
+        let papers = papers(&eff, &label, &cell, lab, w);
+        let paper_of = |i: usize| paper_at(&eff, papers[i]);
+        let dims = |i: usize, s: u32| {
+            let like = |&t: &u32| {
+                let t = &fill[t as usize];
+                t.flat && !t.open && dist(t.mean, colour(lab, i)) <= INK_STEP / 2.0
+            };
+            let [r, g, b] = surface_out(layer, paper_of(i), &ctx3, &ip);
+            contrast(lum(&dimmed, i), ctx3.lum(r, g, b)) >= FILL_CONTRAST
+                && eff.adjacent[s as usize]
+                    .iter()
+                    .any(|t| !invert[*t as usize] && like(t))
+        };
+        let fills = flat_shapes(&eff, &mut label, &cell, &papers, lab, w, dims);
         let mut out = dimmed;
         let mut share = 0f64;
         for i in (0..n).filter(|&i| label[i] != NONE) {
             (out.r[i], out.g[i], out.b[i]) = (inv.r[i], inv.g[i], inv.b[i]);
+            if papers[i] != cell[i] || fills[i] {
+                let v = inverted(i, paper_of(i), ink[i] && !fills[i]);
+                (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
+            }
             share += 1.0;
         }
-        let paper_at = |k: usize| [0, 1, 2].map(|q| eff.paper[q][k] as f64);
         let out = if rules.on() {
             let pan = panels(&eff, &invert);
             let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
@@ -917,7 +937,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             let shading = |i: usize| {
                 let (k, v) = (cell[i], colour(lab, i));
                 let own = px[i] != NONE && dist(v, pan.mode[px[i] as usize]) <= 2.0 * SMOOTH;
-                let near = dist(v, paper_at(k)) <= 2.0 * SMOOTH;
+                let near = dist(v, paper_of(i)) <= 2.0 * SMOOTH;
                 (eff.kind[k] == Kind::Surface || shade[i] || own || near).then_some(v)
             };
             for i in (0..n).filter(|&i| label[i] != NONE) {
@@ -926,20 +946,16 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
             let paper_out = |i: usize| {
-                let k = cell[i];
                 fit(
-                    surface_out(layer, paper_at(k), &ctx3, &ip),
+                    surface_out(layer, paper_of(i), &ctx3, &ip),
                     i,
-                    Some(paper_at(k)),
+                    Some(paper_of(i)),
                 )
             };
-            unmix(p, &out, &label, &eff, &cell, paper_out)
+            unmix(p, &out, &label, &eff, &cell, &papers, paper_out)
         } else {
-            let paper_out = |i: usize| {
-                let k = cell[i];
-                invert_pixel(paper_at(k), paper_at(k), false, &ctx3, &ip)
-            };
-            unmix(p, &out, &label, &eff, &cell, paper_out)
+            let paper_out = |i: usize| surface_out(layer, paper_of(i), &ctx3, &ip);
+            unmix(p, &out, &label, &eff, &cell, &papers, paper_out)
         };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
@@ -973,6 +989,7 @@ fn unmix(
     label: &[u32],
     c: &Confidence,
     cell: &[usize],
+    papers: &[usize],
     paper_out: impl Fn(usize) -> [f64; 3],
 ) -> Planes {
     let (w, h) = (p.width as usize, p.height as usize);
@@ -998,7 +1015,7 @@ fn unmix(
         let Some(from) = from else {
             continue;
         };
-        let paper = [0, 1, 2].map(|q| c.paper[q][cell[from]] as f64);
+        let paper = paper_at(c, papers[from]);
         let paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(linear_to_srgb);
         let paper_out = paper_out(from).map(linear_to_srgb);
         let si = srgb(p, i);
@@ -1337,6 +1354,264 @@ fn labels(
         }
     }
     (label, ink)
+}
+
+fn paper_at(c: &Confidence, k: usize) -> [f64; 3] {
+    [0, 1, 2].map(|q| c.paper[q][k] as f64)
+}
+
+fn along(i: usize, (dx, dy): (isize, isize), steps: usize, w: usize, n: usize) -> Option<usize> {
+    let x = (i % w).checked_add_signed(dx * steps as isize)?;
+    let y = (i / w).checked_add_signed(dy * steps as isize)?;
+    (x < w && y < n / w).then(|| y * w + x)
+}
+
+const SIDES: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+/// Per full-size pixel, the mask cell that holds its paper: its own cell, or
+/// the cell of a surface that reaches it. A surface grows through inverted
+/// pixels of its colour (within `2 * SMOOTH`), and at most the width of a
+/// mask cell into pixels within half of [`INK_STEP`] of it (soft edges,
+/// noise, faint lines to cross, but not along a line that leaves it). It
+/// claims the pixels of its colour, and those farther than half of
+/// [`INK_STEP`] from their own paper. A claimed piece with little
+/// [`CONTACT`] with that surface (less for a wide one, see [`OPENING`]) is a
+/// mark, a letter that its panel cuts off or a border, and keeps its own cell.
+fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) -> Vec<usize> {
+    let n = label.len();
+    let reach = w.div_ceil(c.width);
+    let off = |i: usize, k: usize| dist(colour(lab, i), paper_at(c, k));
+    let mut from = cell.to_vec();
+    let mut run = vec![usize::MAX; n];
+    let mut queue = std::collections::VecDeque::new();
+    for i in 0..n {
+        let k = cell[i];
+        if label[i] != NONE && c.kind[k] == Kind::Surface && off(i, k) <= 2.0 * SMOOTH {
+            run[i] = 0;
+            queue.push_back((i, k, 0));
+        }
+    }
+    while let Some((i, k, steps)) = queue.pop_front() {
+        if steps > run[i] {
+            continue;
+        }
+        for (inside, j) in neighbours(i, w, n) {
+            if !inside || label[j] == NONE || run[j] == 0 {
+                continue;
+            }
+            let d = off(j, k);
+            let steps = if d <= 2.0 * SMOOTH { 0 } else { steps + 1 };
+            if d > INK_STEP / 2.0 || steps > reach || steps >= run[j] {
+                continue;
+            }
+            run[j] = steps;
+            queue.push_back((j, k, steps));
+            let own = off(j, cell[j]);
+            if own > INK_STEP / 2.0 || steps == 0 && own > 2.0 * SMOOTH {
+                from[j] = k;
+            }
+        }
+    }
+    let claimed = from.clone();
+    let mut seen = vec![false; n];
+    for i in 0..n {
+        if seen[i] || claimed[i] == cell[i] {
+            continue;
+        }
+        let k = claimed[i];
+        let part = |j: usize| {
+            claimed[j] != cell[j] && dist(paper_at(c, claimed[j]), paper_at(c, k)) <= INK_STEP / 2.0
+        };
+        let mut piece = vec![i];
+        seen[i] = true;
+        let mut next = 0;
+        let (mut contact, mut outline) = (0usize, 0usize);
+        while next < piece.len() {
+            let a = piece[next];
+            next += 1;
+            for side in SIDES {
+                let Some(b) = along(a, side, 1, w, n) else {
+                    continue;
+                };
+                if part(b) {
+                    if !seen[b] {
+                        seen[b] = true;
+                        piece.push(b);
+                    }
+                    continue;
+                }
+                outline += 1;
+                if label[b] != NONE && off(b, k) <= INK_STEP / 2.0 {
+                    contact += 1;
+                }
+            }
+        }
+        let width = 2.0 * piece.len() as f64 / outline as f64 * c.width as f64 / w as f64;
+        let least = if width < GAP_WIDTH { CONTACT } else { OPENING };
+        if (contact as f64) < least * outline as f64 {
+            piece.into_iter().for_each(|j| from[j] = cell[j]);
+        }
+    }
+    from
+}
+
+/// Full-size pixels of plain shapes that are fills, not marks: content with
+/// one colour (within `2 * SMOOTH`), without holes, [`SOLID`], at least twice
+/// [`THIN`] mask cells thick and darker than its ground, with a surface of
+/// nearly its colour (half of [`INK_STEP`]) on or beside the same inverted
+/// surface. Whether such a shape has a core at the mask size depends on its
+/// place on the grid; it looks like those that have one. When only `dims` (a
+/// pixel and its inverted surface) finds such a surface, the shape is dimmed.
+/// The shape goes on behind a line of at most [`THIN`] mask cells, but not
+/// across paper. A shape with a mark of its colour that is not plain just
+/// across the paper is a stroke of a word, or the inside of a letter on a
+/// panel, and stays a mark.
+fn flat_shapes(
+    c: &Confidence,
+    label: &mut [u32],
+    cell: &[usize],
+    papers: &[usize],
+    lab: &Lab,
+    w: usize,
+    dims: impl Fn(usize, u32) -> bool,
+) -> Vec<bool> {
+    let n = label.len();
+    let scale = w as f64 / c.width as f64;
+    let thick = (2.0 * THIN as f64 * scale).ceil() as usize;
+    let gap = (THIN as f64 * scale).ceil() as usize;
+    let paper = |i: usize| dist(colour(lab, i), paper_at(c, papers[i])) <= INK_STEP / 2.0;
+    let mark: Vec<bool> = (0..n)
+        .map(|i| label[i] != NONE && c.kind[cell[i]] == Kind::Content && !paper(i))
+        .collect();
+    let near = |i: usize, j: usize, d: f64| dist(colour(lab, i), colour(lab, j)) <= d;
+    let mut of = vec![NONE; n];
+    let mut shapes: Vec<(Vec<usize>, bool)> = Vec::new();
+    for i in 0..n {
+        if of[i] != NONE || !mark[i] {
+            continue;
+        }
+        let id = shapes.len() as u32;
+        let mut shape = vec![i];
+        of[i] = id;
+        let mut next = 0;
+        while next < shape.len() {
+            for (inside, j) in neighbours(shape[next], w, n) {
+                if inside && of[j] == NONE && mark[j] && near(i, j, 2.0 * SMOOTH) {
+                    of[j] = id;
+                    shape.push(j);
+                }
+            }
+            next += 1;
+        }
+        let plain = shape.len() >= thick * thick && plain(&shape, w, thick);
+        let stroke = !plain && shape.len() >= thick;
+        shapes.push((if plain { shape } else { Vec::new() }, stroke));
+    }
+    let mut fills = vec![false; n];
+    for id in 0..shapes.len() {
+        let mut shape = std::mem::take(&mut shapes[id].0);
+        if shape.is_empty() {
+            continue;
+        }
+        let i = shape[0];
+        if label[i] == NONE {
+            continue;
+        }
+        let (mut lighter, mut darker) = (0usize, 0usize);
+        let mut word = false;
+        for &a in &shape {
+            for side in SIDES {
+                if along(a, side, 1, w, n).is_none_or(|b| of[b] == id as u32) {
+                    continue;
+                }
+                word |= (1..=thick)
+                    .map_while(|t| along(a, side, t, w, n))
+                    .skip_while(|&b| !paper(b))
+                    .any(|b| mark[b] && shapes[of[b] as usize].1 && near(i, b, INK_STEP / 2.0));
+                match along(a, side, PAST_EDGE, w, n) {
+                    Some(b) if lab.l[b] > lab.l[i] => lighter += 1,
+                    Some(_) => darker += 1,
+                    None => {}
+                }
+            }
+        }
+        if lighter <= darker || word {
+            continue;
+        }
+        let inverted = (0..c.kind.len()).any(|k| {
+            c.kind[k] == Kind::Surface
+                && c.owner[k] == label[i]
+                && dist(paper_at(c, k), colour(lab, i)) <= INK_STEP / 2.0
+        });
+        if !inverted && !dims(i, label[i]) {
+            continue;
+        }
+        shape.iter().for_each(|&a| fills[a] = true);
+        let mut next = 0;
+        while next < shape.len() {
+            let a = shape[next];
+            for side in SIDES {
+                let line = (1..=gap)
+                    .map_while(|t| along(a, side, t, w, n))
+                    .take_while(|&b| label[b] == label[i] && !paper(b));
+                for b in line {
+                    if !fills[b] && mark[b] && near(i, b, 2.0 * SMOOTH) {
+                        fills[b] = true;
+                        shape.push(b);
+                    }
+                }
+            }
+            next += 1;
+        }
+        if !inverted {
+            shape.into_iter().for_each(|a| label[a] = NONE);
+        }
+    }
+    fills
+}
+
+fn plain(shape: &[usize], w: usize, thick: usize) -> bool {
+    let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+    for &i in shape {
+        (x0, x1) = (x0.min(i % w), x1.max(i % w));
+        (y0, y1) = (y0.min(i / w), y1.max(i / w));
+    }
+    let (bw, bh) = (x1 - x0 + 3, y1 - y0 + 3);
+    let mut square = vec![0usize; bw * bh];
+    for &i in shape {
+        square[(i / w - y0 + 1) * bw + i % w - x0 + 1] = 1;
+    }
+    let mut outside = vec![false; bw * bh];
+    outside[0] = true;
+    let mut stack = vec![0];
+    let mut rest = bw * bh - 1;
+    while let Some(k) = stack.pop() {
+        for (inside, j) in neighbours(k, bw, bw * bh) {
+            if inside && !outside[j] && square[j] == 0 {
+                outside[j] = true;
+                rest -= 1;
+                stack.push(j);
+            }
+        }
+    }
+    let mut rows = vec![(usize::MAX, 0); bh];
+    let mut columns = vec![(usize::MAX, 0); bw];
+    for &i in shape {
+        let (x, y) = (i % w - x0, i / w - y0);
+        rows[y] = (rows[y].0.min(x), rows[y].1.max(x + 1));
+        columns[x] = (columns[x].0.min(y), columns[x].1.max(y + 1));
+    }
+    let span =
+        |v: Vec<(usize, usize)>| -> usize { v.into_iter().map(|(a, b)| b.saturating_sub(a)).sum() };
+    let solid = shape.len() as f64 >= SOLID * span(rows).max(span(columns)) as f64;
+    let mut widest = 0;
+    for k in bw + 1..bw * bh {
+        if square[k] != 0 {
+            square[k] = 1 + square[k - 1].min(square[k - bw]).min(square[k - bw - 1]);
+            widest = widest.max(square[k]);
+        }
+    }
+    solid && widest >= thick && rest == shape.len()
 }
 
 /// `p` at `size` (its own size when `None`), composited over white (the

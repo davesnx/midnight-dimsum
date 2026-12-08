@@ -674,6 +674,356 @@ fn a_dark_disc_on_an_inverted_page_stays_visible() {
     }
 }
 
+/// A chart page with a grid of pale to dark green dots on faint lines, three
+/// of them around a pocket of paper, a black frame that cuts one of these, and
+/// a green button with white letters that the lines join to the dots.
+fn dots_and_button() -> Img {
+    let paper = [0xed; 3];
+    let pocket = [
+        (804, 826, [0x7d, 0xc8, 0x85]),
+        (804, 861, [0x6a, 0xb8, 0x79]),
+        (835, 843, [0x6e, 0xc1, 0x7b]),
+    ];
+    let disc = |x: u32, y: u32, cx: u32, cy: u32| {
+        let (dx, dy) = (x as f64 - cx as f64, y as f64 - cy as f64);
+        dx * dx + dy * dy <= 14.8 * 14.8
+    };
+    Img::new(1240, 1516, |x, y| {
+        let grid = (300..860).contains(&x) && (700..1000).contains(&y);
+        let (kx, ky) = ((x.max(300) - 300) / 60, (y.max(700) - 700) / 60);
+        let shade = (kx + 2 * ky) as f64 / 16.0;
+        let column = (330..692).contains(&x) && (x - 330) % 60 < 2 || (804..806).contains(&x);
+        let row = y >= 730 && (y - 730) % 60 < 2;
+        let frame = (821..912).contains(&x) && (853..944).contains(&y);
+        if frame && !((824..909).contains(&x) && (856..941).contains(&y)) {
+            INK
+        } else if let Some(&(_, _, c)) = pocket.iter().find(|&&(cx, cy, _)| disc(x, y, cx, cy)) {
+            c
+        } else if grid && kx < 7 && disc(x, y, 330 + 60 * kx, 730 + 60 * ky) {
+            mix([0xd8, 0xea, 0xd8], [0x20, 0x70, 0x40], shade)
+        } else if grid && (column || row) || column && (1000..1200).contains(&y) {
+            [0xd0; 3]
+        } else if (300..620).contains(&x) && (1200..1320).contains(&y) {
+            if letter(x, y) {
+                paper
+            } else {
+                [0x6a, 0xb8, 0x79]
+            }
+        } else if is_text(x, y, 0, 1240, 0, 600) {
+            INK
+        } else {
+            paper
+        }
+    })
+}
+
+/// Strokes 3 px wide on the button of [`dots_and_button`].
+fn letter(x: u32, y: u32) -> bool {
+    (392..532).contains(&x)
+        && (1247..1273).contains(&y)
+        && ((x - 392) % 14 < 3 || (x - 392) % 14 < 12 && (1259..1262).contains(&y))
+}
+
+const SMART: [Transform; 5] = [
+    Transform::V006,
+    Transform::V0061,
+    Transform::V008,
+    Transform::V0081,
+    Transform::V009,
+];
+
+#[test]
+fn paper_between_dots_looks_like_the_page() {
+    let img = dots_and_button();
+    for t in SMART {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.9, "{t:?}: inverted share {inverted}");
+        let page = out.at(1000, 1400);
+        for (x, y) in [(812, 843), (815, 844), (817, 842)] {
+            assert_eq!(img.at(x, y), img.at(1000, 1400));
+            assert_eq!(out.at(x, y), page, "{t:?}: pocket at ({x}, {y})");
+        }
+    }
+}
+
+#[test]
+fn a_dot_cut_by_a_frame_looks_like_its_neighbour() {
+    let img = dots_and_button();
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        let dot = out.at(804, 861);
+        for (x, y) in [(835, 835), (835, 843), (828, 843), (842, 843), (835, 850)] {
+            assert!(
+                apart(out.at(x, y), dot) <= 16,
+                "{t:?}: ({x}, {y}) is {:?}, the neighbour {dot:?}",
+                out.at(x, y)
+            );
+        }
+    }
+}
+
+#[test]
+fn white_letters_on_a_button_are_not_paper() {
+    let img = dots_and_button();
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        let (x, y) = (449, 1253);
+        assert!(letter(x, y) && !letter(x + 7, y));
+        let contrast = ratio(out.lum(x, y), out.lum(x + 7, y));
+        assert!(
+            out.lum(x, y) > out.lum(x + 7, y) && contrast > 1.5,
+            "{t:?}: letter {:?} on {:?}, contrast {contrast}",
+            out.at(x, y),
+            out.at(x + 7, y)
+        );
+    }
+}
+
+#[test]
+fn round_letters_on_a_small_panel_stay_readable() {
+    let red = [0xd9, 0x30, 0x25];
+    let centres = [320u32, 352, 384];
+    let ring = |x: u32, y: u32| {
+        centres.iter().any(|&cx| {
+            let r = (x as f64 - cx as f64).hypot(y as f64 - 1218.0);
+            (11.0..15.0).contains(&r)
+        })
+    };
+    let block = |x: u32, y: u32| (700..1000).contains(&x) && (800..1000).contains(&y);
+    let panel = |x: u32, y: u32| (303..401).contains(&x) && (1201..1235).contains(&y);
+    let img = Img::new(1240, 1516, |x, y| {
+        if is_text(x, y, 0, 1240, 0, 600) {
+            INK
+        } else if block(x, y) || panel(x, y) && !ring(x, y) {
+            red
+        } else {
+            PAPER
+        }
+    });
+    let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        for cx in centres {
+            let contrast = ratio(out.lum(cx, 1218), out.lum(cx, 1205));
+            assert!(contrast > 1.5, "{t:?}: letter at {cx}, contrast {contrast}");
+        }
+    }
+}
+
+/// A page with body text, a panel of `colour` with text of its own, a flat
+/// swatch of it, and `marks` of it below.
+fn marks_beside_a_panel(colour: [u8; 3], marks: impl Fn(u32, u32) -> bool) -> Img {
+    Img::new(1240, 1516, |x, y| {
+        let panel = (100..1100).contains(&x) && (650..850).contains(&y);
+        let swatch = (900..1100).contains(&x) && (1000..1150).contains(&y);
+        if is_text(x, y, 0, 1240, 0, 600) {
+            INK
+        } else if panel && !is_text(x, y, 130, 1070, 680, 820) || swatch || marks(x, y) {
+            colour
+        } else {
+            PAPER
+        }
+    })
+}
+
+/// Left edges of the groups in the mark tests, at many places on the mask
+/// grid.
+fn groups() -> impl Iterator<Item = u32> {
+    (0..12).map(|k| 103 + 61 * k)
+}
+
+const MARK_COLOURS: [[u8; 3]; 3] = [[20, 20, 20], [0x12, 0x20, 0x50], [0x2f, 0x5f, 0x3b]];
+
+#[test]
+fn a_thick_dark_bar_stays_visible_beside_a_dark_panel() {
+    let img = marks_beside_a_panel([20; 3], |x, y| {
+        (1200..1260).contains(&y) && groups().any(|g| (g..g + 13 + g % 4).contains(&x))
+    });
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        let page = out.lum(1180, 1400);
+        for g in groups() {
+            let contrast = (out.lum(g + 6, 1230) + 0.05) / (page + 0.05);
+            assert!(contrast >= 1.25, "{t:?}: bar at {g}, contrast {contrast}");
+        }
+    }
+}
+
+#[test]
+fn thick_and_thin_strokes_of_a_word_get_one_look() {
+    for colour in MARK_COLOURS {
+        let img = marks_beside_a_panel(colour, |x, y| {
+            (1200..1260).contains(&y)
+                && groups().any(|g| {
+                    (g..g + 13).contains(&x)
+                        || (g + 18..g + 23).contains(&x)
+                        || (g + 28..g + 33).contains(&x)
+                })
+        });
+        for t in SMART {
+            let (out, _) = img.run_as(t);
+            let page = out.lum(1180, 1400);
+            for g in groups() {
+                let [thick, a, b] = [g + 6, g + 20, g + 30].map(|x| out.at(x, 1230));
+                assert!(
+                    apart(thick, a) <= 16 && apart(a, b) <= 16,
+                    "{t:?} {colour:?}: strokes at {g} are {thick:?}, {a:?}, {b:?}"
+                );
+                let contrast = (out.lum(g + 20, 1230) + 0.05) / (page + 0.05);
+                assert!(
+                    contrast >= 2.0,
+                    "{t:?} {colour:?}: contrast {contrast} at {g}"
+                );
+            }
+        }
+    }
+}
+
+const DOT: f64 = 15.0;
+
+/// Centres of the dots of [`dot_grid`], at many places on the mask grid.
+fn dot_centres() -> impl Iterator<Item = (u32, u32)> {
+    (0..9).flat_map(|ky| (0..12).map(move |kx| (131 + 61 * kx, 703 + 71 * ky)))
+}
+
+/// A page with soft-edged dots of nearly the colour `dot` on a grid of faint
+/// lines.
+fn dot_grid(dot: [u8; 3]) -> Img {
+    let paper = [0xed; 3];
+    Img::new(1240, 1516, |x, y| {
+        if is_text(x, y, 0, 1240, 0, 600) {
+            return INK;
+        }
+        let inside = (100..830).contains(&x) && (680..1300).contains(&y);
+        let line = inside && ((x + 1 - 100) % 61 == 31 || (y - 680) % 71 == 23);
+        let ground = if line { [0xd0; 3] } else { paper };
+        let (kx, ky) = ((x.max(101) - 101) / 61, (y.max(668) - 668) / 71);
+        if kx >= 12 || ky >= 9 {
+            return ground;
+        }
+        let (cx, cy) = ((131 + 61 * kx) as f64, (703 + 71 * ky) as f64);
+        let cover = (DOT + 0.5 - (x as f64 - cx).hypot(y as f64 - cy)).clamp(0.0, 1.0);
+        mix(
+            ground,
+            [dot[0] + kx as u8, dot[1] + ky as u8, dot[2]],
+            cover,
+        )
+    })
+}
+
+fn apart(a: [u8; 3], b: [u8; 3]) -> u8 {
+    (0..3).map(|q| a[q].abs_diff(b[q])).max().unwrap()
+}
+
+fn assert_flat_and_alike(dot: [u8; 3]) {
+    let img = dot_grid(dot);
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        let first = out.at(131, 703);
+        for (cx, cy) in dot_centres() {
+            let dot = out.at(cx, cy);
+            assert!(
+                apart(dot, first) <= 16,
+                "{t:?}: dot at ({cx}, {cy}) is {dot:?}, the first {first:?}"
+            );
+            let square = (cy - 13..=cy + 13).flat_map(|y| (cx - 13..=cx + 13).map(move |x| (x, y)));
+            for (x, y) in square.filter(|&(x, y)| img.at(x, y) == img.at(cx, cy)) {
+                assert!(
+                    apart(out.at(x, y), dot) <= 2,
+                    "{t:?}: ({x}, {y}) is {:?} in a dot of {dot:?}",
+                    out.at(x, y)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dots_of_nearly_one_colour_are_flat_and_look_alike() {
+    assert_flat_and_alike([0x6a, 0xb8, 0x79]);
+}
+
+#[test]
+fn a_word_beside_dots_of_its_colour_keeps_its_ink() {
+    let colour = [0x6a, 0xb8, 0x79];
+    let dots = dot_grid(colour);
+    let img = Img::new(1240, 1516, |x, y| {
+        let stroke = groups().any(|g| {
+            (g..g + 14).contains(&x)
+                || (g + 19..g + 24).contains(&x)
+                || (g + 29..g + 34).contains(&x)
+        });
+        if stroke && (1380..1440).contains(&y) {
+            colour
+        } else {
+            dots.at(x, y)
+        }
+    });
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        for g in groups() {
+            for x in [g + 7, g + 21, g + 31] {
+                let lum = out.lum(x, 1410);
+                assert!(lum >= 0.15, "{t:?}: stroke at {x} has luminance {lum}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dark_dots_of_nearly_one_colour_are_flat_and_look_alike() {
+    assert_flat_and_alike([0x2f, 0x5f, 0x3b]);
+}
+
+#[test]
+fn no_dark_outline_around_dots() {
+    let img = dot_grid([0x6a, 0xb8, 0x79]);
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        let page = out.lum(1000, 1400);
+        for (cx, cy) in dot_centres() {
+            for (x, y) in (cy - 20..=cy + 20).flat_map(|y| (cx - 20..=cx + 20).map(move |x| (x, y)))
+            {
+                assert!(
+                    out.lum(x, y) >= 0.9 * page,
+                    "{t:?}: ({x}, {y}) is {:?}, the page {:?}",
+                    out.at(x, y),
+                    out.at(1000, 1400)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn light_borders_between_regions_of_a_map_stay_light() {
+    let border = |x: u32, y: u32| (x - 200) % 160 < 6 || (y - 300) % 160 < 6;
+    let land = |x: u32, y: u32| (200..1006).contains(&x) && (300..1106).contains(&y);
+    let img = Img::new(1240, 1516, |x, y| {
+        if !land(x, y) || border(x, y) {
+            PAPER
+        } else if ((x - 200) / 160 + (y - 300) / 160) % 2 == 0 {
+            [0xa3, 0xd0, 0xe8]
+        } else {
+            [0xb8; 3]
+        }
+    });
+    for t in SMART {
+        let (out, _) = img.run_as(t);
+        for k in 1..4 {
+            let (x, y) = (202 + 160 * k, 380 + 160 * k);
+            assert!(
+                out.lum(x, y) > out.lum(x - 40, y) && out.lum(x, y) > out.lum(x + 40, y),
+                "{t:?}: border {:?} between {:?} and {:?}",
+                out.at(x, y),
+                out.at(x - 40, y),
+                out.at(x + 40, y)
+            );
+        }
+    }
+}
+
 fn grey_page() -> Context {
     Context::new(&Settings {
         bg: Rgb8([18, 18, 18]),
