@@ -22,7 +22,9 @@ use crate::contrast_invert::Inverter;
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
-use crate::pieces::{Followed, follow_paper, kept_joins, pictures};
+use crate::pieces::{
+    Bodies, Followed, bodies, follow_paper, kept_joins, one_treatment, pictures, text_lines,
+};
 use crate::surfaces::nearest;
 use crate::transforms::{
     Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE, dim,
@@ -198,6 +200,12 @@ pub struct Confidence {
     /// Per stroke, the surfaces around it (pixels of their colour next to
     /// it).
     pub touches: Vec<Vec<u32>>,
+    /// The text line of a pixel's glyph (`u32::MAX` for none); empty when
+    /// lines are not formed.
+    pub line: Vec<u32>,
+    /// Per text line, the surface that hosts all its pieces (`u32::MAX`
+    /// when they have more than one host).
+    pub line_host: Vec<u32>,
 }
 
 /// Layer 1: classifies the image (`p`, from `img`) over white at the mask
@@ -209,14 +217,14 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
     let (w, h) = (small.width as usize, small.height as usize);
     let mut lab = Lab::default();
     lab_planes(&small, &mut lab);
-    let full = classify(&lab, w, h, params.thin, params, None);
+    let full = classify(&lab, w, h, params.thin, params, None, false);
     let scaled = |v: usize| ((v as f64 * params.scale).round() as u32).max(1);
     let second = over_white(p, img, Some((scaled(w), scaled(h))));
     let (hw, hh) = (second.width as usize, second.height as usize);
     let mut second_lab = Lab::default();
     lab_planes(&second, &mut second_lab);
     let thin = ((params.thin as f64 * params.scale).round() as usize).max(1);
-    let other = classify(&second_lab, hw, hh, thin, params, None);
+    let other = classify(&second_lab, hw, hh, thin, params, None, false);
     let at = |c: &Classes, k: usize| match c.owner[k] {
         NONE => 0.0,
         s => c.conf[s as usize],
@@ -261,6 +269,8 @@ pub(crate) struct Classes {
     adjacent: Vec<Vec<u32>>,
     piece: Vec<u32>,
     touches: Vec<Vec<u32>>,
+    line: Vec<u32>,
+    line_host: Vec<u32>,
 }
 
 impl Classes {
@@ -278,6 +288,8 @@ impl Classes {
             adjacent: self.adjacent,
             piece: self.piece,
             touches: self.touches,
+            line: self.line,
+            line_host: self.line_host,
         }
     }
 }
@@ -357,7 +369,9 @@ pub(crate) fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
 /// piece touches are one surface (table cells, the inside of a letter).
 /// With `before`, the result of this layer for the same image and size, the
 /// stages of `crate::pieces` refine it: paper is followed, pictures in content
-/// are photo, and what is one surface there is not split.
+/// are photo, and what is one surface there is not split. With `lines` too,
+/// the bodies of content pieces form text lines, and a picture on a line of
+/// one paper is lettering, not photo (`crate::pieces::text_lines`).
 pub(crate) fn classify(
     lab: &Lab,
     w: usize,
@@ -365,6 +379,7 @@ pub(crate) fn classify(
     thin: usize,
     p: &ConfidenceParams,
     before: Option<&Confidence>,
+    lines: bool,
 ) -> Classes {
     let n = w * h;
     let rough: Vec<f64> = (0..n).map(|i| roughness(lab, w, h, i)).collect();
@@ -484,21 +499,63 @@ pub(crate) fn classify(
         }
     }
     let mut pairs: Vec<(u32, u32)> = Vec::new();
-    for (piece, host) in &pieces {
-        if *host == NONE {
+    let content: Vec<bool> = pieces
+        .iter()
+        .map(|(piece, host)| {
+            let nm = piece.iter().filter(|&&i| marks[i] != 0).count();
+            let strong = piece.iter().filter(|&&i| marks[i] == 2).count();
+            let nt = piece.iter().filter(|&&i| thick[i] != 0).count();
+            *host != NONE && !(strong > 0 && nt as f64 >= p.thick_share * nm as f64)
+        })
+        .collect();
+    let marked = |piece: &[usize]| -> Vec<usize> {
+        piece.iter().copied().filter(|&i| marks[i] != 0).collect()
+    };
+    let mut found: Vec<Option<Bodies>> = pieces
+        .iter()
+        .zip(&content)
+        .map(|((piece, _), &c)| {
+            (c && before.is_some() && piece.iter().any(|&i| marks[i] == 2)).then(|| {
+                let dark = 2.0 * p.ink_step;
+                bodies(lab, &paper, piece, &marked(piece), w, dark, lines)
+            })
+        })
+        .collect();
+    let (line, line_host) = if lines {
+        let mut photo = vec![false; n];
+        let mut one_paper = vec![NONE; pieces.len()];
+        for (k, (piece, host)) in pieces.iter().enumerate() {
+            if !content[k] {
+                piece.iter().for_each(|&i| photo[i] = true);
+                continue;
+            }
+            let mean = surfs[*host as usize].mean();
+            let other = piece.iter().any(|&i| {
+                neighbours(i, w, n).into_iter().any(|(inside, j)| {
+                    inside
+                        && owner[j] != NONE
+                        && dist(surfs[owner[j] as usize].mean(), mean) > p.ink_step / 2.0
+                })
+            });
+            if !other {
+                one_paper[k] = *host;
+            }
+        }
+        let mut of_piece = vec![NONE; n];
+        for (k, (piece, _)) in pieces.iter().enumerate() {
+            piece.iter().for_each(|&i| of_piece[i] = k as u32);
+        }
+        text_lines(&mut found, &of_piece, &one_paper, photo, w, h)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    for (k, (piece, host)) in pieces.iter().enumerate() {
+        if !content[k] {
             continue;
         }
-        let nm = piece.iter().filter(|&&i| marks[i] != 0).count();
-        let strong = piece.iter().filter(|&&i| marks[i] == 2).count();
-        let nt = piece.iter().filter(|&&i| thick[i] != 0).count();
-        if strong > 0 && nt as f64 >= p.thick_share * nm as f64 {
-            continue;
-        }
-        let photo = if before.is_some() && strong > 0 {
-            let marked: Vec<usize> = piece.iter().copied().filter(|&i| marks[i] != 0).collect();
-            pictures(lab, &paper, piece, &marked, w, 2.0 * p.ink_step)
-        } else {
-            Vec::new()
+        let photo = match &found[k] {
+            Some(b) => pictures(b, piece, &marked(piece), w),
+            None => Vec::new(),
         };
         for &i in piece {
             kind[i] = Kind::Content;
@@ -590,6 +647,21 @@ pub(crate) fn classify(
     for o in owner.iter_mut().filter(|o| **o != NONE) {
         *o = id[*o as usize];
     }
+    let line_host = line_host
+        .iter()
+        .map(|of| {
+            let host = |k: &usize| match pieces[*k].1 {
+                NONE => NONE,
+                s => id[s as usize],
+            };
+            let first = host(&of[0]);
+            if of.iter().all(|k| host(k) == first) {
+                first
+            } else {
+                NONE
+            }
+        })
+        .collect();
     for t in &mut touches {
         let mut merged: Vec<u32> = t.iter().map(|&s| id[s as usize]).collect();
         merged.sort_unstable();
@@ -665,6 +737,8 @@ pub(crate) fn classify(
         adjacent,
         piece: piece_of,
         touches,
+        line,
+        line_host,
     }
 }
 
@@ -896,7 +970,7 @@ pub fn smart_with(
     let mut eff = c.clone();
     let mut rim = None;
     loop {
-        let (mut label, ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
+        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -988,6 +1062,10 @@ pub fn smart_with(
             eff = absorb(c, &host, &fill);
             invert.clone_from(&decided);
             continue;
+        }
+        for i in one_treatment(&eff, &invert, &cell, lab, w, &mut label, &mut ink) {
+            let rgb = inverted(i, paper_at(&eff, cell[i]), ink[i]);
+            (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
         }
         let papers = papers(&eff, &label, &cell, lab, w);
         let paper_of = |i: usize| paper_at(&eff, papers[i]);
@@ -1314,6 +1392,11 @@ fn contrast(a: f64, b: f64) -> f64 {
 fn absorb(c: &Confidence, host: &[u32], fill: &[Fill]) -> Confidence {
     let (w, h, n) = (c.width, c.height, c.owner.len());
     let mut e = c.clone();
+    for s in e.line_host.iter_mut().filter(|s| **s != NONE) {
+        if host[*s as usize] != NONE {
+            *s = host[*s as usize];
+        }
+    }
     let mut moved = vec![0f32; n];
     for k in 0..n {
         let o = c.owner[k];

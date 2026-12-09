@@ -70,10 +70,12 @@ pub enum Transform {
     V009,
     /// v0.0.10: v0.0.6 with the stages of `crate::pieces`.
     V0010,
+    /// v0.0.11: v0.0.10 with text lines (`crate::pieces::text_lines`).
+    V0011,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 21] = [
+    pub const ALL: [Transform; 22] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -95,6 +97,7 @@ impl Transform {
         Transform::V0081,
         Transform::V009,
         Transform::V0010,
+        Transform::V0011,
     ];
 
     /// The id used by the bench.
@@ -121,6 +124,7 @@ impl Transform {
             Transform::V0081 => "v0081",
             Transform::V009 => "v009",
             Transform::V0010 => "v0010",
+            Transform::V0011 => "v0011",
         }
     }
 
@@ -140,6 +144,7 @@ impl Transform {
                     | Transform::V0081
                     | Transform::V009
                     | Transform::V0010
+                    | Transform::V0011
             )
     }
 
@@ -380,6 +385,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::V0081 => smart(p, ctx, cache(), Layer::Contrast, Rules::default()),
         Transform::V009 => smart(p, ctx, cache(), Layer::Css, Rules::OFF),
         Transform::V0010 => crate::pieces::v0010(p, ctx, cache()),
+        Transform::V0011 => crate::pieces::v0011(p, ctx, cache()),
     }
 }
 
