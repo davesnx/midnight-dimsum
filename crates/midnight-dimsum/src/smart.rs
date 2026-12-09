@@ -22,6 +22,7 @@ use crate::contrast_invert::Inverter;
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
+use crate::pieces::{Followed, follow_paper, kept_joins, pictures};
 use crate::surfaces::nearest;
 use crate::transforms::{
     Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE, dim,
@@ -208,14 +209,14 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
     let (w, h) = (small.width as usize, small.height as usize);
     let mut lab = Lab::default();
     lab_planes(&small, &mut lab);
-    let full = classify(&lab, w, h, params.thin, params);
+    let full = classify(&lab, w, h, params.thin, params, None);
     let scaled = |v: usize| ((v as f64 * params.scale).round() as u32).max(1);
     let second = over_white(p, img, Some((scaled(w), scaled(h))));
     let (hw, hh) = (second.width as usize, second.height as usize);
     let mut second_lab = Lab::default();
     lab_planes(&second, &mut second_lab);
     let thin = ((params.thin as f64 * params.scale).round() as usize).max(1);
-    let other = classify(&second_lab, hw, hh, thin, params);
+    let other = classify(&second_lab, hw, hh, thin, params, None);
     let at = |c: &Classes, k: usize| match c.owner[k] {
         NONE => 0.0,
         s => c.conf[s as usize],
@@ -232,19 +233,7 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
             }
         })
         .collect();
-    Confidence {
-        width: w,
-        height: h,
-        kind: full.kind,
-        owner: full.owner,
-        surfaces: full.conf.len(),
-        conf,
-        paper: full.paper,
-        ink: full.ink,
-        adjacent: full.adjacent,
-        piece: full.piece,
-        touches: full.touches,
-    }
+    full.with_conf(w, h, conf)
 }
 
 /// Layer 3: per surface, whether it is inverted (mean confidence of its
@@ -262,15 +251,35 @@ pub fn decide(c: &Confidence, p: &DecideParams) -> Vec<bool> {
         .collect()
 }
 
-struct Classes {
-    kind: Vec<Kind>,
-    owner: Vec<u32>,
-    conf: Vec<f64>,
+pub(crate) struct Classes {
+    pub(crate) kind: Vec<Kind>,
+    pub(crate) owner: Vec<u32>,
+    /// Per surface, 0..1.
+    pub(crate) conf: Vec<f64>,
     paper: [Vec<f32>; 3],
     ink: Vec<bool>,
     adjacent: Vec<Vec<u32>>,
     piece: Vec<u32>,
     touches: Vec<Vec<u32>>,
+}
+
+impl Classes {
+    /// The result of layer 1 with `conf` per pixel.
+    pub(crate) fn with_conf(self, width: usize, height: usize, conf: Vec<f32>) -> Confidence {
+        Confidence {
+            width,
+            height,
+            kind: self.kind,
+            owner: self.owner,
+            surfaces: self.conf.len(),
+            conf,
+            paper: self.paper,
+            ink: self.ink,
+            adjacent: self.adjacent,
+            piece: self.piece,
+            touches: self.touches,
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -346,7 +355,17 @@ pub(crate) fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
 /// piece whose marks (pixels off the local surface colour) are mostly thick is
 /// photo, any other is content; surfaces of one colour that a content
 /// piece touches are one surface (table cells, the inside of a letter).
-fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) -> Classes {
+/// With `before`, the result of this layer for the same image and size, the
+/// stages of `crate::pieces` refine it: paper is followed, pictures in content
+/// are photo, and what is one surface there is not split.
+pub(crate) fn classify(
+    lab: &Lab,
+    w: usize,
+    h: usize,
+    thin: usize,
+    p: &ConfidenceParams,
+    before: Option<&Confidence>,
+) -> Classes {
     let n = w * h;
     let rough: Vec<f64> = (0..n).map(|i| roughness(lab, w, h, i)).collect();
     let smooth: Vec<u8> = rough.iter().map(|&r| u8::from(r <= p.smooth)).collect();
@@ -380,6 +399,14 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
         let m: Vec<f32> = v.iter().zip(&on).map(|(&c, &m)| c * m).collect();
         box_blur(&m, w, h, radius)
     });
+    let followed = match before {
+        Some(_) => follow_paper(lab, &owner, w, 2.0 * p.smooth),
+        None => Followed::default(),
+    };
+    for &(i, s) in &followed.pixels {
+        owner[i] = s;
+        kind[i] = Kind::Surface;
+    }
     let mut paper = [lab.l.clone(), lab.a.clone(), lab.b.clone()];
     let mut nearest = vec![NONE; n];
 
@@ -450,6 +477,12 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
     );
     let thick = erode(&marks, w, h, thin);
     let mut parent: Vec<u32> = (0..surfs.len() as u32).collect();
+    for &(a, b) in &followed.met {
+        if dist(surfs[a as usize].mean(), surfs[b as usize].mean()) <= p.ink_step / 2.0 {
+            let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+            parent[rb as usize] = ra;
+        }
+    }
     let mut pairs: Vec<(u32, u32)> = Vec::new();
     for (piece, host) in &pieces {
         if *host == NONE {
@@ -461,28 +494,51 @@ fn classify(lab: &Lab, w: usize, h: usize, thin: usize, p: &ConfidenceParams) ->
         if strong > 0 && nt as f64 >= p.thick_share * nm as f64 {
             continue;
         }
-        let mut touched: Vec<u32> = Vec::new();
+        let photo = if before.is_some() && strong > 0 {
+            let marked: Vec<usize> = piece.iter().copied().filter(|&i| marks[i] != 0).collect();
+            pictures(lab, &paper, piece, &marked, w, 2.0 * p.ink_step)
+        } else {
+            Vec::new()
+        };
         for &i in piece {
             kind[i] = Kind::Content;
-            for (inside, j) in neighbours(i, w, n) {
-                if inside && kind[j] == Kind::Surface && !touched.contains(&owner[j]) {
-                    touched.push(owner[j]);
-                }
-            }
-        }
-        for (k, &a) in touched.iter().enumerate() {
-            for &b in &touched[k + 1..] {
-                let (a, b) = (a as usize, b as usize);
-                if dist(surfs[a].mean(), surfs[b].mean()) <= p.ink_step / 2.0 {
-                    let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
-                    parent[rb as usize] = ra;
-                } else {
-                    pairs.push((a as u32, b as u32));
-                }
-            }
-        }
-        for &i in piece {
             owner[i] = *host;
+        }
+        for &i in &photo {
+            kind[i] = Kind::Photo;
+            owner[i] = NONE;
+        }
+        let mut touched: Vec<(u32, bool)> = Vec::new();
+        for &i in piece {
+            let drawn = kind[i] == Kind::Content;
+            for (inside, j) in neighbours(i, w, n) {
+                if !inside || kind[j] != Kind::Surface {
+                    continue;
+                }
+                match touched.iter_mut().find(|t| t.0 == owner[j]) {
+                    Some(t) => t.1 |= drawn,
+                    None => touched.push((owner[j], drawn)),
+                }
+            }
+        }
+        for (k, &(a, drawn_a)) in touched.iter().enumerate() {
+            for &(b, drawn_b) in &touched[k + 1..] {
+                if dist(surfs[a as usize].mean(), surfs[b as usize].mean()) > p.ink_step / 2.0 {
+                    pairs.push((a, b));
+                } else if drawn_a && drawn_b {
+                    let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+                    parent[rb as usize] = ra;
+                }
+            }
+        }
+    }
+    for &(i, _) in &followed.pixels {
+        kind[i] = Kind::Content;
+    }
+    if let Some(b) = before {
+        for (a, c) in kept_joins(&kind, &owner, &b.owner, w) {
+            let (ra, rc) = (find(&mut parent, a), find(&mut parent, c));
+            parent[rc as usize] = ra;
         }
     }
     let mut own_paper = paper.clone();
@@ -794,12 +850,24 @@ fn surface_out(
 /// with [`Layer::Css`]; `rules`
 /// adds flat shading and raised panels (`v0061`, `v0081`).
 pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: Rules) -> Output {
+    let c = confidence(p, cache.img, &ConfidenceParams::default());
+    smart_with(p, ctx, cache, layer, rules, &c)
+}
+
+/// [`smart`] on the confidence map `c` of the image.
+pub fn smart_with(
+    p: &Planes,
+    ctx: &Context,
+    cache: Cache<'_>,
+    layer: Layer,
+    rules: Rules,
+    c: &Confidence,
+) -> Output {
     let (light_share, level) = white_level(p, ctx, None);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
-    let c = confidence(p, cache.img, &ConfidenceParams::default());
     let dp = DecideParams::default();
-    let decided = decide(&c, &dp);
+    let decided = decide(c, &dp);
     let mut invert = decided.clone();
     let ip = InvertParams::default();
     let (w, h) = (p.width as usize, p.height as usize);
@@ -823,7 +891,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     };
     let mut scratch = DimScratch::default();
     let mut dimmed = Planes::default();
-    let fill = fills(&c);
+    let fill = fills(c);
     let mut host = vec![NONE; c.surfaces];
     let mut eff = c.clone();
     let mut rim = None;
@@ -908,7 +976,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             let rgb = oklab_to_linear(toe_inv(v[0]), v[1], v[2]).map(clamp01);
             ctx3.lum(rgb[0], rgb[1], rgb[2])
         };
-        let rims = rim.get_or_insert_with(|| rims(&c));
+        let rims = rim.get_or_insert_with(|| rims(c));
         let lost = |t: usize, s: usize| {
             let (a, b) = (fill[t].mean, fill[s].mean);
             contrast(shown[t], shown[s]) < FILL_CONTRAST
@@ -917,7 +985,7 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
         let next = hosts(rims, &invert, &fill, &host, lost);
         if next != host {
             host = next;
-            eff = absorb(&c, &host, &fill);
+            eff = absorb(c, &host, &fill);
             invert.clone_from(&decided);
             continue;
         }
@@ -1717,7 +1785,7 @@ fn plain(shape: &[usize], w: usize, thick: usize) -> bool {
 
 /// `p` at `size` (its own size when `None`), composited over white (the
 /// page it was made for).
-fn over_white(p: &Planes, img: Rgba<'_>, size: Option<(u32, u32)>) -> Planes {
+pub(crate) fn over_white(p: &Planes, img: Rgba<'_>, size: Option<(u32, u32)>) -> Planes {
     let mut small = match size {
         Some((sw, sh)) => {
             let mut s = Planes::default();

@@ -1,0 +1,310 @@
+//! The `v0010` transform on synthetic images, through the public API.
+
+use midnight_dimsum::color::{DECODE, luminance};
+use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
+
+struct Img {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+}
+
+impl Img {
+    fn new(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Img {
+        let mut data = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                data.extend(f(x, y));
+                data.push(255);
+            }
+        }
+        Img { w, h, data }
+    }
+
+    fn at(&self, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * self.w + x) * 4) as usize;
+        [self.data[i], self.data[i + 1], self.data[i + 2]]
+    }
+
+    fn linear(&self, x: u32, y: u32) -> [f64; 3] {
+        self.at(x, y).map(|c| DECODE[c as usize] as f64)
+    }
+
+    fn lum(&self, x: u32, y: u32) -> f64 {
+        let [r, g, b] = self.linear(x, y);
+        luminance(r, g, b)
+    }
+
+    fn run(&self) -> (Img, f64) {
+        self.run_as(Transform::V0010)
+    }
+
+    fn run_as(&self, t: Transform) -> (Img, f64) {
+        let mut scratch = Scratch::new();
+        let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
+        let mut job = Job::new(img, &Settings::default(), &mut scratch);
+        let mut out = vec![0u8; self.data.len()];
+        let outcome = job.process(t, &mut out).expect("process");
+        let Some(Note::Smart { inverted, .. }) = outcome.note else {
+            panic!("note {:?}", outcome.note);
+        };
+        let img = Img {
+            w: self.w,
+            h: self.h,
+            data: out,
+        };
+        (img, inverted)
+    }
+
+    fn pixels(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        (0..self.h).flat_map(move |y| (0..self.w).map(move |x| (x, y)))
+    }
+}
+
+const PAPER: [u8; 3] = [255, 255, 255];
+const INK: [u8; 3] = [20, 20, 20];
+
+/// Lines of "words" (bars 2 px tall) every 12 px inside `x0..x1`, `y0..y1`.
+fn is_text(x: u32, y: u32, x0: u32, x1: u32, y0: u32, y1: u32) -> bool {
+    let inside = x >= x0 + 8 && x + 8 < x1 && y >= y0 + 8 && y + 8 < y1;
+    inside && (y - y0) % 12 < 2 && (x * 7 / 5 + y) % 37 < 30
+}
+
+fn page(w: u32, h: u32) -> Img {
+    Img::new(w, h, |x, y| {
+        if is_text(x, y, 0, w, 0, h) {
+            INK
+        } else {
+            PAPER
+        }
+    })
+}
+
+/// A deterministic pseudo-random byte stream.
+fn noise(seed: u32) -> impl FnMut() -> u8 {
+    let mut s = seed;
+    move || {
+        s = s.wrapping_mul(1103515245).wrapping_add(12345) & 0x7fff_ffff;
+        (s >> 16) as u8
+    }
+}
+
+/// Smooth gradients with texture on top: a stand-in for a photo.
+fn photo(w: u32, h: u32, seed: u32) -> Vec<[u8; 3]> {
+    let mut rand = noise(seed);
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = ((i % w) as f64 / w as f64, (i / w) as f64 / h as f64);
+            let base = [60.0 + 180.0 * x, 90.0 + 120.0 * y, 200.0 - 120.0 * x * y];
+            let t = rand() as f64 / 255.0 - 0.5;
+            base.map(|c| (c + 70.0 * t).clamp(0.0, 255.0) as u8)
+        })
+        .collect()
+}
+
+/// Mean output luminance per tenth of the pixels sorted by input luminance.
+fn tenths(pairs: &mut [(f64, f64)]) -> Vec<f64> {
+    pairs.sort_by(|p, q| p.0.total_cmp(&q.0));
+    pairs
+        .chunks(pairs.len().div_ceil(10))
+        .map(|c| c.iter().map(|p| p.1).sum::<f64>() / c.len() as f64)
+        .collect()
+}
+
+/// Dimmed, not inverted: never brighter, and the light/dark order is kept.
+fn assert_dimmed(input: &Img, out: &Img, region: impl Fn(u32, u32) -> bool) {
+    let mut pairs = Vec::new();
+    for (x, y) in input.pixels().filter(|&(x, y)| region(x, y)) {
+        let (a, b) = (input.lum(x, y), out.lum(x, y));
+        assert!(b <= a + 1e-3, "({x}, {y}) brighter: {a} -> {b}");
+        pairs.push((a, b));
+    }
+    let t = tenths(&mut pairs);
+    for k in 1..t.len() {
+        assert!(t[k] > t[k - 1], "order lost at tenth {k}: {t:?}");
+    }
+}
+
+#[test]
+fn text_pages_invert_and_photos_are_dimmed() {
+    let light = page(240, 160);
+    let (out, inverted) = light.run();
+    assert!(inverted > 0.9, "light page {inverted}");
+    assert!(out.lum(120, 3) < 0.01, "paper {:?}", out.at(120, 3));
+
+    let dark = Img::new(240, 160, |x, y| light.at(x, y).map(|c| 255 - c));
+    let (out, inverted) = dark.run();
+    assert_eq!(inverted, 0.0, "dark page");
+    assert!(
+        dark.pixels()
+            .all(|(x, y)| out.lum(x, y) <= dark.lum(x, y) + 1e-3)
+    );
+
+    let px = photo(240, 180, 7);
+    let pic = Img::new(240, 180, |x, y| px[(y * 240 + x) as usize]);
+    let captioned = Img::new(240, 180, |x, y| {
+        if is_text(x, y, 0, 240, 120, 180) {
+            PAPER
+        } else {
+            pic.at(x, y)
+        }
+    });
+    for (name, img) in [("photo", pic), ("text on a photo", captioned)] {
+        let (out, inverted) = img.run();
+        assert_eq!(inverted, 0.0, "{name}");
+        assert_dimmed(&img, &out, |_, _| true);
+    }
+}
+
+#[test]
+fn the_same_decision_at_1x_and_2x() {
+    let small = page(300, 200);
+    let large = Img::new(600, 400, |x, y| small.at(x / 2, y / 2));
+    let (a, b) = (small.run().1, large.run().1);
+    assert!((a - b).abs() < 0.05, "1x {a} vs 2x {b}");
+}
+
+/// A text page with a photo, and paper with faint noise (as JPEG leaves it)
+/// for 14 px around the photo.
+fn noisy_page() -> (Img, impl Fn(u32, u32) -> bool) {
+    let (w, h) = (320, 240);
+    let within = |x: u32, y: u32, d: u32| x + d >= 100 && x < 220 + d && y + d >= 70 && y < 170 + d;
+    let px = photo(120, 100, 11);
+    let mut rand = noise(23);
+    let faint: Vec<u8> = (0..w * h).map(|_| 255 - rand() / 24).collect();
+    let img = Img::new(w, h, |x, y| {
+        if within(x, y, 0) {
+            px[((y - 70) * 120 + x - 100) as usize]
+        } else if is_text(x, y, 0, w, 0, h) && !within(x, y, 16) {
+            INK
+        } else if within(x, y, 14) {
+            [faint[(y * w + x) as usize]; 3]
+        } else {
+            PAPER
+        }
+    });
+    (img, move |x, y| within(x, y, 12) && !within(x, y, 3))
+}
+
+#[test]
+fn noisy_paper_next_to_a_photo_goes_with_its_page() {
+    let (img, noisy) = noisy_page();
+    let light = |t| {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.4, "page {inverted}");
+        let ring: Vec<(u32, u32)> = img.pixels().filter(|&(x, y)| noisy(x, y)).collect();
+        let light = ring.iter().filter(|&&(x, y)| out.lum(x, y) > 0.05).count();
+        (light as f64 / ring.len() as f64, out)
+    };
+    let (share, out) = light(Transform::V0010);
+    assert!(share < 0.02, "{share} of the noisy paper stays light");
+    assert_dimmed(&img, &out, |x, y| {
+        (102..218).contains(&x) && (72..168).contains(&y)
+    });
+    let (before, _) = light(Transform::V006);
+    assert!(before > 0.5, "v006 leaves only {before} light");
+}
+
+#[test]
+fn a_small_photo_icon_on_a_page_is_dimmed() {
+    let (w, h) = (240, 160);
+    let icon = |x: u32, y: u32| (20..32).contains(&x) && (40..52).contains(&y);
+    let px = photo(12, 12, 3);
+    let img = Img::new(w, h, |x, y| {
+        if icon(x, y) {
+            px[((y - 40) * 12 + x - 20) as usize]
+        } else if is_text(x, y, 40, w, 0, h) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let brighter = |t| {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.8, "page {inverted}");
+        let up = |&(x, y): &(u32, u32)| icon(x, y) && out.lum(x, y) > img.lum(x, y) + 1e-3;
+        (img.pixels().filter(up).count(), out)
+    };
+    let (count, out) = brighter(Transform::V0010);
+    assert_eq!(count, 0, "brighter icon pixels");
+    assert_dimmed(&img, &out, |x, y| {
+        icon(x, y) && icon(x - 1, y - 1) && icon(x + 1, y + 1)
+    });
+    let (before, _) = brighter(Transform::V006);
+    assert!(before > 0, "v006 already dims the icon");
+}
+
+#[test]
+fn lines_in_the_colour_of_a_dark_frame_still_join_the_cells() {
+    let frame = [24, 72, 112];
+    let img = Img::new(300, 300, |x, y| {
+        let (u, v) = (x.wrapping_sub(30), y.wrapping_sub(30));
+        if u >= 240 || v >= 240 || u % 80 < 3 || v % 80 < 3 {
+            frame
+        } else if (u % 40).abs_diff(20) < 6 && (v % 40).abs_diff(20) < 2 {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let (out, _) = img.run();
+    let cells = img.pixels().filter(|&(x, y)| img.at(x, y) == PAPER);
+    let lum: Vec<f64> = cells.map(|(x, y)| out.lum(x, y)).collect();
+    let light = lum.iter().filter(|&&l| l > 0.05).count() as f64 / lum.len() as f64;
+    assert!(
+        !(0.02..=0.98).contains(&light),
+        "{light} of the cells is light"
+    );
+}
+
+fn mix(a: [u8; 3], b: [u8; 3], share: f64) -> [u8; 3] {
+    [0, 1, 2].map(|q| (a[q] as f64 * (1.0 - share) + b[q] as f64 * share).round() as u8)
+}
+
+fn radius(x: u32, y: u32, cx: f64, cy: f64) -> f64 {
+    (x as f64 - cx).hypot(y as f64 - cy)
+}
+
+#[test]
+fn paper_inside_a_ring_goes_with_its_page() {
+    let (w, h) = (300, 220);
+    let img = Img::new(w, h, |x, y| {
+        let text = is_text(x, y, 0, w, 0, 60) || is_text(x, y, 0, w, 160, h);
+        let grey = match ((y / 4) % 4, (x + y) % 2) {
+            (0, 0) => 143,
+            (0, _) => 137,
+            _ => 140,
+        };
+        let ring = (4.5 - (radius(x, y, 150.0, 110.0) - 30.0).abs()).clamp(0.0, 1.0);
+        mix(if text { INK } else { PAPER }, [grey; 3], ring)
+    });
+    let (out, _) = img.run();
+    for (name, x, y) in [
+        ("page", 20, 110),
+        ("centre", 150, 110),
+        ("centre", 140, 120),
+    ] {
+        assert!(out.lum(x, y) < 0.01, "{name} {:?}", out.at(x, y));
+    }
+}
+
+#[test]
+fn a_page_below_a_coloured_header_is_inverted_as_in_v006() {
+    let (w, h) = (240, 240);
+    let (header, paper) = ([76, 170, 98], [238; 3]);
+    let img = Img::new(w, h, |x, y| {
+        let r = radius(x, y, 120.0, 150.0);
+        match y {
+            0..60 if is_text(x, y, 0, w, 0, 60) => PAPER,
+            0..60 => header,
+            60 => mix(paper, header, 0.5),
+            _ if r < 58.0 && is_text(x, y, 0, w, 60, h) => INK,
+            _ => mix(paper, [193, 227, 216], (70.5 - r).clamp(0.0, 1.0)),
+        }
+    });
+    for t in [Transform::V006, Transform::V0010] {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.9, "{t:?} inverts {inverted}");
+        assert!(out.lum(5, 230) < 0.01, "{t:?} page {:?}", out.at(5, 230));
+    }
+}

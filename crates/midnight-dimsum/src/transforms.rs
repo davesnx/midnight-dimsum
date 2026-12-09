@@ -68,10 +68,12 @@ pub enum Transform {
     /// v0.0.9: v0.0.6 with CSS `invert(1) hue-rotate(180deg)` as its invert
     /// layer.
     V009,
+    /// v0.0.10: v0.0.6 with the stages of `crate::pieces`.
+    V0010,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 20] = [
+    pub const ALL: [Transform; 21] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -92,6 +94,7 @@ impl Transform {
         Transform::V008Grey,
         Transform::V0081,
         Transform::V009,
+        Transform::V0010,
     ];
 
     /// The id used by the bench.
@@ -117,6 +120,7 @@ impl Transform {
             Transform::V008Grey => "v008grey",
             Transform::V0081 => "v0081",
             Transform::V009 => "v009",
+            Transform::V0010 => "v0010",
         }
     }
 
@@ -135,6 +139,7 @@ impl Transform {
                     | Transform::V008Grey
                     | Transform::V0081
                     | Transform::V009
+                    | Transform::V0010
             )
     }
 
@@ -374,6 +379,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         }
         Transform::V0081 => smart(p, ctx, cache(), Layer::Contrast, Rules::default()),
         Transform::V009 => smart(p, ctx, cache(), Layer::Css, Rules::OFF),
+        Transform::V0010 => crate::pieces::v0010(p, ctx, cache()),
     }
 }
 
