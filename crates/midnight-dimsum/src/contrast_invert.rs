@@ -7,7 +7,8 @@
 //! `(Y1 + 0.05) / (Y2 + 0.05)` of any two colours is the same after
 //! inversion, and then finds the colour with the same HSL hue and saturation
 //! (HSL of encoded sRGB) whose luminance is `f(Y)`, by bisection on HSL
-//! lightness.
+//! lightness ([`invert`]). HSL hue is not perceived hue (blue turns purple),
+//! so `v008` keeps the OKLab hue instead ([`with_luminance_oklab`]).
 //!
 //! On the WCAG contrast scale ([`position`]) `f` is a reflection, so the
 //! page mapping in [`invert_pixel`] scales that scale onto the range from
@@ -15,8 +16,11 @@
 //! two inverted pixels of one range becomes `r^s`, with `s` the same for all
 //! pairs.
 
+use std::cell::RefCell;
+
 use crate::color::{
-    clamp01, linear_to_srgb, luminance, oklab_to_linear, smoothstep, srgb_to_linear, toe_inv,
+    Gamut, clamp01, linear_to_oklab, linear_to_srgb, luminance, oklab_to_linear,
+    oklab_to_linear_clipped, smoothstep, srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
 use crate::smart::InvertParams;
@@ -92,6 +96,36 @@ pub fn with_luminance(rgb: [f64; 3], y: f64) -> [f64; 3] {
     hsl_linear(h, s, (lo + hi) / 2.0)
 }
 
+/// The colour with the OKLab hue of `rgb` (linear) whose relative luminance
+/// is `y`, by bisection on OKLab lightness. Its chroma shrinks as the gamut
+/// at the new lightness has less room than at the old one, as in `v006`,
+/// and never grows.
+pub fn with_luminance_oklab(rgb: [f64; 3], y: f64) -> [f64; 3] {
+    let [r, g, b] = rgb.map(clamp01);
+    with_luminance_lab(linear_to_oklab(r, g, b), y)
+}
+
+/// [`with_luminance_oklab`] of the OKLab colour `[l, a, b]`, which may lie
+/// outside the gamut.
+pub fn with_luminance_lab([l, a, b]: [f64; 3], y: f64) -> [f64; 3] {
+    let gamut = (a.hypot(b) > 0.0).then(|| Gamut::of(l, a, b));
+    let at = |l2: f64| {
+        let k = gamut.as_ref().map_or(0.0, |g| g.gain(l2));
+        oklab_to_linear_clipped(l2, k * a, k * b)
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..BISECT {
+        let mid = (lo + hi) / 2.0;
+        let [r, g, b] = at(mid);
+        if luminance(r, g, b) > y {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    at((lo + hi) / 2.0)
+}
+
 /// The article's `invertCP` on linear RGB: black becomes white, white
 /// black, and the WCAG contrast ratio of any two inverted colours is kept.
 pub fn invert(rgb: [f64; 3]) -> [f64; 3] {
@@ -110,7 +144,8 @@ fn lab_luminance(lab: [f64; 3]) -> f64 {
 /// `surface_top`) or, for ink (`ink` and far from `paper`), the content
 /// range (at least `content_floor`), like `v006`; that position is then
 /// placed between the page background (0) and the page text (1) on the same
-/// scale.
+/// scale ([`level`]), and the pixel keeps its OKLab hue
+/// ([`with_luminance_oklab`]).
 pub fn invert_pixel(
     rgb: [f64; 3],
     lab: [f64; 3],
@@ -119,17 +154,73 @@ pub fn invert_pixel(
     ctx: &Context,
     p: &InvertParams,
 ) -> [f64; 3] {
+    invert_weighted(rgb, ink_weight(lab, paper, ink, p), ctx, p)
+}
+
+fn invert_weighted(rgb: [f64; 3], w: f64, ctx: &Context, p: &InvertParams) -> [f64; 3] {
     let [r, g, b] = rgb;
     let plain = position(invert_luminance(luminance(r, g, b)));
-    let surface = plain.min(p.surface_top);
-    let content = plain.max(p.content_floor);
+    with_luminance_oklab(rgb, level(plain, w, ctx, p))
+}
+
+/// [`invert_pixel`] that keeps its last results by their exact input: an
+/// image repeats few colours many times.
+pub(crate) struct Inverter {
+    ctx: Context,
+    p: InvertParams,
+    slots: RefCell<Vec<([u64; 4], [f64; 3])>>,
+}
+
+impl Inverter {
+    const BITS: u32 = 12;
+
+    pub(crate) fn new(ctx: Context, p: InvertParams) -> Self {
+        let slots = RefCell::new(vec![([u64::MAX; 4], [0.0; 3]); 1 << Self::BITS]);
+        Inverter { ctx, p, slots }
+    }
+
+    pub(crate) fn pixel(
+        &self,
+        rgb: [f64; 3],
+        lab: [f64; 3],
+        paper: [f64; 3],
+        ink: bool,
+    ) -> [f64; 3] {
+        let w = ink_weight(lab, paper, ink, &self.p);
+        let key = [rgb[0], rgb[1], rgb[2], w].map(f64::to_bits);
+        let hash = key.iter().fold(0u64, |h, k| {
+            (h.rotate_left(5) ^ k).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        });
+        let slot = &mut self.slots.borrow_mut()[(hash >> (64 - Self::BITS)) as usize];
+        if slot.0 != key {
+            *slot = (key, invert_weighted(rgb, w, &self.ctx, &self.p));
+        }
+        slot.1
+    }
+}
+
+/// How much of the content range a pixel takes: 0 the surface range, 1 the
+/// content range.
+pub fn ink_weight(lab: [f64; 3], paper: [f64; 3], ink: bool, p: &InvertParams) -> f64 {
+    if !ink {
+        return 0.0;
+    }
     let d = (0..3)
         .map(|k| (lab[k] - paper[k]).powi(2))
         .sum::<f64>()
         .sqrt();
-    let w = if ink { smoothstep(d / p.ink_step) } else { 0.0 };
+    smoothstep(d / p.ink_step)
+}
+
+/// The page mapping of [`invert_pixel`]: position `plain` on the WCAG
+/// contrast scale takes the surface or content range (by `w`, see
+/// [`ink_weight`]) and is placed between the page background and the page
+/// text; returns that relative luminance.
+pub fn level(plain: f64, w: f64, ctx: &Context, p: &InvertParams) -> f64 {
+    let surface = plain.min(p.surface_top);
+    let content = plain.max(p.content_floor);
     let t = clamp01(surface + w * (content - surface));
     let lo = position(lab_luminance(ctx.bg_lab));
     let hi = position(lab_luminance(ctx.text_lab));
-    with_luminance(rgb, luminance_at(lo + t * (hi - lo)))
+    luminance_at(lo + t * (hi - lo))
 }

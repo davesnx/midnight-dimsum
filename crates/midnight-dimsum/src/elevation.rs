@@ -24,7 +24,9 @@
 //! within half of [`INK_STEP`]. [`pixels`] carries the panels to the full
 //! size, so they end at the full-size edges.
 
-use crate::color::{linear_to_srgb, smoothstep, srgb_to_linear};
+use crate::color::{
+    linear_to_oklab, linear_to_srgb, oklab_to_linear_clipped, smoothstep, srgb_to_linear,
+};
 use crate::mask::{Lab, neighbours};
 use crate::smart::{Confidence, INK_STEP, Kind, SMOOTH, THIN, colour, dist, roughness};
 use crate::transforms::keep_weight;
@@ -352,7 +354,8 @@ pub fn pixels(
 /// half of [`INK_STEP`] from the panel's colour, fading out by [`INK_STEP`],
 /// so a deep gradient keeps its darker part and no band appears. Rule C
 /// moves every pixel of the panel, content included, so content keeps its
-/// place relative to the panel.
+/// place relative to the panel. It moves only OKLab lightness, by the step a
+/// grey of that lightness takes in encoded sRGB, so a colour keeps its hue.
 pub fn adjust(
     rgb: [f64; 3],
     p: u32,
@@ -378,11 +381,11 @@ pub fn adjust(
     if let Some(r) = rules.raise.filter(|_| panels.rank[p] > 0) {
         let b = out[panels.base[p] as usize];
         let alpha = 1.0 - (1.0 - r.step).powi(panels.rank[p] as i32);
-        v = [0, 1, 2].map(|q| {
-            let s = (linear_to_srgb(v[q]) - linear_to_srgb(m[q]) + linear_to_srgb(b[q]))
-                .clamp(0.0, 1.0);
-            srgb_to_linear(s + alpha * (1.0 - s))
-        });
+        let ok = |c: [f64; 3]| linear_to_oklab(c[0], c[1], c[2]);
+        let grey = |l: f64| linear_to_srgb(l.powi(3));
+        let [l, a, bb] = ok(v);
+        let s = (grey(l) - grey(ok(m)[0]) + grey(ok(b)[0])).clamp(0.0, 1.0);
+        v = oklab_to_linear_clipped(srgb_to_linear(s + alpha * (1.0 - s)).cbrt(), a, bb);
     }
     v
 }

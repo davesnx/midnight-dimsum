@@ -1,5 +1,23 @@
 [
   {
+    "id": "blog-arnav-npm-downloads",
+    "file": "blog-arnav-npm-downloads.webp",
+    "source": "arnav.tech",
+    "hint": "npm stats on white: grey and black text, purple sparkline with pale fill, small green badge, thin dividers",
+    "title": "I wrote my own pi subagent manager, and here's why: npm weekly downloads",
+    "url": "https://arnav.tech/_astro/npm-weekly-downloads.BsAGa-yl_8vaCx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
+    "id": "blog-arnav-pi-subagents",
+    "file": "blog-arnav-pi-subagents.webp",
+    "source": "arnav.tech",
+    "hint": "light terminal screenshot on pale lavender: purple, green and orange text, white text on purple labels",
+    "title": "I wrote my own pi subagent manager, and here's why: terminal cover",
+    "url": "https://arnav.tech/_astro/cover.DM0gN_dL_1MSLvx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
     "id": "blog-bottosson-cam16-gamut",
     "file": "blog-bottosson-cam16-gamut.png",
     "source": "bottosson.github.io",
@@ -630,6 +648,15 @@
     "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
   },
   {
+    "id": "blog-maxleiter-rational-r1000",
+    "file": "blog-maxleiter-rational-r1000.jpg",
+    "source": "maxleiter.com",
+    "hint": "black and white photo of a computer, typed caption on the white paper below it",
+    "title": "Formatting code should be unnecessary: Rational R1000 press photo",
+    "url": "https://maxleiter.com/_vercel/image?url=https%3A%2F%2Ftddeuevmbjbaaeoi.public.blob.vercel-storage.com%2Fblog%2Fformatting%2Frational.jpg%3Fw%3D400&w=1080&q=75",
+    "page": "https://maxleiter.com/blog/formatting"
+  },
+  {
     "id": "blog-mkdocs-material-sequence-light",
     "file": "blog-mkdocs-material-sequence-light.png",
     "source": "github.com",
@@ -1078,6 +1105,14 @@
     "title": "[Android] Colors of images in PDFs are inverted when in dark mode - Zotero Forums: brain plate inverted",
     "url": "https://s3.amazonaws.com/zotero.org/images/forums/u1905432/5qupb86zhrj8xqgm3d3i.png",
     "page": "https://forums.zotero.org/discussion/129328/android-colors-of-images-in-pdfs-are-inverted-when-in-dark-mode"
+  },
+  {
+    "id": "discord-1578933361542692954",
+    "file": "discord-1578933361542692954.webp",
+    "source": "discord",
+    "hint": "already dark: stacked bar chart on near-black, teal and grey bars, white selected buttons",
+    "title": "PRs and issues per week by author type (AI, human, bot)",
+    "url": "https://media.discordapp.net/attachments/1108476966782369798/1578933361542692954/Screenshot_2026-12-06_at_9.28.59.png"
   },
   {
     "id": "hn-50589784",

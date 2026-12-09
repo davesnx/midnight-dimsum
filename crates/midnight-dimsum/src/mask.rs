@@ -128,11 +128,16 @@ pub fn lab_planes(p: &Planes, out: &mut Lab) {
     for v in [&mut out.l, &mut out.a, &mut out.b] {
         v.resize(n, 0.0);
     }
+    let mut last = [f32::NAN; 3];
+    let mut lab = [0f32; 3];
     for i in 0..n {
-        let [l, a, b] = linear_to_oklab(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64);
-        out.l[i] = toe(l) as f32;
-        out.a[i] = a as f32;
-        out.b[i] = b as f32;
+        let rgb = [p.r[i], p.g[i], p.b[i]];
+        if rgb != last {
+            last = rgb;
+            let [l, a, b] = linear_to_oklab(rgb[0] as f64, rgb[1] as f64, rgb[2] as f64);
+            lab = [toe(l) as f32, a as f32, b as f32];
+        }
+        [out.l[i], out.a[i], out.b[i]] = lab;
     }
 }
 

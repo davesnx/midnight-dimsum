@@ -1,7 +1,7 @@
 //! `v0061` and `v0081`: flat shading and raised light panels, on synthetic
 //! images, through the public API.
 
-use midnight_dimsum::color::{DECODE, luminance};
+use midnight_dimsum::color::{DECODE, linear_to_oklab, luminance};
 use midnight_dimsum::{Job, Rgba, Scratch, Settings, Transform};
 
 const RULES: [Transform; 2] = [Transform::V0061, Transform::V0081];
@@ -349,5 +349,41 @@ fn at_full_size_a_tilted_card_edge_has_no_blocks() {
             bad.len(),
             &bad[..bad.len().min(8)]
         );
+    }
+}
+
+/// OKLab hue in degrees of an sRGB colour.
+fn oklab_hue(c: [u8; 3]) -> f64 {
+    let [r, g, b] = c.map(|v| DECODE[v as usize] as f64);
+    let [_, a, b] = linear_to_oklab(r, g, b);
+    b.atan2(a).to_degrees()
+}
+
+#[test]
+fn colour_on_a_raised_card_keeps_its_hue() {
+    const BLOCK: (u32, u32, u32, u32) = (150, 250, 100, 140);
+    for fill in [[50, 30, 0], [30, 25, 0], [0, 0, 120]] {
+        let page = card_page();
+        let img = Img::new(page.w, page.h, |x, y| {
+            let (x0, x1, y0, y1) = BLOCK;
+            if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                fill
+            } else {
+                page.at(x, y)
+            }
+        });
+        for (raised, flat) in [
+            (Transform::V0061, Transform::V006),
+            (Transform::V0081, Transform::V008),
+        ] {
+            let (x, y) = (BLOCK.0 + 50, BLOCK.2 + 20);
+            let (up, down) = (img.run(raised).at(x, y), img.run(flat).at(x, y));
+            let d = (oklab_hue(up) - oklab_hue(down)).abs();
+            let d = d.min(360.0 - d);
+            assert!(
+                d < 2.0,
+                "{fill:?} {raised:?}: {down:?} -> {up:?}, hue moves {d:.1} degrees"
+            );
+        }
     }
 }

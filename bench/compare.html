@@ -19,6 +19,7 @@
   canvas { width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 12px; border: 1px solid var(--line); display: block; }
   figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
   figcaption b { color: var(--text); font-weight: 500; }
+  .id { display: block; font: 12px ui-monospace, monospace; }
   .ion { display: block; }
   .ion strong { color: #f4212e; font-weight: 500; }
 </style>
@@ -45,7 +46,7 @@
       location.search = q;
     };
   }
-  const transforms = (q.get("transform") || "textInvert,surfaces,v006,v0061,v008,v0081,v0010").split(",");
+  const transforms = (q.get("transform") || "textInvert,surfaces,v006,v0061,v008,v008grey,v0081,v009,v0010").split(",");
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;
   document.getElementById("title").textContent = `Original → ${transforms.map(nameOf).join(" | ")}`;
   // ?before=<dir> adds a column from an older JS copy of the algorithm kept
@@ -122,6 +123,10 @@
     const cap = document.createElement("figcaption");
     cap.innerHTML = `<b></b> · ${entry.source} · ${t.note ?? ""}${t.gain ? ` gain ${t.gain.toFixed(2)}` : ""}`;
     cap.querySelector("b").textContent = entry.title || entry.file;
+    const only = new URLSearchParams(q);
+    for (const key of ["source", "disagree"]) only.delete(key);
+    only.set("ids", entry.id);
+    cap.prepend(Object.assign(document.createElement("a"), { className: "id", href: `?${only}`, textContent: entry.id }));
     const o = opinion(entry.id);
     if (o) {
       const line = document.createElement("span");

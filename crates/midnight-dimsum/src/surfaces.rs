@@ -114,7 +114,7 @@ fn render(p: &Planes, ctx: &Context, cache: Cache<'_>, agree: bool) -> Output {
     };
     let inverted = Inverted::default();
     let cache = Cache {
-        region: &region,
+        region: Some(&region),
         inverted: &inverted,
         ..cache
     };
