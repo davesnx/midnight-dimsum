@@ -36,6 +36,8 @@ pub mod mask;
 #[doc(hidden)]
 pub mod metrics;
 #[doc(hidden)]
+pub mod pieces;
+#[doc(hidden)]
 pub mod scratch;
 #[doc(hidden)]
 pub mod smart;
