@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark the issue</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { font: 15px/1.4 system-ui, sans-serif; color-scheme: dark; }
+  body { margin: 0; background: #000; color: #e7e9ea; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 20px; background: #000; border-bottom: 1px solid #2f3336; }
+  h1 { font-size: 16px; margin: 0; }
+  h2 { font-size: 15px; font-weight: 500; margin: 0 0 12px; }
+  a { color: #4ea9f5; }
+  #status { margin-left: auto; }
+  section { padding: 24px 20px; border-bottom: 1px solid #2f3336; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 6px; color: #8b98a5; }
+  .shot { position: relative; width: fit-content; max-width: 100%; margin: auto; outline: 1px solid #2f3336; cursor: crosshair; touch-action: none; user-select: none; }
+  canvas { display: block; max-width: 100%; max-height: 80vh; }
+  .box { position: absolute; box-sizing: border-box; border: 2px solid #ff3b5c; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+  .box b { position: absolute; left: -2px; top: -2px; padding: 0 5px; background: #ff3b5c; color: #000; font-size: 12px; }
+  ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  li { display: flex; gap: 8px; align-items: center; }
+  li b { min-width: 20px; color: #ff6b84; }
+  input { flex: 1; min-width: 0; font: inherit; padding: 8px; }
+  button, select { font: inherit; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mark the issue</h1>
+  <span>Drag a box on either picture, then say what is wrong.</span>
+  <label>size <select id="size"><option value="480">480 px</option><option value="640">640 px</option><option value="0">full</option></select></label>
+  <a href="./">Back to the bench</a>
+  <span id="status" role="status">Loading…</span>
+</header>
+<main></main>
+<script type="module">
+  import { processImage, DEFAULT_SETTINGS, TRANSFORMS } from "./dimsum.js";
+
+  const q = new URLSearchParams(location.search);
+  const ids = (q.get("ids") || "blog-arnav-npm-downloads,blog-bounteous-people-light,blog-datawrapper-chart-collage").split(",");
+  const transform = q.get("transform") || "v0011";
+  const size = Number(q.get("size") ?? 640);
+  const name = TRANSFORMS.find((t) => t.id === transform).name;
+  const status = document.getElementById("status");
+  const el = (tag, props = {}, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...kids);
+    return e;
+  };
+  const json = async (url, init) => {
+    const r = await fetch(url, init);
+    if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    return r.json();
+  };
+
+  const select = document.getElementById("size");
+  select.value = size;
+  select.onchange = () => {
+    q.set("size", select.value);
+    location.search = q;
+  };
+
+  const pending = {};
+  let saving = false;
+  async function save(id, marks) {
+    pending[id] = { marks };
+    if (saving) return;
+    saving = true;
+    status.textContent = "Saving…";
+    while (Object.keys(pending).length) {
+      const patch = { ...pending };
+      for (const k in patch) delete pending[k];
+      try {
+        await json("/api/labels", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(patch),
+          keepalive: true,
+        });
+      } catch (e) {
+        Object.assign(pending, { ...patch, ...pending });
+        saving = false;
+        status.textContent = `Not saved, edit again to retry (${e.message})`;
+        return;
+      }
+    }
+    saving = false;
+    status.textContent = "Saved";
+  }
+  addEventListener("beforeunload", (e) => {
+    if (saving || Object.keys(pending).length) e.preventDefault();
+  });
+
+  async function pixels(entry) {
+    const blob = await (await fetch(`/corpus/images/${encodeURIComponent(entry.file)}`)).blob();
+    const bmp = await createImageBitmap(blob);
+    const k = size ? Math.min(1, size / Math.max(bmp.width, bmp.height)) : 1;
+    const w = Math.round(bmp.width * k);
+    const h = Math.round(bmp.height * k);
+    const c = new OffscreenCanvas(w, h).getContext("2d");
+    c.drawImage(bmp, 0, 0, w, h);
+    return c.getImageData(0, 0, w, h);
+  }
+
+  function place(box, { x, y, w, h }) {
+    for (const [k, v] of Object.entries({ left: x, top: y, width: w, height: h })) box.style[k] = `${v * 100}%`;
+    return box;
+  }
+
+  function show(entry, img, marks) {
+    const r = processImage(img, DEFAULT_SETTINGS, ["none", transform], 0.3);
+    const list = el("ol");
+    const shots = [["Original", "none"], [name, transform]].map(([label, id]) => {
+      const { data, width, height } = r.results[id].rgba;
+      const canvas = el("canvas", { width, height });
+      canvas.getContext("2d").putImageData(new ImageData(data, width, height), 0, 0);
+      const shot = el("div", { className: "shot" }, canvas);
+      shot.onpointerdown = (e) => {
+        if (e.button) return;
+        e.preventDefault();
+        const at = (p) => {
+          const b = shot.getBoundingClientRect();
+          return [(p.clientX - b.left) / b.width, (p.clientY - b.top) / b.height].map((v) => Math.min(1, Math.max(0, v)));
+        };
+        const from = at(e);
+        const rect = (p) => {
+          const to = at(p);
+          const [x, y] = from.map((v, i) => Math.min(v, to[i]));
+          return { x, y, w: Math.abs(to[0] - from[0]), h: Math.abs(to[1] - from[1]) };
+        };
+        const draft = place(el("div", { className: "box" }), rect(e));
+        shot.append(draft);
+        shot.setPointerCapture(e.pointerId);
+        shot.onpointermove = (p) => place(draft, rect(p));
+        const stop = () => {
+          draft.remove();
+          shot.onpointermove = shot.onpointerup = shot.onpointercancel = null;
+        };
+        shot.onpointercancel = stop;
+        shot.onpointerup = (p) => {
+          stop();
+          const m = rect(p);
+          if (m.w < 0.005 || m.h < 0.005) return;
+          marks.push({ ...m, note: "", transform, size });
+          draw();
+          save(entry.id, marks);
+          list.lastElementChild.querySelector("input").focus();
+        };
+      };
+      return el("figure", {}, el("figcaption", { textContent: label }), shot);
+    });
+    function draw() {
+      for (const f of shots) {
+        const shot = f.querySelector(".shot");
+        shot.querySelectorAll(".box").forEach((b) => b.remove());
+        marks.forEach((m, i) => shot.append(place(el("div", { className: "box" }, el("b", { textContent: i + 1 })), m)));
+      }
+      list.replaceChildren(...marks.map((m, i) => {
+        const note = el("input", { value: m.note, placeholder: "What is wrong here?", ariaLabel: `Note for mark ${i + 1}` });
+        note.oninput = () => {
+          m.note = note.value;
+          save(entry.id, marks);
+        };
+        const remove = el("button", { textContent: "Delete", ariaLabel: `Delete mark ${i + 1}` });
+        remove.onclick = () => {
+          marks.splice(i, 1);
+          draw();
+          save(entry.id, marks);
+        };
+        return el("li", {}, el("b", { textContent: i + 1 }), note, remove);
+      }));
+    }
+    draw();
+    document.querySelector("main").append(
+      el("section", { id: entry.id }, el("h2", { textContent: entry.title }), el("div", { className: "pair" }, ...shots), list),
+    );
+  }
+
+  try {
+    const [manifest, labels] = await Promise.all([json("/api/manifest"), json("/api/labels")]);
+    for (const id of ids) {
+      const entry = manifest.find((e) => e.id === id);
+      if (!entry) throw new Error(`no image ${id}`);
+      show(entry, await pixels(entry), labels[id]?.marks ?? []);
+    }
+    if (status.textContent === "Loading…") status.textContent = "Ready";
+  } catch (e) {
+    status.textContent = `Failed: ${e.message}`;
+    throw e;
+  }
+</script>
+</body>
+</html>
