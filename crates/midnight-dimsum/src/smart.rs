@@ -19,6 +19,7 @@ use crate::color::{
 };
 use crate::context::Context;
 use crate::contrast_invert::Inverter;
+use crate::edges::{blend, is_line, settle};
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
@@ -970,7 +971,7 @@ pub fn smart_with(
     let mut eff = c.clone();
     let mut rim = None;
     loop {
-        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h);
+        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h, rules.two_sided);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -1115,6 +1116,11 @@ pub fn smart_with(
         } else {
             let paper_out = |i: usize| surface_out(paper_of(i));
             unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
+        };
+        let out = if rules.two_sided {
+            blend(cache.img, lab, &out, &label)
+        } else {
+            out
         };
         let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
         return Output {
@@ -1492,7 +1498,9 @@ fn held(s: &Fill, t: &Fill, closed: bool, out_s: f64, out_t: f64) -> f64 {
 /// Content within half of [`INK_STEP`] of a dimmed flat coloured fill
 /// that its stroke touches is part of that drawing and dimmed with it (a
 /// thin bar on the axis of wide bars); a stroke the inverted surface alone
-/// surrounds (coloured text) is not.
+/// surrounds (coloured text) is not. With `two_sided`, [`settle`] corrects
+/// the result.
+#[allow(clippy::too_many_arguments)]
 fn labels(
     c: &Confidence,
     invert: &[bool],
@@ -1501,6 +1509,7 @@ fn labels(
     lab: &Lab,
     w: usize,
     h: usize,
+    two_sided: bool,
 ) -> (Vec<u32>, Vec<bool>) {
     let (sw, sh) = (c.width, c.height);
     let inv_cell: Vec<u32> = c
@@ -1539,6 +1548,7 @@ fn labels(
     };
     let mut label = vec![NONE; w * h];
     let mut ink = vec![false; w * h];
+    let mut moved = Vec::new();
     for i in 0..w * h {
         let k = cell[i];
         label[i] = inv_cell[k];
@@ -1559,6 +1569,14 @@ fn labels(
         let d = dist(colour(lab, i), paper);
         if (label[i] == NONE) == (d <= INK_STEP / 2.0) {
             label[i] = to;
+            moved.push(i);
+        }
+    }
+    if two_sided {
+        settle(lab, w, &moved, &mut label, &mut ink);
+        for i in 0..w * h {
+            let edge = label[i] != NONE && !ink[i] && c.kind[cell[i]] == Kind::Content;
+            ink[i] |= edge && is_line(lab, w, i, &label);
         }
     }
     (label, ink)

@@ -30,6 +30,8 @@ pub mod contrast_invert;
 #[doc(hidden)]
 pub mod css_invert;
 #[doc(hidden)]
+pub mod edges;
+#[doc(hidden)]
 pub mod elevation;
 #[doc(hidden)]
 pub mod image;

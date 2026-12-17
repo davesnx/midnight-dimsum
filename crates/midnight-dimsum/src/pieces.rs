@@ -394,7 +394,7 @@ pub fn confidence(p: &Planes, img: Rgba<'_>) -> Confidence {
 }
 
 /// [`confidence`], with text lines (see [`text_lines`]) when `lines`.
-fn layer_one(p: &Planes, img: Rgba<'_>, lines: bool) -> Confidence {
+pub(crate) fn layer_one(p: &Planes, img: Rgba<'_>, lines: bool) -> Confidence {
     let params = ConfidenceParams::default();
     let sure = smart::confidence(p, img, &params);
     let inverted = decide(&sure, &DecideParams::default());

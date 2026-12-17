@@ -190,6 +190,7 @@ pub fn transform_label(t: Transform) -> (&'static str, &'static str) {
         Transform::V009 => ("v0.0.9", "candidate"),
         Transform::V0010 => ("v0.0.10", "candidate"),
         Transform::V0011 => ("v0.0.11", "candidate"),
+        Transform::V0012 => ("v0.0.12", "candidate"),
     }
 }
 
