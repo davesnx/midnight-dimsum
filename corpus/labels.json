@@ -481,6 +481,44 @@
   },
   "blog-datawrapper-chart-collage": {
     "label": "dark",
-    "at": "2026-12-07T19:03:04.706Z"
+    "at": "2026-12-16T22:35:58.905Z",
+    "marks": []
+  },
+  "blog-arnav-npm-downloads": {
+    "label": "other",
+    "at": "2026-12-16T22:36:17.642Z",
+    "marks": [
+      {
+        "x": 0.42710723876953127,
+        "y": 0.2706598492972197,
+        "w": 0.5709339141845703,
+        "h": 0.23747224363115788,
+        "note": "the borders are better than before, but still aren't perfect",
+        "transform": "v0012",
+        "size": 640
+      }
+    ]
+  },
+  "blog-europa-overshoot-light": {
+    "best": "grey",
+    "at": "2026-12-16T21:45:58.685Z"
+  },
+  "blog-eslint-flow-white-card": {
+    "best": "grey",
+    "at": "2026-12-16T21:45:59.850Z"
+  },
+  "blog-bounteous-people-light": {
+    "marks": [
+      {
+        "x": 0.16770159040178573,
+        "y": 0.4908603552616004,
+        "w": 0.042028459821428554,
+        "h": 0.08720721620501898,
+        "note": "there's some part of it broken",
+        "transform": "v0012",
+        "size": 640
+      }
+    ],
+    "at": "2026-12-16T22:53:14.021Z"
   }
 }

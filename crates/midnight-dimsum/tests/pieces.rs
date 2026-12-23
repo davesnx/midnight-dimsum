@@ -1,4 +1,5 @@
-//! The `v0010` transform on synthetic images, through the public API.
+//! The `v0010` to `v0013` transforms on synthetic images, through the public
+//! API.
 
 use midnight_dimsum::color::{DECODE, luminance};
 use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
@@ -307,4 +308,391 @@ fn a_page_below_a_coloured_header_is_inverted_as_in_v006() {
         assert!(inverted > 0.9, "{t:?} inverts {inverted}");
         assert!(out.lum(5, 230) < 0.01, "{t:?} page {:?}", out.at(5, 230));
     }
+}
+
+/// Block letters, 5 x 7 cells, one row per string.
+fn letter(c: char) -> [&'static str; 7] {
+    match c {
+        'N' => [
+            "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#",
+        ],
+        'O' => [
+            ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+        ],
+        'T' => [
+            "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..",
+        ],
+        'R' => [
+            "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#",
+        ],
+        'A' => [
+            ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
+        'C' => [
+            ".####", "#....", "#....", "#....", "#....", "#....", ".####",
+        ],
+        'K' => [
+            "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#",
+        ],
+        'E' => [
+            "#####", "#....", "#....", "####.", "#....", "#....", "#####",
+        ],
+        _ => [
+            ".....", ".....", ".....", ".....", ".....", ".....", ".....",
+        ],
+    }
+}
+
+/// `words` (text, left, top) in bold block letters, `cell` px per letter
+/// cell, with a magenta fill and a dark outline 1.5 px wide on near-white
+/// paper, drawn at 4x and averaged down as a meme caption is: every stroke
+/// pixel is a mix.
+fn outlined(w: u32, h: u32, words: &[(&str, u32, u32)], cell: f64) -> Img {
+    const S: u32 = 4;
+    let (fill, line, paper) = (
+        [226.0, 60.0, 120.0],
+        [110.0, 10.0, 50.0],
+        [250.0, 247.0, 250.0],
+    );
+    let at = |x: f64, y: f64| {
+        words.iter().any(|&(text, x0, y0)| {
+            let (u, v) = ((x - x0 as f64) / cell, (y - y0 as f64) / cell);
+            let (k, col) = ((u / 6.0).floor(), u.rem_euclid(6.0).floor() as usize);
+            k >= 0.0 && (0.0..7.0).contains(&v) && col < 5 && {
+                let c = text.chars().nth(k as usize).unwrap_or(' ');
+                letter(c)[v as usize].as_bytes()[col] == b'#'
+            }
+        })
+    };
+    let reach = 1.5;
+    Img::new(w, h, |x, y| {
+        let mut sum = [0.0; 3];
+        for sy in 0..S {
+            for sx in 0..S {
+                let (fx, fy) = (
+                    x as f64 + (sx as f64 + 0.5) / S as f64,
+                    y as f64 + (sy as f64 + 0.5) / S as f64,
+                );
+                let near = [
+                    (-reach, 0.0),
+                    (reach, 0.0),
+                    (0.0, -reach),
+                    (0.0, reach),
+                    (-1.0, -1.0),
+                    (1.0, 1.0),
+                    (-1.0, 1.0),
+                    (1.0, -1.0),
+                ]
+                .iter()
+                .any(|&(dx, dy)| at(fx + dx, fy + dy));
+                let c = if at(fx, fy) {
+                    fill
+                } else if near {
+                    line
+                } else {
+                    paper
+                };
+                (0..3).for_each(|q| sum[q] += c[q]);
+            }
+        }
+        sum.map(|v| (v / (S * S) as f64).round() as u8)
+    })
+}
+
+/// A text page with one line that runs into a noisy photo, where a light
+/// label carries 4 glyphs on the same baseline, `gap` px past the last page
+/// glyph. Returns the image and the box of the photo.
+fn line_into_photo(gap: u32) -> (Img, (u32, u32, u32, u32)) {
+    let (w, h) = (480, 240);
+    let mut px = vec![[255u8; 3]; (w * h) as usize];
+    let mut rect = |x0: u32, y0: u32, x1: u32, y1: u32, c: [u8; 3]| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                px[(y * w + x) as usize] = c;
+            }
+        }
+    };
+    let mut glyphs = Vec::new();
+    let mut glyph = |x: u32, y: u32, k: u32| glyphs.push((x, y, k));
+    let baseline = 110;
+    for k in 0..8 {
+        glyph(40 + 13 * k, baseline, k);
+    }
+    let end = 40 + 13 * 7 + 9;
+    let photo = (end + gap, 85, end + gap + 110, 145);
+    for y in [20, 45, 70, 150, 175, 200] {
+        for k in 0..30 {
+            glyph(40 + 13 * k, y, k);
+        }
+    }
+    for k in 0..8 {
+        glyph(photo.2 + 10 + 13 * k, baseline, k);
+    }
+    let mut rand = noise(7);
+    for y in photo.1..photo.3 {
+        for x in photo.0..photo.2 {
+            let v = 90 + rand() as u32 * 90 / 256;
+            rect(
+                x,
+                y,
+                x + 1,
+                y + 1,
+                [v as u8, (v * 4 / 5) as u8, (v * 3 / 5) as u8],
+            );
+        }
+    }
+    for y in baseline - 8..baseline + 22 {
+        for x in photo.0 + 1..photo.0 + 66 {
+            let n = rand() / 64;
+            rect(x, y, x + 1, y + 1, [240 - n, 240 - n, 235 - n]);
+        }
+    }
+    for k in 0..4 {
+        glyph(photo.0 + 3 + 13 * k, baseline, k + 1);
+    }
+    for (x, y, k) in glyphs {
+        rect(x, y, x + 2, y + 14, INK);
+        match k % 3 {
+            0 => {
+                rect(x + 7, y, x + 9, y + 14, INK);
+                rect(x, y + 6, x + 9, y + 8, INK);
+            }
+            1 => {
+                rect(x, y, x + 9, y + 2, INK);
+                rect(x, y + 12, x + 9, y + 14, INK);
+                rect(x + 7, y, x + 9, y + 14, INK);
+            }
+            _ => {
+                rect(x, y, x + 9, y + 2, INK);
+                rect(x, y + 6, x + 7, y + 8, INK);
+            }
+        }
+    }
+    (Img::new(w, h, |x, y| px[(y * w + x) as usize]), photo)
+}
+
+#[test]
+fn a_page_line_does_not_reach_into_a_photo() {
+    let (img, (x0, y0, x1, y1)) = line_into_photo(2);
+    let (before, _) = img.run_as(Transform::V0010);
+    let (after, inverted) = img.run_as(Transform::V0011);
+    assert!(inverted > 0.5, "page {inverted}");
+    let changed = (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| before.at(x, y) != after.at(x, y))
+        .count();
+    assert_eq!(changed, 0, "photo pixels changed by v0011");
+}
+
+#[test]
+fn an_outlined_caption_gets_one_treatment() {
+    let words = [
+        ("NO", 20, 40),
+        ("TRACK", 56, 40),
+        ("NO", 138, 40),
+        ("CAKE", 174, 40),
+    ];
+    let img = outlined(320, 200, &words, 2.6);
+    let spread = |t| {
+        let (out, inverted) = img.run_as(t);
+        assert!(inverted > 0.8, "{t:?} page {inverted}");
+        let means: Vec<f64> = words
+            .iter()
+            .map(|&(text, x0, _)| {
+                let x1 = x0 + (6.0 * text.len() as f64 * 2.6) as u32;
+                let fill: Vec<f64> = (38..60)
+                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| img.at(x, y) == [226, 60, 120])
+                    .map(|(x, y)| out.lum(x, y))
+                    .collect();
+                fill.iter().sum::<f64>() / fill.len() as f64
+            })
+            .collect();
+        let (lo, hi) = means
+            .iter()
+            .fold((f64::MAX, 0f64), |(lo, hi), &m| (lo.min(m), hi.max(m)));
+        (hi / lo, means)
+    };
+    let (before, means) = spread(Transform::V0010);
+    assert!(
+        before > 1.5,
+        "v0010 already treats the words alike: {means:?}"
+    );
+    let (after, means) = spread(Transform::V0011);
+    assert!(after < 1.1, "words treated apart: {means:?}");
+}
+
+/// A text page with `draw` above the text, each pixel the mean of 16 samples.
+fn drawing(draw: impl Fn(f64, f64) -> [u8; 3]) -> Img {
+    Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            return INK;
+        }
+        let mut sum = [0.0; 3];
+        for k in 0..16 {
+            let (dx, dy) = ((k % 4) as f64 / 4.0 + 0.125, (k / 4) as f64 / 4.0 + 0.125);
+            let c = draw(x as f64 + dx, y as f64 + dy);
+            (0..3).for_each(|q| sum[q] += c[q] as f64 / 16.0);
+        }
+        sum.map(|v: f64| v.round() as u8)
+    })
+}
+
+const BLUE: [u8; 3] = [102, 153, 247];
+
+/// A blue disc of radius 45 with a black outline `line` px wide.
+fn outlined_disc(line: f64) -> Img {
+    drawing(|x, y| match (x - 100.0).hypot(y - 75.0) {
+        r if r < 45.0 => BLUE,
+        r if r < 45.0 + line => [0, 0, 0],
+        _ => PAPER,
+    })
+}
+
+#[test]
+fn an_outline_round_a_coloured_fill_has_no_gaps() {
+    let img = outlined_disc(2.0);
+    let weakest = |t| {
+        let (out, _) = img.run_as(t);
+        assert!(out.lum(160, 10) < 0.01, "{t:?} page {:?}", out.at(160, 10));
+        (0..180)
+            .map(|k| {
+                let (s, c) = (k as f64 / 90.0 * std::f64::consts::PI).sin_cos();
+                (0..6)
+                    .map(|j| 44.5 + j as f64 * 0.5)
+                    .map(|r| out.lum((100.0 + r * c) as u32, (75.0 + r * s) as u32))
+                    .fold(0.0, f64::max)
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let before = weakest(Transform::V0011);
+    assert!(before < 0.1, "v0011 already draws it whole: {before}");
+    let after = weakest(Transform::V0012);
+    assert!(after > 0.2, "gap in the outline: {after}");
+}
+
+#[test]
+fn an_edge_between_two_colours_fades_from_one_to_the_other() {
+    let img = outlined_disc(3.0);
+    let worst = |t| {
+        let (out, _) = img.run_as(t);
+        let (fill, line) = (out.at(100, 75), out.at(146, 75));
+        assert!(line[0] > fill[0], "{t:?} line {line:?} fill {fill:?}");
+        img.pixels()
+            .filter(|&(x, y)| (x as f64 + 0.5 - 100.0).hypot(y as f64 + 0.5 - 75.0) < 46.5)
+            .map(|(x, y)| {
+                let share = 1.0 - img.at(x, y)[2] as f64 / BLUE[2] as f64;
+                (0..3)
+                    .map(|q| {
+                        let (a, b) = (fill[q] as f64, line[q] as f64);
+                        (out.at(x, y)[q] as f64 - a - share * (b - a)).abs()
+                    })
+                    .fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max)
+    };
+    let before = worst(Transform::V0011);
+    assert!(before > 30.0, "v0011 already fades: {before}");
+    let after = worst(Transform::V0012);
+    assert!(after < 8.0, "edge pixel off the fade by {after}");
+}
+
+#[test]
+fn a_dark_shape_beside_a_dimmed_one_has_no_bites() {
+    const HAIR: [u8; 3] = [80, 50, 40];
+    let img = Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            INK
+        } else if (60..68).contains(&x) && (40..110).contains(&y) {
+            HAIR
+        } else if (68..100).contains(&x) && (60..84).contains(&y) {
+            [200, 120, 80]
+        } else {
+            PAPER
+        }
+    });
+    let dark = |t| {
+        let (out, _) = img.run_as(t);
+        assert!(out.lum(62, 45) > 0.1, "{t:?} hair {:?}", out.at(62, 45));
+        img.pixels()
+            .filter(|&(x, y)| img.at(x, y) == HAIR && out.lum(x, y) < 0.05)
+            .count()
+    };
+    assert!(dark(Transform::V0011) > 0, "v0011 already has no bites");
+    assert_eq!(dark(Transform::V0012), 0, "dimmed pixels in the hair");
+}
+
+#[test]
+fn a_thin_axis_under_a_pale_fill_keeps_its_weight() {
+    const AXIS: [u8; 3] = [228, 227, 235];
+    const SOFT: [u8; 3] = [234, 234, 237];
+    let img = Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            return INK;
+        }
+        match (y, (40..280).contains(&x)) {
+            (60..66, true) => [136, 83, 255],
+            (66..76, true) => [230, 222, 250],
+            (76, true) => AXIS,
+            (77, true) => SOFT,
+            _ => PAPER,
+        }
+    });
+    let faintest = |t| {
+        let (out, _) = img.run_as(t);
+        let axis = out.at(160, 76)[0] as f64;
+        assert!(axis > 30.0, "{t:?} axis {axis}");
+        (44..276)
+            .map(|x| out.at(x, 77)[0] as f64 / axis)
+            .fold(f64::MAX, f64::min)
+    };
+    let before = faintest(Transform::V0011);
+    assert!(before < 0.6, "v0011 already keeps it: {before}");
+    let after = faintest(Transform::V0012);
+    assert!(after > 0.7, "axis faded to {after} of its weight");
+}
+
+#[test]
+fn a_mostly_dimmed_shape_has_no_inverted_specks() {
+    const HAIR: [u8; 3] = [80, 50, 40];
+    let img = Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            INK
+        } else if (60..63).contains(&x) && (40..110).contains(&y) {
+            HAIR
+        } else if (63..119).contains(&x) && (60..102).contains(&y) {
+            [200, 120, 80]
+        } else {
+            PAPER
+        }
+    });
+    let light = |t| {
+        let (out, _) = img.run_as(t);
+        assert!(out.lum(61, 80) < 0.05, "{t:?} hair {:?}", out.at(61, 80));
+        img.pixels()
+            .filter(|&(x, y)| img.at(x, y) == HAIR && out.lum(x, y) > 0.05)
+            .count()
+    };
+    assert!(light(Transform::V0011) > 0, "v0011 already has no specks");
+    assert_eq!(light(Transform::V0012), 0, "inverted pixels in the hair");
+}
+
+#[test]
+fn a_dark_part_of_a_dimmed_figure_is_dimmed_with_it() {
+    let img = Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            return INK;
+        }
+        match (x, y) {
+            (40..60, 30..100) => [40, 30, 30],
+            (60..140, 70..130) => [200, 120, 80],
+            _ => PAPER,
+        }
+    });
+    let lighter = |t| {
+        let (out, _) = img.run_as(t);
+        out.lum(50, 40) > img.lum(50, 40)
+    };
+    assert!(lighter(Transform::V0012), "v0012 already dims the hair");
+    assert!(!lighter(Transform::V0013), "hair lighter than it was");
 }

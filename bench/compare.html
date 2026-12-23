@@ -46,7 +46,7 @@
       location.search = q;
     };
   }
-  const transforms = (q.get("transform") || "textInvert,surfaces,v006,v0061,v008,v008grey,v0081,v009,v0010").split(",");
+  const transforms = (q.get("transform") || "textInvert,surfaces,v006,v0061,v008,v008grey,v0081,v009,v0010,v0011,v0012,v0013").split(",");
   const nameOf = (id) => TRANSFORMS.find((t) => t.id === id)?.name ?? id;
   document.getElementById("title").textContent = `Original → ${transforms.map(nameOf).join(" | ")}`;
   // ?before=<dir> adds a column from an older JS copy of the algorithm kept
