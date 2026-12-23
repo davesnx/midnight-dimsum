@@ -77,6 +77,8 @@ pub struct Rules {
     pub raise: Option<Raise>,
     /// Edges are judged by both of their sides ([`crate::edges`]).
     pub two_sided: bool,
+    /// An object that is mostly dimmed is dimmed whole (`v0013`).
+    pub joint: bool,
 }
 
 impl Rules {
@@ -85,6 +87,7 @@ impl Rules {
         flat: None,
         raise: None,
         two_sided: false,
+        joint: false,
     };
 
     pub fn on(self) -> bool {
@@ -98,6 +101,7 @@ impl Default for Rules {
             flat: Some(FlatShading::default()),
             raise: Some(Raise::default()),
             two_sided: false,
+            joint: false,
         }
     }
 }

@@ -74,10 +74,12 @@ pub enum Transform {
     V0011,
     /// v0.0.12: v0.0.11 with edges judged by both sides (`crate::edges`).
     V0012,
+    /// v0.0.13: v0.0.12 with mostly dimmed objects dimmed whole.
+    V0013,
 }
 
 impl Transform {
-    pub const ALL: [Transform; 23] = [
+    pub const ALL: [Transform; 24] = [
         Transform::None,
         Transform::CssBrightness,
         Transform::CssInvertHue,
@@ -101,6 +103,7 @@ impl Transform {
         Transform::V0010,
         Transform::V0011,
         Transform::V0012,
+        Transform::V0013,
     ];
 
     /// The id used by the bench.
@@ -129,6 +132,7 @@ impl Transform {
             Transform::V0010 => "v0010",
             Transform::V0011 => "v0011",
             Transform::V0012 => "v0012",
+            Transform::V0013 => "v0013",
         }
     }
 
@@ -150,6 +154,7 @@ impl Transform {
                     | Transform::V0010
                     | Transform::V0011
                     | Transform::V0012
+                    | Transform::V0013
             )
     }
 
@@ -392,6 +397,7 @@ pub fn run(t: Transform, p: &Planes, ctx: &Context, cache: Option<Cache<'_>>) ->
         Transform::V0010 => crate::pieces::v0010(p, ctx, cache()),
         Transform::V0011 => crate::pieces::v0011(p, ctx, cache()),
         Transform::V0012 => crate::edges::v0012(p, ctx, cache()),
+        Transform::V0013 => crate::edges::v0013(p, ctx, cache()),
     }
 }
 

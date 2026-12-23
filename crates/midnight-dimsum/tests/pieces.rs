@@ -1,5 +1,5 @@
-//! The `v0010`, `v0011` and `v0012` transforms on synthetic images, through the
-//! public API.
+//! The `v0010` to `v0013` transforms on synthetic images, through the public
+//! API.
 
 use midnight_dimsum::color::{DECODE, luminance};
 use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
@@ -675,4 +675,24 @@ fn a_mostly_dimmed_shape_has_no_inverted_specks() {
     };
     assert!(light(Transform::V0011) > 0, "v0011 already has no specks");
     assert_eq!(light(Transform::V0012), 0, "inverted pixels in the hair");
+}
+
+#[test]
+fn a_dark_part_of_a_dimmed_figure_is_dimmed_with_it() {
+    let img = Img::new(320, 240, |x, y| {
+        if is_text(x, y, 0, 320, 140, 240) {
+            return INK;
+        }
+        match (x, y) {
+            (40..60, 30..100) => [40, 30, 30],
+            (60..140, 70..130) => [200, 120, 80],
+            _ => PAPER,
+        }
+    });
+    let lighter = |t| {
+        let (out, _) = img.run_as(t);
+        out.lum(50, 40) > img.lum(50, 40)
+    };
+    assert!(lighter(Transform::V0012), "v0012 already dims the hair");
+    assert!(!lighter(Transform::V0013), "hair lighter than it was");
 }

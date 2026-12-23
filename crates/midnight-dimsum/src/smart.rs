@@ -22,7 +22,7 @@ use crate::contrast_invert::Inverter;
 use crate::edges::{blend, is_line, settle};
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
-use crate::mask::{Lab, box_blur, erode, lab_planes, mask_size, neighbours};
+use crate::mask::{Lab, box_blur, dilate, erode, lab_planes, mask_size, neighbours};
 use crate::pieces::{
     Bodies, Followed, bodies, follow_paper, kept_joins, one_treatment, pictures, text_lines,
 };
@@ -100,6 +100,9 @@ const GAP_WIDTH: f64 = 0.75;
 const SOLID: f64 = 0.9;
 /// Steps out of a piece to a pixel past its soft edge.
 const PAST_EDGE: usize = UNMIX_RADIUS + 2;
+
+/// Share of an object that is dimmed from which all of it is (see `whole`).
+const WHOLE: f64 = 2.0 / 3.0;
 
 const NONE: u32 = u32::MAX;
 
@@ -971,7 +974,7 @@ pub fn smart_with(
     let mut eff = c.clone();
     let mut rim = None;
     loop {
-        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h, rules.two_sided);
+        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h, rules);
         let mut inv = Planes::default();
         inv.reset_like(p);
         let mut weight = vec![0f32; n];
@@ -1498,8 +1501,9 @@ fn held(s: &Fill, t: &Fill, closed: bool, out_s: f64, out_t: f64) -> f64 {
 /// Content within half of [`INK_STEP`] of a dimmed flat coloured fill
 /// that its stroke touches is part of that drawing and dimmed with it (a
 /// thin bar on the axis of wide bars); a stroke the inverted surface alone
-/// surrounds (coloured text) is not. With `two_sided`, [`settle`] corrects
-/// the result.
+/// surrounds (coloured text) is not. With `joint`, the shapes of a mostly
+/// dimmed object are dimmed too ([`whole`]); with `two_sided`, [`settle`]
+/// corrects the result.
 #[allow(clippy::too_many_arguments)]
 fn labels(
     c: &Confidence,
@@ -1509,7 +1513,7 @@ fn labels(
     lab: &Lab,
     w: usize,
     h: usize,
-    two_sided: bool,
+    rules: Rules,
 ) -> (Vec<u32>, Vec<bool>) {
     let (sw, sh) = (c.width, c.height);
     let inv_cell: Vec<u32> = c
@@ -1523,6 +1527,11 @@ fn labels(
             }
         })
         .collect();
+    let joined = if rules.joint {
+        whole(c, &inv_cell, cell, lab)
+    } else {
+        Vec::new()
+    };
     let near = |k: usize| {
         let (x, y) = (k % sw, k / sw);
         let mut other = None;
@@ -1552,7 +1561,9 @@ fn labels(
     for i in 0..w * h {
         let k = cell[i];
         label[i] = inv_cell[k];
-        if label[i] != NONE && c.kind[k] == Kind::Content && sibling(i, k) {
+        let off = |i: usize| dist(colour(lab, i), paper_at(c, k)) > INK_STEP / 2.0;
+        let dimmed = sibling(i, k) || !joined.is_empty() && joined[k] && off(i);
+        if label[i] != NONE && c.kind[k] == Kind::Content && dimmed {
             label[i] = NONE;
             continue;
         }
@@ -1572,7 +1583,7 @@ fn labels(
             moved.push(i);
         }
     }
-    if two_sided {
+    if rules.two_sided {
         settle(lab, w, &moved, &mut label, &mut ink);
         for i in 0..w * h {
             let edge = label[i] != NONE && !ink[i] && c.kind[cell[i]] == Kind::Content;
@@ -1580,6 +1591,55 @@ fn labels(
         }
     }
     (label, ink)
+}
+
+/// Per cell, whether its marks are dimmed with their object though their
+/// surface is inverted (`inv_cell`, `u32::MAX` for a dimmed cell). An object
+/// is made of touching dimmed cells and thick marks: the cells off the
+/// inverted surfaces, beyond half of [`INK_STEP`] from the local paper, that
+/// an erosion by [`THIN`] leaves (no line or letter). A shape is made of
+/// the marks within [`THIN`] of one that has only marks of its own colour
+/// (within half of [`INK_STEP`]) that near: no hatching, nor digits on a
+/// bar. Of an object that is at least [`WHOLE`] dimmed, the shapes are
+/// dimmed too, and the cells within twice [`THIN`] of them: their edges and
+/// their thin ends.
+fn whole(c: &Confidence, inv_cell: &[u32], cell: &[usize], lab: &Lab) -> Vec<bool> {
+    let (w, h) = (c.width, c.height);
+    let mut at = vec![0usize; w * h];
+    cell.iter().enumerate().for_each(|(i, &k)| at[k] = i);
+    let off = |k: usize| dist(colour(lab, at[k]), paper_at(c, k)) > INK_STEP / 2.0;
+    let mark: Vec<bool> = (0..w * h)
+        .map(|k| inv_cell[k] != NONE && c.kind[k] != Kind::Surface && off(k))
+        .collect();
+    let around = |k: usize| {
+        let (x, y) = (k % w, k / w);
+        let inner = x >= THIN && y >= THIN && x + THIN < w && y + THIN < h;
+        let rows = if inner { y - THIN..y + THIN + 1 } else { 0..0 };
+        rows.flat_map(move |yy| (x - THIN..x + THIN + 1).map(move |xx| yy * w + xx))
+    };
+    let alike = |k: usize, j: usize| {
+        mark[j] && dist(colour(lab, at[j]), colour(lab, at[k])) <= INK_STEP / 2.0
+    };
+    let mut core = vec![0u8; w * h];
+    for k in (0..w * h).filter(|&k| mark[k]) {
+        core[k] = u8::from(around(k).count() > 0 && around(k).all(|j| alike(k, j)));
+    }
+    let shape = dilate(&core, w, h, THIN);
+    let shape = |k: usize| shape[k] != 0 && mark[k];
+    let marks: Vec<u8> = mark.iter().map(|&m| u8::from(m)).collect();
+    let thick = dilate(&erode(&marks, w, h, THIN), w, h, THIN);
+    let thick = |k: usize| thick[k] != 0 && mark[k];
+    let part = |k: usize| inv_cell[k] == NONE || thick(k);
+    let mut joined = vec![0u8; w * h];
+    for object in crate::surfaces::components(w, h, part, |_, _| true) {
+        let lit = object.iter().filter(|&&k| thick(k as usize)).count();
+        if lit > 0 && (object.len() - lit) as f64 >= WHOLE * object.len() as f64 {
+            let shapes = object.iter().filter(|&&k| shape(k as usize));
+            shapes.for_each(|&k| joined[k as usize] = 1);
+        }
+    }
+    let near = dilate(&joined, w, h, 2 * THIN);
+    near.into_iter().map(|v| v != 0).collect()
 }
 
 fn paper_at(c: &Confidence, k: usize) -> [f64; 3] {

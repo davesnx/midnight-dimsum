@@ -36,6 +36,27 @@ pub fn v0012(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     smart_with(p, ctx, cache, Layer::Oklab, rules, &c)
 }
 
+/// White level of an image that is (almost) all light under `v0013`, as a
+/// brightness() factor; no dimmed image is brighter on average than white
+/// at this level.
+const WHITE_MOSTLY: f64 = 0.3;
+
+/// The `v0013` transform: `v0012`, an object that is mostly dimmed is
+/// dimmed whole (`Rules::joint`), and light images are dimmed further
+/// ([`WHITE_MOSTLY`]).
+pub fn v0013(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
+    let c = crate::pieces::layer_one(p, cache.img, true);
+    let rules = Rules {
+        two_sided: true,
+        joint: true,
+        ..Rules::OFF
+    };
+    let mut ctx = *ctx;
+    ctx.settings.white_mostly = WHITE_MOSTLY;
+    ctx.max_mean = ctx.max_mean.min(srgb_to_linear(WHITE_MOSTLY));
+    smart_with(p, &ctx, cache, Layer::Oklab, rules, &c)
+}
+
 fn same(lab: &Lab, i: usize, j: usize) -> bool {
     dist(colour(lab, i), colour(lab, j)) <= 2.0 * SMOOTH
 }
