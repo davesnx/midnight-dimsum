@@ -472,6 +472,37 @@ fn line_into_photo(gap: u32) -> (Img, (u32, u32, u32, u32)) {
 }
 
 #[test]
+fn a_line_across_a_fade_keeps_its_contrast() {
+    let img = Img::new(320, 200, |x, y| {
+        if (40..280).contains(&x) && (60..74).contains(&y) && (x - 40) % 12 < 10 {
+            let glyph = letter(if (x - 40) % 24 < 12 { 'E' } else { 'T' });
+            if glyph[(y as usize - 60) / 2].as_bytes()[((x - 40) % 12 / 2) as usize] == b'#' {
+                return INK;
+            }
+        }
+        if x >= 170 && y >= 66 {
+            let v = 210 - (3 * (y - 66)).min(155) as u8;
+            [v, v + 5, v + 10]
+        } else if is_text(x, y, 0, 160, 85, 200) {
+            INK
+        } else {
+            PAPER
+        }
+    });
+    let (out, _) = img.run_as(Transform::V0013);
+    for y in 60..74 {
+        for x in 40..278 {
+            let v = out.at(x, y)[1];
+            if img.at(x, y) == INK {
+                assert!(v > 100, "ink at {x},{y}: {v}");
+            } else {
+                assert!(v < 60, "paper at {x},{y}: {v}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_page_line_does_not_reach_into_a_photo() {
     let (img, (x0, y0, x1, y1)) = line_into_photo(2);
     let (before, _) = img.run_as(Transform::V0010);

@@ -1067,7 +1067,15 @@ pub fn smart_with(
             invert.clone_from(&decided);
             continue;
         }
-        for i in one_treatment(&eff, &invert, &cell, lab, w, &mut label, &mut ink) {
+        for i in one_treatment(
+            &eff,
+            &invert,
+            &cell,
+            lab,
+            w,
+            (&mut label, &mut ink),
+            rules.joint,
+        ) {
             let rgb = inverted(i, paper_at(&eff, cell[i]), ink[i]);
             (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
         }

@@ -444,16 +444,17 @@ pub fn v0011(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
 /// left as it is when its box holds a photo pixel, or a whole patch of a
 /// surface that `invert` dims: a swatch, an icon's fill or the body of a
 /// bold letter, which would keep its treatment while its outline changes.
-/// Returns the pixels whose label or ink changes: the glyph pixels in the
-/// band, which become ink, and the dimmed content next to them in the band.
+/// With `joint`, dark lettering on one inverted surface can carry pale
+/// paper across a fade, including pale patches inside letters. Returns
+/// the pixels to invert again.
 pub(crate) fn one_treatment(
     c: &Confidence,
     invert: &[bool],
     cell: &[usize],
     lab: &Lab,
     w: usize,
-    label: &mut [u32],
-    ink: &mut [bool],
+    (label, ink): (&mut [u32], &mut [bool]),
+    joint: bool,
 ) -> Vec<usize> {
     if c.line.is_empty() {
         return Vec::new();
@@ -523,7 +524,7 @@ pub(crate) fn one_treatment(
         let holds = patches
             .iter()
             .any(|p| p.0 >= b.0 && p.1 >= b.1 && p.2 <= b.2 && p.3 <= b.3);
-        if photo || holds {
+        if photo {
             continue;
         }
         let mut tops: Vec<usize> = members.iter().map(|&g| boxes[g].1).collect();
@@ -539,7 +540,41 @@ pub(crate) fn one_treatment(
         let all: Vec<usize> = banded.iter().flatten().copied().collect();
         let s = c.line_host[c.line[glyphs[members[0]][0] as usize] as usize];
         let anchored = s != NONE && invert[s as usize] && all.iter().any(|&i| label[i] == s);
-        if !anchored || all.iter().all(|&i| label[i] != NONE) {
+        if joint {
+            let h = n / w;
+            let pad = (b.3 - b.1).div_ceil(3);
+            let extent = |lo: usize, hi: usize, small: usize, full: usize| {
+                (lo.saturating_sub(pad) * full).div_ceil(small)
+                    ..((hi + 1 + pad).min(small) * full).div_ceil(small)
+            };
+            let xs = extent(b.0, b.2, sw, w);
+            let ys = extent(b.1, b.3, sh, h);
+            let area = ys.flat_map(|y| xs.clone().map(move |x| y * w + x));
+            let pale = |i| colour(lab, i)[0] >= PAPER + INK_STEP;
+            let dark = |g: &[usize]| {
+                g.iter().filter(|&&i| colour(lab, i)[0] < PAPER).count() > g.len() / 2
+            };
+            let Some(t) = all.iter().map(|&i| label[i]).find(|&t| t != NONE) else {
+                continue;
+            };
+            if area
+                .clone()
+                .any(|i| label[i] == NONE && inside(i) && pale(i))
+                && area.clone().all(|i| {
+                    c.kind[cell[i]] != Kind::Photo
+                        && (label[i] == NONE || label[i] == t)
+                        && (!dimmed_surface(cell[i]) || paper(i)[0] >= PAPER + INK_STEP)
+                })
+                && banded.iter().all(|g| dark(g))
+            {
+                for i in area {
+                    (label[i], ink[i]) = (t, !pale(i));
+                    moved.push(i);
+                }
+                continue;
+            }
+        }
+        if holds || !anchored || all.iter().all(|&i| label[i] != NONE) {
             continue;
         }
         let on: Vec<usize> = all.iter().copied().filter(|&i| label[i] == s).collect();
