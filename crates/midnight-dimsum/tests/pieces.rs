@@ -485,6 +485,47 @@ fn a_page_line_does_not_reach_into_a_photo() {
 }
 
 #[test]
+fn a_faint_seam_in_the_paper_does_not_split_a_caption() {
+    let words = [("NO", 20, 40), ("TRACK", 58, 40), ("NO", 142, 40)];
+    let caption = outlined(240, 200, &words, 2.6);
+    let img = Img::new(240, 200, |x, y| {
+        let c = caption.at(x, y);
+        if x == 53 { c.map(|v| v - 5) } else { c }
+    });
+    let (out, _) = img.run_as(Transform::V0013);
+    for (word, left, _) in words {
+        let right = left + (6.0 * word.len() as f64 * 2.6) as u32;
+        let fill: Vec<_> = img
+            .pixels()
+            .filter(|&(x, y)| (left..right).contains(&x) && img.at(x, y) == [226, 60, 120])
+            .map(|(x, y)| out.lum(x, y))
+            .collect();
+        let mean = fill.iter().sum::<f64>() / fill.len() as f64;
+        assert!(mean > 0.1, "{word} at {left}: {mean}");
+    }
+}
+
+#[test]
+fn aligned_photo_icons_across_a_faint_seam_stay_dimmed() {
+    let px = photo(12, 12, 3);
+    let icons =
+        |x: u32, y: u32| (20..71).contains(&x) && (x - 20) % 17 < 12 && (40..52).contains(&y);
+    let img = Img::new(240, 160, |x, y| {
+        if icons(x, y) {
+            px[((y - 40) * 12 + (x - 20) % 17) as usize]
+        } else if is_text(x, y, 80, 240, 0, 160) {
+            INK
+        } else if x == 34 {
+            [250; 3]
+        } else {
+            PAPER
+        }
+    });
+    let (out, _) = img.run_as(Transform::V0013);
+    assert_dimmed(&img, &out, icons);
+}
+
+#[test]
 fn an_outlined_caption_gets_one_treatment() {
     let words = [
         ("NO", 20, 40),

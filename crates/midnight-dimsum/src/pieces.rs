@@ -244,7 +244,8 @@ pub const LINE: usize = 3;
 /// inks are within half of [`INK_STEP`], and no `photo` pixel lies between
 /// them in their shared rows. A body on the image border, or higher than an eighth of its short
 /// side, is on no line, and a picture on no line is `photo` too. A line has
-/// [`LINE`] bodies or more. Line ids mark only the pixels of a body's own
+/// [`LINE`] bodies or more, including a glyph or a body at least twice as
+/// wide as it is high. Line ids mark only the pixels of a body's own
 /// piece (`of_piece`, per pixel). Also returns per line its pieces. A
 /// picture on a line whose pieces all have one host in `paper` (`u32::MAX`
 /// for a piece on more than one paper) is lettering: it is no longer a
@@ -327,7 +328,16 @@ pub(crate) fn text_lines(
     }
     let mut line = vec![NONE; w * h];
     let mut pieces = Vec::new();
-    let lines: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() >= LINE).collect();
+    let lines: Vec<Vec<usize>> = groups
+        .into_values()
+        .filter(|g| {
+            g.len() >= LINE
+                && g.iter().any(|&i| {
+                    let m = body(&members[i]);
+                    !m.picture || m.x.1 - m.x.0 + 1 >= 2 * (m.y.1 - m.y.0 + 1)
+                })
+        })
+        .collect();
     for (id, group) in lines.into_iter().enumerate() {
         let mut of: Vec<usize> = group.iter().map(|&i| members[i].0).collect();
         of.sort_unstable();

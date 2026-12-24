@@ -542,7 +542,7 @@ pub(crate) fn classify(
                 })
             });
             if !other {
-                one_paper[k] = *host;
+                one_paper[k] = find(&mut parent, *host);
             }
         }
         let mut of_piece = vec![NONE; n];
