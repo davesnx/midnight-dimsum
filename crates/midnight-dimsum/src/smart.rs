@@ -1093,6 +1093,40 @@ pub fn smart_with(
                     .any(|t| !invert[*t as usize] && like(t))
         };
         let fills = flat_shapes(&eff, &mut label, &cell, &papers, lab, w, dims);
+        if rules.joint {
+            let mut seen = vec![NONE; n];
+            let dark = |i: usize| {
+                cache.img.data()[4 * i + 3] >= 128 && dist(colour(lab, i), [0.0; 3]) <= INK_STEP
+            };
+            for i in 0..n {
+                if seen[i] != NONE || label[i] == NONE || !dark(i) {
+                    continue;
+                }
+                let tip = flood(i, i as u32, &mut seen, w, |j| label[j] != NONE && dark(j));
+                let solid = |&a: &usize| {
+                    [(1, 0), (0, 1), (1, 1)]
+                        .into_iter()
+                        .all(|side| along(a, side, 1, w, n).is_some_and(|b| seen[b] == i as u32))
+                };
+                if tip.len() > PAST_EDGE * PAST_EDGE || tip.iter().any(solid) {
+                    continue;
+                }
+                let joins = |&a: &usize| {
+                    neighbours(a, w, n)
+                        .into_iter()
+                        .any(|(inside, b)| inside && label[b] == NONE && dark(b))
+                };
+                let continues = |&a: &usize| {
+                    [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+                        .into_iter()
+                        .filter_map(|side| along(a, side, 1, w, n))
+                        .any(|b| seen[b] != i as u32 && label[b] != NONE && dark(b))
+                };
+                if tip.iter().any(joins) && !tip.iter().any(continues) {
+                    tip.into_iter().for_each(|a| label[a] = NONE);
+                }
+            }
+        }
         let mut out = dimmed;
         let mut share = 0f64;
         for i in (0..n).filter(|&i| label[i] != NONE) {
@@ -1103,6 +1137,8 @@ pub fn smart_with(
             }
             share += 1.0;
         }
+        let mask = (&eff, cell.as_slice());
+        let joint = rules.joint;
         let out = if rules.on() {
             let pan = panels(&eff, &invert);
             let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
@@ -1123,13 +1159,13 @@ pub fn smart_with(
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
             let paper_out = |i: usize| fit(surface_out(paper_of(i)), i, Some(paper_of(i)));
-            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
+            unmix(cache.img, &out, &label, mask, &papers, joint, paper_out)
         } else {
             let paper_out = |i: usize| surface_out(paper_of(i));
-            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
+            unmix(cache.img, &out, &label, mask, &papers, joint, paper_out)
         };
         let out = if rules.two_sided {
-            blend(cache.img, lab, &out, &label)
+            blend(cache.img, lab, &out, &label, joint)
         } else {
             out
         };
@@ -1163,9 +1199,9 @@ fn unmix(
     img: Rgba<'_>,
     out: &Planes,
     label: &[u32],
-    c: &Confidence,
-    cell: &[usize],
+    (c, cell): (&Confidence, &[usize]),
     papers: &[usize],
+    joint: bool,
     paper_out: impl Fn(usize) -> [f64; 3],
 ) -> Planes {
     let (w, h) = (out.width as usize, out.height as usize);
@@ -1202,22 +1238,28 @@ fn unmix(
         let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
         let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
         let mut best: Option<(usize, f64)> = None;
-        let mut reach = norm(di);
+        let distance = norm(di);
+        let mut reach = f64::NEG_INFINITY;
+        let tol = UNMIX_TOLERANCE as f64;
         for j in near() {
-            if img.data()[4 * j + 3] < 128 {
+            let other = joint && label[j] != label[i];
+            if img.data()[4 * j + 3] < 128 || (other && label[j] != NONE) {
                 continue;
             }
             let sj = srgb(j);
             let dj: [f64; 3] = [0, 1, 2].map(|q| sj[q] - paper_in[q]);
             let nj = norm(dj);
-            if nj <= reach {
+            if nj <= distance {
+                continue;
+            }
+            let score = nj.sqrt() - if other { 2.0 * tol } else { 0.0 };
+            if score <= reach {
                 continue;
             }
             let f = (0..3).map(|q| di[q] * dj[q]).sum::<f64>() / nj;
-            let tol = UNMIX_TOLERANCE as f64;
             if (0.0..=1.0).contains(&f) && (0..3).all(|q| (di[q] - f * dj[q]).abs() <= tol) {
                 best = Some((j, f));
-                reach = nj;
+                reach = score;
             }
         }
         if let Some((j, f)) = best {
