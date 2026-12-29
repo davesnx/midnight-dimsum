@@ -4,8 +4,15 @@
 //! metrics), this is the small API a host needs: set the page, set a few
 //! settings, process RGBA8 in place. `packages/midnight-dimsum/` wraps it.
 
-use midnight_dimsum::{Note, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
 use wasm_bindgen::prelude::*;
+
+#[cfg(feature = "image")]
+#[wasm_bindgen(getter_with_clone)]
+pub struct ImageFailure {
+    pub tag: String,
+    pub message: String,
+}
 
 /// One per thread or worker. Keeps its scratch buffers between images.
 #[wasm_bindgen]
@@ -17,34 +24,29 @@ pub struct Engine {
 
 /// What [`Engine::dim`] did to one image.
 #[wasm_bindgen]
-pub struct Info {
-    gain: Option<f64>,
-    text_zone: Option<f64>,
-    light_share: Option<f64>,
-    level: Option<f64>,
-}
+pub struct Info(midnight_dimsum::Info);
 
 #[wasm_bindgen]
 impl Info {
     /// Linear gain applied to the photo part, if any.
     #[wasm_bindgen(getter)]
     pub fn gain(&self) -> Option<f64> {
-        self.gain
+        self.0.gain
     }
     /// Share of the image inverted as a text zone (textInvert), if it is a page.
     #[wasm_bindgen(getter, js_name = textZone)]
     pub fn text_zone(&self) -> Option<f64> {
-        self.text_zone
+        self.0.text_zone
     }
     /// Share of light pixels (textInvert).
     #[wasm_bindgen(getter, js_name = lightShare)]
     pub fn light_share(&self) -> Option<f64> {
-        self.light_share
+        self.0.light_share
     }
     /// White level used, as a CSS brightness() factor (textInvert).
     #[wasm_bindgen(getter)]
     pub fn level(&self) -> Option<f64> {
-        self.level
+        self.0.level
     }
 }
 
@@ -92,6 +94,25 @@ impl Engine {
         self.settings.red_filter = on;
     }
 
+    #[cfg(feature = "image")]
+    pub fn image(&self, bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+        use midnight_dimsum::Error;
+        midnight_dimsum::image(bytes, &self.settings).map_err(|e| {
+            let tag = match e {
+                Error::UnsupportedFormat => "UnsupportedFormat",
+                Error::Decode(_) => "DecodeError",
+                Error::Encode(_) => "EncodeError",
+                Error::ImageTooLarge => "ImageTooLarge",
+                _ => return JsError::new(&e.to_string()).into(),
+            };
+            ImageFailure {
+                tag: tag.into(),
+                message: e.to_string(),
+            }
+            .into()
+        })
+    }
+
     /// Transforms `data` (RGBA8, `width * height * 4` bytes) in place.
     /// `transform` is a transform id; "textInvert" is the algorithm.
     pub fn dim(
@@ -107,23 +128,9 @@ impl Engine {
         self.input.extend_from_slice(data);
         let img =
             Rgba::new(width, height, &self.input).map_err(|e| JsError::new(&e.to_string()))?;
-        let mut job = midnight_dimsum::Job::new(img, &self.settings, &mut self.scratch);
+        let mut job = Job::new(img, &self.settings, &mut self.scratch);
         let o = job.dim(t, data).map_err(|e| JsError::new(&e.to_string()))?;
-        let (text_zone, light_share, level) = match o.note {
-            Some(Note::TextInvert {
-                text_zone,
-                light_share,
-                level,
-                ..
-            }) => (text_zone, Some(light_share), Some(level)),
-            _ => (None, None, None),
-        };
-        Ok(Info {
-            gain: o.gain,
-            text_zone,
-            light_share,
-            level,
-        })
+        Ok(Info(o.into()))
     }
 }
 

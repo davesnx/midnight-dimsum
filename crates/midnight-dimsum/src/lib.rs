@@ -5,12 +5,12 @@
 //! Maths runs in f64 with f32 planes, like the JS did, which is why some
 //! helpers mirror JS semantics (`js_round`, `to_fixed`).
 //!
-//! ```ignore
-//! let mut scratch = midnight_dimsum::Scratch::new();          // once per thread, reused
-//! let img = midnight_dimsum::Rgba::new(w, h, &pixels)?;
-//! let mut job = midnight_dimsum::Job::new(img, &settings, &mut scratch);
-//! let features = job.analyse();                    // optional
-//! let outcome = job.dim(Transform::TextInvert, &mut out)?;
+//! ```
+//! use midnight_dimsum::{pixels, Settings};
+//! let data = vec![255; 64 * 64 * 4];
+//! let output = pixels(&data, 64, 64, &Settings::default())?;
+//! assert!(output.data[0] < data[0]);
+//! # Ok::<(), midnight_dimsum::Error>(())
 //! ```
 //!
 //! A [`Job`] decodes the image once and caches the OKLab planes and the page
@@ -64,6 +64,14 @@ use context::Context;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
+    #[cfg(feature = "image")]
+    UnsupportedFormat,
+    #[cfg(feature = "image")]
+    Decode(String),
+    #[cfg(feature = "image")]
+    Encode(String),
+    #[cfg(feature = "image")]
+    ImageTooLarge,
     InvalidBrightness,
     /// Width or height is zero, or `width * height * 4` overflows.
     BadDimensions {
@@ -81,6 +89,12 @@ pub enum Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            #[cfg(feature = "image")]
+            Error::UnsupportedFormat => f.write_str("expected PNG, JPEG or WebP"),
+            #[cfg(feature = "image")]
+            Error::Decode(message) | Error::Encode(message) => f.write_str(message),
+            #[cfg(feature = "image")]
+            Error::ImageTooLarge => f.write_str("image exceeds 16 MiB or 4194304 pixels"),
             Error::InvalidBrightness => write!(f, "brightness must be between 0 and 1"),
             Error::BadDimensions { width, height } => write!(f, "bad dimensions {width}x{height}"),
             Error::BadLength { what, needed, got } => {
@@ -93,6 +107,96 @@ impl core::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T> = core::result::Result<T, Error>;
+
+#[derive(Debug)]
+pub struct ProcessedImage {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+    pub info: Info,
+}
+
+#[derive(Debug, Default)]
+pub struct Info {
+    pub gain: Option<f64>,
+    pub text_zone: Option<f64>,
+    pub light_share: Option<f64>,
+    pub level: Option<f64>,
+}
+
+impl From<Outcome> for Info {
+    fn from(outcome: Outcome) -> Self {
+        let mut info = Info {
+            gain: outcome.gain,
+            ..Info::default()
+        };
+        if let Some(Note::TextInvert {
+            text_zone,
+            light_share,
+            level,
+            ..
+        }) = outcome.note
+        {
+            info.text_zone = text_zone;
+            info.light_share = Some(light_share);
+            info.level = Some(level);
+        }
+        info
+    }
+}
+
+pub fn pixels(data: &[u8], width: u32, height: u32, settings: &Settings) -> Result<ProcessedImage> {
+    let input = Rgba::new(width, height, data)?;
+    let mut data = vec![0; data.len()];
+    let info = Job::new(input, settings, &mut Scratch::new())
+        .dim(Transform::TextInvert, &mut data)?
+        .into();
+    Ok(ProcessedImage {
+        width,
+        height,
+        data,
+        info,
+    })
+}
+
+#[cfg(feature = "image")]
+pub fn image(bytes: &[u8], settings: &Settings) -> Result<Vec<u8>> {
+    use ::image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader};
+
+    if bytes.len() > 16 * 1024 * 1024 {
+        return Err(Error::ImageTooLarge);
+    }
+    let format = ::image::guess_format(bytes).map_err(|_| Error::UnsupportedFormat)?;
+    if !matches!(
+        format,
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP
+    ) {
+        return Err(Error::UnsupportedFormat);
+    }
+    let reader = ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let decode = |e: ::image::ImageError| Error::Decode(e.to_string());
+    let mut decoder = reader.into_decoder().map_err(decode)?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) > 4_194_304 {
+        return Err(Error::ImageTooLarge);
+    }
+    let orientation = decoder.orientation().map_err(decode)?;
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(decode)?;
+    decoded.apply_orientation(orientation);
+    let rgba = decoded.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    let output = pixels(&rgba, width, height, settings)?;
+    let mut png = Vec::new();
+    ::image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            &output.data,
+            width,
+            height,
+            ::image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| Error::Encode(e.to_string()))?;
+    Ok(png)
+}
 
 /// What [`Job::dim`] did.
 #[derive(Debug, Clone, PartialEq)]

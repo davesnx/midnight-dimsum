@@ -11,12 +11,11 @@ cargo new dim-example
 cd dim-example
 ```
 
-Add these lines under `[dependencies]` in `dim-example/Cargo.toml`.
-The local crate processes pixels. `image` reads and writes files.
+Add this line under `[dependencies]` in `dim-example/Cargo.toml`.
+Enable `image` to decode PNG, JPEG and WebP and encode PNG.
 
 ```toml
-midnight-dimsum = { path = "../midnight-dimsum/crates/midnight-dimsum" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+midnight-dimsum = { path = "../midnight-dimsum/crates/midnight-dimsum", features = ["image"] }
 ```
 
 ## How to use
@@ -25,23 +24,17 @@ Put a screenshot named `input.png` in `dim-example` and replace `src/main.rs`
 with the following. For a JPEG, change the input filename.
 
 ```rust
-use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{self as dimsum, Rgb8, Settings};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let pixels = image::open("input.png")?.into_rgba8();
-    let (width, height) = pixels.dimensions();
-    let input = Rgba::new(width, height, pixels.as_raw())?;
-    let settings = Settings {
+    let input = std::fs::read("input.png")?;
+    let options = Settings {
         background: Rgb8([0x14; 3]),
         text: Rgb8([0xb1, 0xb0, 0xb0]),
         brightness: 0.8,
         ..Settings::default()
     };
-    let mut scratch = Scratch::new();
-    let mut job = Job::new(input, &settings, &mut scratch);
-    let mut output = vec![0; pixels.as_raw().len()];
-    job.dim(Transform::TextInvert, &mut output)?;
-    image::save_buffer("dimmed.png", &output, width, height, image::ColorType::Rgba8)?;
+    std::fs::write("dimmed.png", dimsum::image(&input, &options)?)?;
     Ok(())
 }
 ```
@@ -50,11 +43,22 @@ Run `cargo run --release` from `dim-example`. Open `dimmed.png` and compare
 it with `input.png`. The dimensions should match, with a darker page and
 readable text.
 
-`into_rgba8()` decodes the image into rows of red, green, blue and straight
-alpha bytes. If you already have decoded pixels, pass them to `Rgba::new`
-in that order, top row first, without padding. Both buffers must be exactly
-`width * height * 4` bytes. `dim` writes to `output` and leaves the
-input intact.
+`dimsum::image` accepts up to 16 MiB and 4,194,304 pixels and applies EXIF orientation.
+Set `red_filter: true` in `Settings` when the display uses a red filter.
+
+## Dim raw pixels
+
+If you already have decoded pixels, omit the `image` feature. Pass exactly
+`width * height * 4` bytes in red, green, blue, straight alpha order,
+top row first, without padding.
+
+```rust
+let result = dimsum::pixels(&data, width, height, &options)?;
+assert_eq!(result.data.len(), data.len());
+```
+
+`ProcessedImage` contains the new `data`, original `width` and `height`,
+and diagnostic `info`. Both functions return `Result` and leave input intact.
 
 Use your page background for `background` and body text colour for `text`. For a
 feed, reuse one `Scratch` per worker and create a new `Job` for each image.
