@@ -1,0 +1,47 @@
+[
+  {
+    "id": "synth-hue-sweep",
+    "file": "synth-hue-sweep.png",
+    "source": "synthetic",
+    "hint": "hue across, lightness down: every colour",
+    "title": "hue across, lightness down: every colour",
+    "url": null,
+    "page": null
+  },
+  {
+    "id": "synth-random-blocks",
+    "file": "synth-random-blocks.png",
+    "source": "synthetic",
+    "hint": "random colour per 24 px block",
+    "title": "random colour per 24 px block",
+    "url": null,
+    "page": null
+  },
+  {
+    "id": "synth-random-pixels",
+    "file": "synth-random-pixels.png",
+    "source": "synthetic",
+    "hint": "random colour per pixel",
+    "title": "random colour per pixel",
+    "url": null,
+    "page": null
+  },
+  {
+    "id": "synth-saturated-bars",
+    "file": "synth-saturated-bars.png",
+    "source": "synthetic",
+    "hint": "fully saturated colour bars",
+    "title": "fully saturated colour bars",
+    "url": null,
+    "page": null
+  },
+  {
+    "id": "synth-warped-stripes",
+    "file": "synth-warped-stripes.png",
+    "source": "synthetic",
+    "hint": "sine-warped hue stripes with noise",
+    "title": "sine-warped hue stripes with noise",
+    "url": null,
+    "page": null
+  }
+]

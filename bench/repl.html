@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight Dimsum 0.1.0 · Layer REPL</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<style>
+#bar a { color: #83d2d8; }
+#bar select { max-width: 145px; }
+#layers.on {
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px; max-width: 1440px;
+  margin: auto; font-variant-numeric: tabular-nums; accent-color: #60bbc2;
+}
+#layers :is(button, select, summary) { cursor: pointer; min-height: 32px; }
+#layers :focus-visible { outline: 2px solid #60bbc2; outline-offset: 2px; }
+#layers button.on { color: #83d2d8; border-color: #539da3; background: #102325; }
+#layers :disabled { opacity: .55; cursor: default; }
+#layers .strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#layers .workbench { padding: 20px; min-width: 0; }
+#preset { flex: 1; }
+#layers .key { display:inline-block; width: .8em; height: .8em; margin: 0 4px 0 10px; border: 1px solid #ffffff38; }
+#caption { min-height: 2.8em; }
+#layers .note { font-size: 12px; margin-bottom: 16px; }
+#layers #passes { gap: 4px; }
+#layers #passes button { padding: 4px 7px; }
+#layers #passes [data-pass=none] { color: #e6b77d; }
+#count, #layers p, #progress { color: #a2afb9; margin: 6px 0; }
+#sample { flex: 1; min-width: 100px; }
+#passes { margin: 18px 0 8px; }
+#zoom, #reset { margin-left: auto; }
+#preview {
+  display: flex; overflow: auto; height: clamp(260px, 48vh, 700px);
+  border-block: 1px solid var(--line); scrollbar-color: var(--line) transparent;
+}
+#preview canvas { margin: auto; flex: none; image-rendering: pixelated; }
+#preview.fit canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+#layers aside { border-left: 1px solid var(--line); padding: 20px; min-width: 0; }
+#layers h2 { margin: 0; font-size: 16px; font-weight: 600; }
+#steps > div, #effects > div, #layers details { padding: 12px 0; border-top: 1px solid var(--line); }
+#steps, #layers details { margin-block: 16px; }
+#layers label { display: flex; align-items: center; gap: 6px; font-weight: 550; }
+#layers input { margin: 0; }
+#layers input[type=range] { flex: 1; min-width: 50px; }
+#layers output { text-align: right; color: #83d2d8; }
+#effects { margin: 12px 0; }
+#effects button { margin-left: auto; font-weight: normal; }
+#scores table { width: 100%; }
+#scores :is(td, th) { padding: 5px 2px; }
+#scores tr.current { color: #83d2d8; }
+#layers p { max-width: 68ch; }
+@media (max-width: 800px) {
+  #layers.on { grid-template-columns: minmax(0, 1fr); }
+  #layers aside, #layers .workbench { padding: 12px; border: none; }
+  #preview { height: 34vh; }
+  #count { width: 100%; }
+  body:has(#layers.on) header { position: static; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="ios-red" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
+
+<header>
+<div id="bar">
+  <h1>Midnight Dimsum 0.1.0 · Layer REPL</h1>
+  <a href="./">Bench</a>
+  <label title="Page background">bg <input id="bg" type="color"></label>
+  <label title="Page primary text">text <input id="text" type="color"></label>
+  <label title="Luminance used for targets and metrics">glare Y <select id="lumMode"><option value="y">luminance</option><option value="red">red channel</option></select></label>
+  <label title="Working resolution (long side)">px <select id="maxSide"><option>320</option><option selected>480</option><option>720</option><option>1080</option></select></label>
+  <span class="sep"></span>
+  <label><input id="night" type="checkbox"> Red preview</label>
+  <label>dim <input id="dim" type="range" min="0.05" max="1" step="0.05" value="0.3"></label>
+  <span class="sep"></span>
+  <label>source <select id="source"><option value="">all</option></select></label>
+  <label>label <select id="labelFilter"><option value="">all</option><option value="__none">unlabelled</option></select></label>
+  <span id="status" role="status" aria-live="polite"></span>
+</div>
+</header>
+
+<main id="stage">
+  <section id="layers" class="view on">
+    <div class="workbench">
+      <div class="strip">
+        <button id="prev">Previous</button>
+        <select id="sample" aria-label="Benchmark image"></select>
+        <button id="next">Next</button>
+        <span id="count"></span>
+      </div>
+      <div class="strip" id="passes">
+        <button data-pass="none">Original (bright)</button>
+        <button data-pass="mask">Objects</button>
+        <button data-pass="decisions">Invert / dim</button>
+        <button data-pass="before">Before blend</button>
+        <button data-pass="base">After blend</button>
+        <button data-pass="delta">Edge changes</button>
+        <button data-pass="result">Result</button>
+        <select id="zoom" aria-label="Preview zoom"><option value="0">Fit</option><option value="1">1×</option><option value="4">4×</option><option value="12">12×</option></select>
+      </div>
+      <div id="preview" tabindex="0" aria-label="Image preview"></div>
+      <p id="caption"></p>
+      <div id="scores"></div>
+      <p class="note">Jump compares average light with the modeled feed. P99 shows the bright end on a 0–1 scale. Spread compares overall lightness contrast to the original. None measures whether small text is readable.</p>
+      <div class="strip"><button id="measure">Measure filtered images</button><span id="progress" role="status"></span></div>
+    </div>
+    <aside>
+      <div class="strip"><h2>Layers</h2>
+        <select id="preset" aria-label="Algorithm preset">
+          <option value="13">0.1.0 · v0013</option><option value="12">v0.0.12</option>
+          <option value="11">v0.0.11</option><option value="10">v0.0.10</option>
+          <option value="custom" disabled>Custom</option>
+        </select><button id="reset">Reset</button>
+      </div>
+      <div id="steps"></div>
+      <h2>Finishing effects</h2>
+      <div id="effects"></div>
+      <div class="strip"><select id="effect" aria-label="Effect type"></select><button id="add">Add layer</button></div>
+      <details>
+        <summary>Why edges disappear</summary>
+        <p>A pale blue pixel could be solid light blue or a sliver of blue on white. In a flattened image they can look identical.</p>
+        <p>At 12×, compare Before blend and After blend. If a pixel fits a mix of its neighbors, the final blend reconstructs it from their new colors. Edge changes isolates that last step. The two-sided rule also affects earlier decisions about thin lines.</p>
+        <p>Red preview tints the screen using a weighted mix of channels. “Red channel” scores red alone. Neither is calibrated to your phone.</p>
+      </details>
+    </aside>
+  </section>
+</main><script type="module">
+import { DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  return el;
+};
+function drawCanvas(rgba, label) {
+  const c = h("canvas", { width: rgba.width, height: rgba.height, role: "img", "aria-label": label });
+  c.getContext("2d").putImageData(new ImageData(rgba.data, rgba.width, rgba.height), 0, 0);
+  return c;
+}
+const passes = ["none", "mask", "base", "result", "decisions", "before"];
+const effectTypes = {
+  Highlights: [0.15, 1, 0.45, "Bend bright peaks below this sRGB ceiling. Scale all channels together."],
+  Exposure: [-4, 0, -1, "Each negative stop halves the light."],
+  Saturation: [0, 1, 0.5, "Move colors toward gray at the same luminance."],
+  Contrast: [1, 2, 1.15, "Darken low levels more than peaks. Watch for lost shadow detail."],
+};
+const initial = (version = 13) => ({
+  white: DEFAULT_SETTINGS.white, whiteMostly: DEFAULT_SETTINGS.whiteMostly, darkMax: DEFAULT_SETTINGS.darkMax,
+  layers: { invert: true, vote: .5, lines: version >= 11, edges: version >= 12,
+    joint: version >= 13, limit: version >= 13, limitWhite: .3, effects: [] },
+});
+let recipe = initial();
+let pass = "result";
+let preview;
+let revision = 0;
+let batch = 0;
+const sample = $("#sample");
+const worker = new Worker("./worker.js", { type: "module" });
+let active;
+let queued;
+function renderEntry(entry) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      active = { resolve, reject };
+      const settings = { ...DEFAULT_SETTINGS, ...recipe, bg: $("#bg").value,
+        text: $("#text").value, lumMode: $("#lumMode").value };
+      worker.postMessage({ url: `./images/${encodeURIComponent(entry.file)}`,
+        settings, ids: passes, maxSide: Number($("#maxSide").value), feedWidth: 400, viewport: [400, 800] });
+    };
+    if (!active) return start();
+    queued?.reject(new Error("Superseded"));
+    queued = { start, reject };
+  });
+}
+worker.onmessage = ({ data }) => {
+  if (data.ok) active.resolve(data);
+  else active.reject(new Error(data.error));
+  active = null;
+  queued?.start();
+  queued = null;
+};
+worker.onerror = () => {
+  $("#status").textContent = "Worker failed. Rebuild with make wasm and reload.";
+  active?.reject(new Error("Worker failed"));
+  queued?.reject(new Error("Worker failed"));
+};
+
+function layerControls() {
+  const opts = recipe.layers;
+  const slider = (title, obj, key, min, max) => {
+    const readout = h("output", {}, obj[key].toFixed(2));
+    const input = h("input", { type: "range", min, max, step: .01, value: obj[key], oninput(e) {
+      obj[key] = Number(e.target.value);
+      if (obj === opts || obj === recipe) $("#preset").value = "custom";
+      readout.textContent = obj[key].toFixed(2);
+      updateLayers();
+    } });
+    return h("label", {}, title, input, readout);
+  };
+  const step = (key, title, help, ...sliders) => {
+    const box = h("input", { type: "checkbox", onchange() {
+      opts[key] = box.checked;
+      $("#preset").value = "custom";
+      for (const el of sliders) el.querySelector("input").disabled = !box.checked;
+      updateLayers();
+    } });
+    box.checked = opts[key];
+    for (const el of sliders) el.querySelector("input").disabled = !box.checked;
+    return h("div", {}, h("label", {}, box, title), h("p", {}, help), ...sliders);
+  };
+  $("#steps").replaceChildren(
+    step("lines", "Group text lines", "Keep letters on the same background together so one word gets a consistent treatment."),
+    step("invert", "Invert light surfaces", "Raise the share of pixels that must agree before a surface can invert. Switch off to dim everything.",
+      slider("Vote threshold", opts, "vote", 0, 1)),
+    step("joint", "Keep objects together", "When at least two thirds of an object is dimmed, dim its thick marks and edges too."),
+    step("edges", "Two-sided edges", "Check both neighbors before treating a thin line as a blend. Rebuild mixed pixels from the new colors."),
+    step("limit", "Limit bright images", "Set white for mostly light images. This also caps average light. Off restores the older brightness rule.",
+      slider("White level", opts, "limitWhite", .1, 1)),
+    h("div", {}, "Adaptive dimming", h("p", {}, "White sets the starting level. Dark max limits how much light a dark image can keep."),
+      slider("White", recipe, "white", .2, 1), slider("Dark max", recipe, "darkMax", .2, 1)),
+  );
+  $("#effects").replaceChildren(...opts.effects.map((effect, i) => {
+    const [min, max, , description] = effectTypes[effect.kind];
+    return h("div", {}, h("div", { class: "strip" }, effect.kind, h("button", { onclick() {
+      opts.effects.splice(i, 1);
+      layerControls();
+      updateLayers();
+    } }, "Remove")), h("p", {}, description), slider("Amount", effect, "amount", min, max));
+  }));
+}
+
+function showPass() {
+  for (const b of document.querySelectorAll("[data-pass]")) {
+    b.classList.toggle("on", b.dataset.pass === pass);
+    b.setAttribute("aria-pressed", String(b.dataset.pass === pass));
+  }
+  if (!preview) return;
+  const pane = $("#preview");
+  const zoom = Number($("#zoom").value);
+  if (pass === "delta" && !preview.results.delta) {
+    const { width, height, data: after } = preview.results.base.rgba;
+    const before = preview.results.before.rgba.data;
+    const data = new Uint8ClampedArray(after.length);
+    let changed = 0;
+    for (let i = 0; i < after.length; i += 4) {
+      const d = Math.max(Math.abs(before[i] - after[i]), Math.abs(before[i+1] - after[i+1]),
+        Math.abs(before[i+2] - after[i+2]));
+      if (d && after[i+3]) changed++;
+      const v = d && after[i+3] ? Math.min(210, 60 + d * 4) : 0;
+      data[i] = 16 + v;
+      data[i+1] = 20 + .7 * v;
+      data[i+2] = 26 + .25 * v;
+      data[i+3] = 255;
+    }
+    preview.results.delta = { rgba: { width, height, data }, changed };
+  }
+  const { rgba } = preview.results[pass];
+  const canvas = drawCanvas(rgba, `${sample.value}: ${pass}`);
+  const left = pane.scrollLeft, top = pane.scrollTop;
+  pane.classList.toggle("fit", !zoom);
+  if (zoom) canvas.style.width = `${rgba.width * zoom}px`;
+  pane.replaceChildren(canvas);
+  pane.scrollTo(left, top);
+  const caption = $("#caption");
+  caption.textContent = `${rgba.width} × ${rgba.height} · `;
+  const key = (color, name) => caption.append(h("span", { class:"key", style:`background:${color}` }), name);
+  if (pass === "mask") {
+    key("#226e76", "Surface"); key("#9f90db", "Marks"); key("#efa74f", "Text line"); key("#161b23", "Photo");
+  } else if (pass === "decisions") {
+    key("#36979e", "Invert"); key("#161b23", "Dim");
+    caption.append(" · Decisions before edge blending");
+  } else if (pass === "delta") {
+    caption.append(`${preview.results.delta.changed.toLocaleString()} visible pixels changed by the final blend. Brighter amber means a larger RGB change.`);
+  } else if (pass === "before" && !recipe.layers.edges) {
+    caption.append("Two-sided edges are off. Before and after are identical.");
+  } else if (pass === "before") {
+    caption.append("After paper-edge recovery, before the final two-sided blend.");
+  } else if (pass === "none") {
+    caption.append("Original at the selected resolution.");
+  } else caption.append(preview.note);
+  const table = h("table", {}, h("tr", {}, ["Stage", "Jump", "P99", "Spread"].map(s => h("th", {}, s))));
+  for (const [id, name] of [["none", "Original"], ["base", "After blend"], ["result", "Result"]]) {
+    const m = preview.results[id].metrics;
+    table.append(h("tr", { class: id === pass ? "current" : "" }, h("td", {}, name),
+      h("td", {}, `${m.jump.toFixed(2)}×`), h("td", {}, m.p99Y.toFixed(3)),
+      h("td", {}, `${Math.round(100 * m.contrastKept)}%`)));
+  }
+  $("#scores").replaceChildren(table);
+}
+
+let frame;
+function updateLayers() {
+  const version = ++revision;
+  const stale = () => version !== revision;
+  cancelAnimationFrame(frame);
+  batch++;
+  $("#measure").textContent = "Measure filtered images";
+  $("#progress").textContent = "";
+  const entry = manifest.find(e => e.id === sample.value);
+  $("#status").textContent = entry ? "Rendering…" : "";
+  if (!entry) return;
+  frame = requestAnimationFrame(async () => {
+    if (stale()) return;
+    try {
+      const r = await renderEntry(entry);
+      if (stale()) return;
+      preview = r;
+      showPass();
+    } catch (err) {
+      if (stale()) return;
+      preview = null;
+      $("#preview").textContent = `Could not render ${entry.id}. Try another image.`;
+      $("#caption").textContent = err.message;
+      $("#scores").replaceChildren();
+    } finally {
+      if (!stale()) $("#status").textContent = "";
+    }
+  });
+}
+
+function renderLayers() {
+  const source = $("#source").value;
+  const label = $("#labelFilter").value;
+  const all = manifest.filter(e => (!source || e.source === source)
+    && (!label || (labels[e.id]?.label || "__none") === label));
+  const entries = all.filter(e => e.available !== false);
+  const previous = sample.value || new URLSearchParams(location.search).get("sample");
+  sample.replaceChildren(...entries.map(e => h("option", { value: e.id }, `${e.id} · ${e.title}`)));
+  if (entries.some(e => e.id === previous)) sample.value = previous;
+  $("#measure").disabled = !entries.length;
+  $("#prev").disabled = $("#next").disabled = entries.length < 2;
+  const select = () => {
+    preview = null;
+    pass = "result";
+    showPass();
+    $("#count").textContent = `${sample.selectedIndex + 1} / ${entries.length} · ${all.length - entries.length} missing`;
+    $("#preview").textContent = entries.length ? "Rendering…" : "No local images. Change filters or add images in corpus/images.";
+    $("#scores").replaceChildren();
+    $("#caption").textContent = "";
+    updateLayers();
+  };
+  sample.onchange = select;
+  for (const [id, step] of [["prev", -1], ["next", 1]]) {
+    $(`#${id}`).onclick = () => {
+      sample.selectedIndex = (sample.selectedIndex + step + entries.length) % entries.length;
+      select();
+    };
+  }
+  $("#measure").onclick = async () => {
+    const button = $("#measure");
+    const run = ++batch;
+    if (button.textContent === "Stop") {
+      button.textContent = "Measure filtered images";
+      $("#progress").textContent = "Stopped";
+      return;
+    }
+    button.textContent = "Stop";
+    const stale = () => run !== batch;
+    let failed = 0, ok = 0;
+    const jumps = [];
+    for (const entry of entries) {
+      try {
+        const r = await renderEntry(entry);
+        const m = r.results.result.metrics;
+        jumps.push(m.jump);
+        if (m.t1 && m.t2) ok++;
+      } catch {
+        failed++;
+      }
+      if (stale()) return;
+      $("#progress").textContent = `${jumps.length + failed}/${entries.length} · ${ok} pass both brightness targets · ${failed} errors`;
+    }
+    jumps.sort((a, b) => a - b);
+    if (jumps.length) $("#progress").append(` · P90 jump ${jumps[Math.ceil(.9 * jumps.length) - 1].toFixed(2)}×`);
+    button.textContent = "Measure filtered images";
+  };
+  select();
+}
+
+for (const kind of Object.keys(effectTypes)) $("#effect").append(h("option", {}, kind));
+$("#add").onclick = () => {
+  const kind = $("#effect").value;
+  recipe.layers.effects.push({ kind, amount: effectTypes[kind][2] });
+  pass = "result";
+  layerControls();
+  updateLayers();
+};
+$("#preset").onchange = () => {
+  const effects = recipe.layers.effects;
+  recipe = initial(Number($("#preset").value));
+  recipe.layers.effects = effects;
+  if (pass === "none") pass = "result";
+  layerControls();
+  updateLayers();
+};
+$("#reset").onclick = () => {
+  $("#preset").value = "13";
+  recipe = initial();
+  pass = "result";
+  layerControls();
+  updateLayers();
+};
+for (const b of document.querySelectorAll("[data-pass]")) b.onclick = () => {
+  pass = b.dataset.pass;
+  showPass();
+};
+$("#zoom").onchange = showPass;
+layerControls();
+
+const manifest = await (await fetch("./manifest.json")).json();
+const labels = JSON.parse(localStorage.getItem("midnight-dimsum:labels") || "{}");
+for (const s of [...new Set(manifest.map(e => e.source))].sort()) $("#source").append(h("option", {}, s));
+for (const c of CLASSES) $("#labelFilter").append(h("option", {}, c));
+for (const key of ["bg", "text"]) {
+  const input = $(`#${key}`);
+  input.value = DEFAULT_SETTINGS[key];
+  input.oninput = () => {
+    document.body.style.setProperty(`--${key}`, input.value);
+    updateLayers();
+  };
+}
+$("#night").onchange = $("#dim").oninput = () => {
+  document.body.classList.toggle("night", $("#night").checked);
+  document.body.style.setProperty("--dim", $("#dim").value);
+};
+$("#source").onchange = $("#labelFilter").onchange = $("#maxSide").onchange = renderLayers;
+$("#lumMode").onchange = updateLayers;
+renderLayers();
+
+</script></body></html>
