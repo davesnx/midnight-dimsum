@@ -4,7 +4,7 @@ description = "wasm bindings of midnight-dimsum for the `midnight-dimsum` JS pac
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [lib]

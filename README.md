@@ -4,9 +4,6 @@ midnight-dimsum brings dark mode to images. It darkens bright backgrounds,
 preserves text contrast, and gently dims photographs. Built in Rust,
 available for JavaScript and Android.
 
-The [JavaScript](packages/midnight-dimsum/) and [Android](android/lib/)
-bindings are available from source only.
-
 ## The problem
 
 Dark mode stops at the edges of an image.
@@ -21,30 +18,19 @@ photographs.
 
 midnight-dimsum handles each of these cases differently.
 
-[See before and after comparisons from v0.0.4](docs/v0.0.4.md).
+## Get started
 
-## Matching your reader’s theme
+- [JavaScript (Node.js)](packages/midnight-dimsum/README.md) · Convert a PNG or JPEG to a dimmed PNG with Sharp.
+- [Kotlin (Android)](android/lib/README.md) · Load an image from assets and display it in an `ImageView`.
+- [Rust](crates/midnight-dimsum/README.md) · Read a PNG or JPEG and save the result with the `image` crate.
 
-Pass the reader’s background and body text colours to `dim`. If text inside
-screenshots looks too dim, raise `brightness` from `0.6` to `0.8`. Inverted
-ink stays within the lightness of the page text. For example,
-with `text: "#777777"`, raising `brightness` above `0.6` won’t make black ink
-any brighter.
-
-`brightness` also sets the highlight target for photos. Midnight Dimsum adjusts
-that target for very bright images. The reader’s own text stays unchanged.
+[Teach your agent how to use this](docs/agent.md)
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `background` | `#000000` | Page colour behind the image |
 | `text` | `#e7e9ea` | Page body text colour |
 | `brightness` | `0.6` | Inverted text ceiling and photo highlight target, from `0` to `1` |
-
-Runtime integrations can enable `redFilter` (`red_filter` in Rust) when
-the reader uses a red display filter. It defaults to `false`. Omit this
-option when building images with the JavaScript package.
-
-The examples start with decoded RGBA8 pixels.
 
 ### Kotlin
 
@@ -57,8 +43,6 @@ MidnightDimsum.dim(
 )
 ```
 
-Kotlin updates the `ByteArray` in place.
-
 ### JavaScript
 
 ```js
@@ -70,8 +54,6 @@ const result = dim({ width, height, data: rgba }, {
   brightness: 0.8,
 });
 ```
-
-Read the new pixels from `result.data`, or pass `inPlace: true` to reuse `rgba`.
 
 ### Rust
 
@@ -90,14 +72,7 @@ let mut output = vec![0; rgba.len()];
 Job::new(image, &settings, &mut scratch).dim(Transform::TextInvert, &mut output)?;
 ```
 
-## Migrating existing calls
+## License
 
-Rename `white` to `brightness`. In the Wasm engine, use `setBrightness`
-instead of `setWhite`. Remove `redFilter` from JavaScript package calls.
-Rename `process` to `dim` in Rust and the Wasm engine. Rename `bg`
-to `background`. In Rust, replace `lum_mode: LumMode::Red` with
-`red_filter: true` and `LumMode::Y` with `false`.
-
-In Kotlin, rename `process` to `dim`, `bg` to `background` and `DEFAULT_BG`
-to `DEFAULT_BACKGROUND`. Pass `redFilter` by name because `brightness` now
-precedes it.
+All rights reserved. [Contact David Sancho Moreno](https://github.com/davesnx)
+for permission, including for private evaluation. See the [license notice](LICENSE).
