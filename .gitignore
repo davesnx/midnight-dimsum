@@ -7,3 +7,6 @@ corpus/pam/
 bench/pkg/
 packages/midnight-dimsum/wasm/
 extension/src/wasm/
+/ios/.build/
+/ios/.swiftpm/
+/ios/CMidnightDimsum.xcframework/

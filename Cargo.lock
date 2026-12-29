@@ -155,6 +155,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "midnight-dimsum-ios"
+version = "0.0.0"
+dependencies = [
+ "midnight-dimsum",
+]
+
+[[package]]
 name = "midnight-dimsum-js"
 version = "0.0.0"
 dependencies = [
