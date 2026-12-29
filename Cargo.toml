@@ -6,7 +6,7 @@ members = ["crates/midnight-dimsum", "crates/midnight-dimsum-android", "crates/m
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.85"
-license = "MIT"
+license-file = "LICENSE"
 publish = false
 
 [workspace.lints.rust]

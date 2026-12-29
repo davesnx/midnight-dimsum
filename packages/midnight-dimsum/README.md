@@ -1,33 +1,74 @@
-# midnight-dimsum
+# Dim an image with JavaScript
 
-Dims some images, so your feed doesn't wake you up at midnight. Node ≥ 22
-and Bun ≥ 1.4 (both tested: byte-identical on the corpus). The algorithm is Rust (`crates/midnight-dimsum`)
-compiled to wasm (`crates/midnight-dimsum-js`), loaded synchronously at import. Not
-published yet (decision 15): `"private": true`.
+## Install
+
+Get [written permission](../../LICENSE) first. The Node.js package is
+unpublished. You'll need Node.js 22+, npm, rustup, Make and FFmpeg
+(`make setup` checks for it). The package also supports Bun 1.4+.
+
+Run these commands from the directory where you want the two projects.
+`make setup` installs the matching `wasm-bindgen` CLI if needed. `make pkg`
+builds the WebAssembly files that the package loads at import time.
+
+```sh
+git clone https://github.com/davesnx/midnight-dimsum.git
+make -C midnight-dimsum setup
+make -C midnight-dimsum pkg
+mkdir dim-example
+cd dim-example
+npm init -y
+npm install ../midnight-dimsum/packages/midnight-dimsum sharp
+```
+
+## How to use
+
+Put a light screenshot named `input.png` in `dim-example` and save this
+as `dim.mjs`. Sharp decodes the file and encodes the result. You can also
+use a JPEG by changing the input filename.
 
 ```js
+import sharp from "sharp";
 import { dim } from "midnight-dimsum";
 
-const out = dim({ width, height, data }, { background: "#141414", text: "#b1b0b0" });
-// out.data: RGBA8 (Uint8Array); out.info: { textZone, lightShare, level, gain }
+const { data, info } = await sharp("input.png")
+  .autoOrient()
+  .toColourspace("srgb")
+  .ensureAlpha()
+  .raw()
+  .toBuffer({ resolveWithObject: true });
+
+const { width, height } = info;
+const out = dim(
+  { width, height, data },
+  { background: "#141414", text: "#b1b0b0" },
+);
+
+await sharp(out.data, { raw: { width, height, channels: 4 } })
+  .png()
+  .toFile("dimmed.png");
 ```
 
-Options:
+Run `node dim.mjs`. Open `dimmed.png` next to the original. The white
+background should look darker and the text should remain readable.
 
-- `background`, `text`: the page the image sits on, as `"#rrggbb"`. `text`
-  is the body text colour, not a link or accent colour: inverted text in the
-  image takes its colour, and greys are mixes of the two. Default: X
-  "Lights out", `#000000` and `#e7e9ea`.
-- `redFilter`: measure glare on the red channel (OS red filter on).
-- `inPlace`: overwrite `data`, no copy.
+If your app already decodes images, pass `dim` a `Buffer`, `Uint8Array`
+or `Uint8ClampedArray` of **RGBA8 pixels**. Each pixel takes four bytes
+(red, green, blue, straight alpha), left to right, top to bottom, with no
+row padding. The length must be `width * height * 4`. Encoded PNG or JPEG
+bytes need decoding first.
 
-Decoding and encoding are yours, for example with sharp:
+`out.data` holds the processed pixels in the same layout. `out.width` and
+`out.height` are unchanged. `out.info` contains diagnostic values that can
+change between versions.
 
-```js
-const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-dim({ width: info.width, height: info.height, data }, { ...page, inPlace: true });
-await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp().toFile(out);
-```
+## Options
 
-`make pkg` builds `wasm/`; `make pkg-test` runs the tests on Node, and on
-Bun when `bun` is on the PATH (`npm run test:bun`).
+- `background` and `text`: the page background and body text in `#rrggbb`.
+  Defaults: `#000000` and `#e7e9ea`.
+- `redFilter`: set to `true` to measure glare on the red channel when the
+  device uses a red filter.
+- `inPlace`: set to `true` to overwrite the input pixels. By default,
+  `dim` returns a copy.
+
+From the repository root, `make pkg-test` runs the package tests on Node
+and, if installed, Bun.
