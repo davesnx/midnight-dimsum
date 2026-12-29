@@ -46,6 +46,19 @@ option when building images with the JavaScript package.
 
 The examples start with decoded RGBA8 pixels.
 
+### Kotlin
+
+```kotlin
+MidnightDimsum.dim(
+    width, height, rgba,
+    background = 0x13141b,
+    text = 0xe7e9ea,
+    brightness = 0.8,
+)
+```
+
+Kotlin updates the `ByteArray` in place.
+
 ### JavaScript
 
 ```js
@@ -84,3 +97,7 @@ instead of `setWhite`. Remove `redFilter` from JavaScript package calls.
 Rename `process` to `dim` in Rust and the Wasm engine. Rename `bg`
 to `background`. In Rust, replace `lum_mode: LumMode::Red` with
 `red_filter: true` and `LumMode::Y` with `false`.
+
+In Kotlin, rename `process` to `dim`, `bg` to `background` and `DEFAULT_BG`
+to `DEFAULT_BACKGROUND`. Pass `redFilter` by name because `brightness` now
+precedes it.
