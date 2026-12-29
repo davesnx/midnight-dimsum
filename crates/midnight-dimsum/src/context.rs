@@ -14,34 +14,24 @@ impl Rgb8 {
     }
 }
 
-/// Luminance used for glare targets and metrics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LumMode {
-    /// Rec. 709 relative luminance.
-    #[default]
-    Y,
-    /// The red channel: what reaches the eye through an OS red filter.
-    Red,
-}
-
 /// User-facing settings (`DEFAULT_SETTINGS`). Field docs follow the JS typedef.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
     /// Page background.
-    pub bg: Rgb8,
+    pub background: Rgb8,
     /// Page primary text.
     pub text: Rgb8,
     /// T2: image mean may be at most k x viewport mean.
     pub k: f64,
-    pub lum_mode: LumMode,
+    pub red_filter: bool,
     /// Share of the viewport covered by text (for the viewport mean).
     pub text_share: f64,
     /// Lower bound for the viewport mean (pure black pages).
     pub viewport_floor: f64,
     /// Roll-off knee as a fraction of the cap.
     pub knee: f64,
-    /// Where a photo's highlights land, as a CSS brightness() factor on white.
-    pub white: f64,
+    /// Highlight target and inverted text ceiling, as CSS brightness() on white.
+    pub brightness: f64,
     /// The most a dark photo is kept, as a brightness() factor.
     pub dark_max: f64,
     /// White level of an image that is (almost) all light, as a brightness() factor.
@@ -51,14 +41,14 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            bg: Rgb8([0x00, 0x00, 0x00]),
+            background: Rgb8([0x00, 0x00, 0x00]),
             text: Rgb8([0xe7, 0xe9, 0xea]),
             k: 3.0,
-            lum_mode: LumMode::Y,
+            red_filter: false,
             text_share: 0.1,
             viewport_floor: 0.02,
             knee: 0.5,
-            white: 0.6,
+            brightness: 0.6,
             dark_max: 0.8,
             white_mostly: 0.4,
         }
@@ -93,14 +83,10 @@ pub struct Context {
 impl Context {
     pub fn new(settings: &Settings) -> Self {
         let s = *settings;
-        let lum = |c: [f64; 3]| match s.lum_mode {
-            LumMode::Y => luminance(c[0], c[1], c[2]),
-            LumMode::Red => c[0],
-        };
-        let bg_lin = s.bg.linear();
+        let bg_lin = s.background.linear();
         let text_lin = s.text.linear();
-        let y_bg = lum(bg_lin);
-        let y_text = lum(text_lin);
+        let y_bg = s.lum(bg_lin);
+        let y_text = s.lum(text_lin);
         let y_viewport = s
             .viewport_floor
             .max(y_bg * (1.0 - s.text_share) + y_text * s.text_share);
@@ -117,7 +103,7 @@ impl Context {
             y_viewport,
             max_y: y_text,
             max_mean: s.k * y_viewport,
-            white_y: srgb_to_linear(s.white),
+            white_y: srgb_to_linear(s.brightness),
             max_gain: srgb_to_linear(s.dark_max),
             bg_lab: toe_lab(bg_lin),
             text_lab: toe_lab(text_lin),
@@ -126,12 +112,19 @@ impl Context {
         }
     }
 
-    /// Glare luminance under `lum_mode`.
+    /// Glare luminance with the page's red filter setting.
     #[inline]
     pub fn lum(&self, r: f64, g: f64, b: f64) -> f64 {
-        match self.settings.lum_mode {
-            LumMode::Y => luminance(r, g, b),
-            LumMode::Red => r,
+        self.settings.lum([r, g, b])
+    }
+}
+
+impl Settings {
+    fn lum(&self, [r, g, b]: [f64; 3]) -> f64 {
+        if self.red_filter {
+            r
+        } else {
+            luminance(r, g, b)
         }
     }
 }

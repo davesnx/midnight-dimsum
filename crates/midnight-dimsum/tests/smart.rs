@@ -75,7 +75,7 @@ impl Img {
         let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
         let mut job = Job::new(img, &Settings::default(), &mut scratch);
         let mut out = vec![0u8; self.data.len()];
-        let outcome = job.process(t, &mut out).expect("process");
+        let outcome = job.dim(t, &mut out).expect("dim");
         let Some(Note::Smart { inverted, .. }) = outcome.note else {
             panic!("note {:?}", outcome.note);
         };
@@ -1446,7 +1446,7 @@ fn light_borders_between_regions_of_a_map_stay_light() {
 
 fn grey_page() -> Context {
     Context::new(&Settings {
-        bg: Rgb8([18, 18, 18]),
+        background: Rgb8([18, 18, 18]),
         text: Rgb8([224, 224, 224]),
         ..Settings::default()
     })

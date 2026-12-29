@@ -27,6 +27,9 @@ test("a text screenshot turns dark with light text", () => {
   assert.ok(r.data[ink] > 120 && r.data[ink] <= 155, `ink ${r.data[ink]}`);
   assert.ok(r.info.textZone > 0.9);
   assert.equal(img.data[0], 255, "input untouched");
+  assert.ok(dim(img, { brightness: 0.8 }).data[ink] > 195);
+  assert.equal(dim(img, { brightness: 0.8, text: "#777777" }).data[ink], 119);
+  assert.equal(dim(img).data[ink], r.data[ink]);
 });
 
 test("inPlace, Buffer input", () => {
@@ -50,6 +53,9 @@ test("background sets the colour the paper turns into", () => {
 });
 
 test("bad input throws", () => {
+  for (const brightness of [-0.1, 1.1, NaN, "0.8"]) {
+    assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { brightness }), /brightness/);
+  }
   assert.throws(() => dim({ width: 10, height: 10, data: new Uint8Array(3) }), /buffer must be/);
   assert.throws(() => dim(image(2, 2, () => [0, 0, 0]), { background: "red" }), /bad colour/);
 });

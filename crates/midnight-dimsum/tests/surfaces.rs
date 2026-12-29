@@ -46,7 +46,7 @@ impl Img {
         let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
         let mut job = Job::new(img, &Settings::default(), &mut scratch);
         let mut out = vec![0u8; self.data.len()];
-        let outcome = job.process(t, &mut out).expect("process");
+        let outcome = job.dim(t, &mut out).expect("dim");
         let img = Img {
             w: self.w,
             h: self.h,
@@ -263,7 +263,7 @@ fn grey_puts_white_at_the_text_level_and_lower_when_the_image_is_mostly_white() 
     };
     let patch = Img::new(120, 80, |x, _| if x < 12 { PAPER } else { [0, 0, 0] });
     let (out, _) = patch.run(Transform::Grey);
-    near(out.at(6, 40), s.white);
+    near(out.at(6, 40), s.brightness);
     assert_eq!(out.at(90, 40), [0, 0, 0]);
     let sheet = Img::new(120, 80, |x, _| if x < 114 { PAPER } else { [0, 0, 0] });
     let (out, _) = sheet.run(Transform::Grey);
@@ -278,7 +278,7 @@ fn invert_all_darkens_the_page_and_caps_the_text() {
     let (out, _) = img.run(Transform::InvertAll);
     let paper = out.at(px, py);
     assert!(paper.iter().all(|&c| c <= 12), "paper {paper:?}");
-    let cap = srgb_to_linear(Settings::default().white);
+    let cap = srgb_to_linear(Settings::default().brightness);
     let text = out.lum(tx, ty);
     assert!(
         text > 0.1 && text <= cap + 1e-3,

@@ -10,7 +10,7 @@ use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JByteArray, JClass, JIntArray};
 use jni::sys::{jboolean, jint};
 use jni::{Env, EnvUnowned};
-use midnight_dimsum::{Job, LumMode, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::new());
@@ -31,16 +31,16 @@ pub fn process(
     red_filter: bool,
 ) -> midnight_dimsum::Result<()> {
     let settings = Settings {
-        bg,
+        background: bg,
         text,
-        lum_mode: if red_filter { LumMode::Red } else { LumMode::Y },
+        red_filter,
         ..Settings::default()
     };
     let input = rgba.to_vec();
     let img = Rgba::new(width, height, &input)?;
     SCRATCH.with_borrow_mut(|scratch| {
         Job::new(img, &settings, scratch)
-            .process(Transform::TextInvert, rgba)
+            .dim(Transform::TextInvert, rgba)
             .map(|_| ())
     })
 }

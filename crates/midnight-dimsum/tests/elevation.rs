@@ -39,7 +39,7 @@ impl Img {
         let img = Rgba::new(self.w, self.h, &self.data).expect("valid image");
         let mut job = Job::new(img, &Settings::default(), &mut scratch);
         let mut out = vec![0u8; self.data.len()];
-        job.process(t, &mut out).expect("process");
+        job.dim(t, &mut out).expect("dim");
         Img {
             w: self.w,
             h: self.h,

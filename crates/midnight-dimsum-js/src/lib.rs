@@ -15,7 +15,7 @@ pub struct Engine {
     input: Vec<u8>,
 }
 
-/// What [`Engine::process`] did to one image.
+/// What [`Engine::dim`] did to one image.
 #[wasm_bindgen]
 pub struct Info {
     gain: Option<f64>,
@@ -63,15 +63,15 @@ impl Engine {
     /// Page colours as "#rrggbb".
     #[wasm_bindgen(js_name = setPage)]
     pub fn set_page(&mut self, background: &str, text: &str) -> Result<(), JsError> {
-        self.settings.bg = parse_hex(background)?;
+        self.settings.background = parse_hex(background)?;
         self.settings.text = parse_hex(text)?;
         Ok(())
     }
 
     /// Where a photo's highlights land, as CSS brightness() of white (default 0.6).
-    #[wasm_bindgen(js_name = setWhite)]
-    pub fn set_white(&mut self, v: f64) {
-        self.settings.white = v;
+    #[wasm_bindgen(js_name = setBrightness)]
+    pub fn set_brightness(&mut self, v: f64) {
+        self.settings.brightness = v;
     }
 
     /// White level for an image that is (almost) all light (default 0.4).
@@ -89,16 +89,12 @@ impl Engine {
     /// Measure glare on the red channel (an OS red filter is on).
     #[wasm_bindgen(js_name = setRedFilter)]
     pub fn set_red_filter(&mut self, on: bool) {
-        self.settings.lum_mode = if on {
-            midnight_dimsum::LumMode::Red
-        } else {
-            midnight_dimsum::LumMode::Y
-        };
+        self.settings.red_filter = on;
     }
 
     /// Transforms `data` (RGBA8, `width * height * 4` bytes) in place.
     /// `transform` is a transform id; "textInvert" is the algorithm.
-    pub fn process(
+    pub fn dim(
         &mut self,
         width: u32,
         height: u32,
@@ -112,9 +108,7 @@ impl Engine {
         let img =
             Rgba::new(width, height, &self.input).map_err(|e| JsError::new(&e.to_string()))?;
         let mut job = midnight_dimsum::Job::new(img, &self.settings, &mut self.scratch);
-        let o = job
-            .process(t, data)
-            .map_err(|e| JsError::new(&e.to_string()))?;
+        let o = job.dim(t, data).map_err(|e| JsError::new(&e.to_string()))?;
         let (text_zone, light_share, level) = match o.note {
             Some(Note::TextInvert {
                 text_zone,

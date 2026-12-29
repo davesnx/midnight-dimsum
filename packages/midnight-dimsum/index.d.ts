@@ -12,8 +12,8 @@ export interface Options {
   background?: string;
   /** Page body text colour, "#rrggbb". Default "#e7e9ea" (X "Lights out"). */
   text?: string;
-  /** Measure glare on the red channel (OS red filter on). Default false. */
-  redFilter?: boolean;
+  /** Photo highlight target and inverted text ceiling, 0 to 1. Default 0.6. */
+  brightness?: number;
   /** Overwrite image.data instead of returning a copy. Default false. */
   inPlace?: boolean;
 }

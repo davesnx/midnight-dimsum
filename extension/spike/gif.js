@@ -87,7 +87,7 @@ function link(vs, fs) {
 }
 
 function analyse(data, w, h) {
-  const i = engine.process(w, h, data, "textInvert");
+  const i = engine.dim(w, h, data, "textInvert");
   const info = { gain: i.gain, level: i.level, page: i.textZone !== undefined };
   i.free();
   return info;

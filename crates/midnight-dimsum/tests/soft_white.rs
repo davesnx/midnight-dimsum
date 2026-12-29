@@ -5,7 +5,7 @@ use midnight_dimsum::color::{DECODE, linear_to_oklab, luminance};
 use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode};
 use midnight_dimsum::soft_white::{SoftWhiteParams, soft_white};
-use midnight_dimsum::{Job, LumMode, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
 
 const BLACK: [u8; 3] = [0, 0, 0];
 const X_DIM: [u8; 3] = [0x15, 0x20, 0x2b];
@@ -15,7 +15,7 @@ const H: u32 = 160;
 
 fn settings(bg: [u8; 3]) -> Settings {
     Settings {
-        bg: Rgb8(bg),
+        background: Rgb8(bg),
         ..Settings::default()
     }
 }
@@ -67,7 +67,7 @@ fn run(data: &[u8], s: &Settings, t: Transform) -> Vec<u8> {
     let mut scratch = Scratch::new();
     let mut out = vec![0u8; data.len()];
     Job::new(Rgba::new(W, H, data).expect("image"), s, &mut scratch)
-        .process(t, &mut out)
+        .dim(t, &mut out)
         .expect("process");
     out
 }
@@ -197,10 +197,10 @@ fn never_brighter_in_the_luminance_of_the_context() {
     let colours: Vec<[u8; 3]> = (0..4096u32)
         .map(|k| [k >> 8, (k >> 4) & 15, k & 15].map(|v| 17 * v as u8))
         .collect();
-    for lum_mode in [LumMode::Y, LumMode::Red] {
+    for red_filter in [false, true] {
         for bg in [BLACK, X_DIM, WARM] {
             let s = Settings {
-                lum_mode,
+                red_filter,
                 ..settings(bg)
             };
             let ctx = Context::new(&s);
@@ -315,7 +315,7 @@ fn panel(width: u32, height: u32) -> (f64, f64, f64) {
             &settings(BLACK),
             &mut scratch,
         )
-        .process(t, &mut out)
+        .dim(t, &mut out)
         .expect("process");
         out
     };

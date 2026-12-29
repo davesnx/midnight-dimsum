@@ -74,7 +74,7 @@ function shrink(src, w, h, tw, th) {
 function core(data, w, h) {
   const out = new Uint8Array(data);
   const t0 = performance.now();
-  const i = engine.process(w, h, out, "textInvert");
+  const i = engine.dim(w, h, out, "textInvert");
   const ms = performance.now() - t0;
   const info = { gain: i.gain, level: i.level, textZone: i.textZone };
   i.free();
