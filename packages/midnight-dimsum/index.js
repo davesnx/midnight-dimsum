@@ -22,10 +22,12 @@ function bytesOf(data) {
  */
 export function dim(image, options = {}) {
   const { width, height } = image;
+  const { brightness = 0.6 } = options;
+  if (!Number.isFinite(brightness)) throw new TypeError("brightness must be a finite number");
+  engine.setBrightness(brightness);
   engine.setPage(options.background ?? "#000000", options.text ?? "#e7e9ea");
-  engine.setRedFilter(!!options.redFilter);
   const data = options.inPlace ? bytesOf(image.data) : new Uint8Array(bytesOf(image.data));
-  const i = engine.process(width, height, data, options._transform ?? "textInvert");
+  const i = engine.dim(width, height, data, options._transform ?? "textInvert");
   const info = { textZone: i.textZone, lightShare: i.lightShare, level: i.level, gain: i.gain };
   i.free();
   return { width, height, data, info };

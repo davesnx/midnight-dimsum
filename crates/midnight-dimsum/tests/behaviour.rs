@@ -65,7 +65,7 @@ impl Lcg {
 
 fn settings(bg: [u8; 3], text: [u8; 3]) -> Settings {
     Settings {
-        bg: Rgb8(bg),
+        background: Rgb8(bg),
         text: Rgb8(text),
         ..Settings::default()
     }
@@ -103,7 +103,7 @@ fn process(img: &Img, settings: &Settings, t: Transform, area_frac: f64) -> Run 
     let mut s = Scratch::new();
     let mut job = midnight_dimsum::Job::new(img.rgba(), settings, &mut s);
     let mut rgba = vec![0u8; img.data.len()];
-    let outcome = job.process(t, &mut rgba).expect("process");
+    let outcome = job.dim(t, &mut rgba).expect("dim");
     let metrics = job.metrics(area_frac);
     Run {
         outcome,
@@ -840,7 +840,7 @@ fn text_invert_leaves_no_light_rim_on_anti_aliased_coloured_edges() {
 }
 
 /// textInvert sets the white level from the photo part only: a dark photo
-/// on a white page gets `white`, whatever the share of paper around it
+/// on a white page gets `brightness`, whatever the share of paper around it
 #[test]
 fn text_invert_takes_the_white_level_from_the_photo_not_the_paper() {
     let mut seed = Lcg(7);
@@ -867,7 +867,7 @@ fn text_invert_takes_the_white_level_from_the_photo_not_the_paper() {
         panic!("no textInvert note");
     };
     assert!(text_zone.is_some(), "the white card is a page");
-    close(level, Settings::default().white, 0.01, "white level");
+    close(level, Settings::default().brightness, 0.01, "white level");
 }
 
 /// Strokes for the transparency tests: dashed lines with an anti-aliased
@@ -1526,8 +1526,7 @@ fn text_invert_treats_a_page_the_same_at_any_size() {
         let mut job = midnight_dimsum::Job::new(img.rgba(), &x_lights_out(), &mut s);
         let is_page = job.analyse().is_page;
         let mut out = vec![0u8; img.data.len()];
-        job.process(Transform::TextInvert, &mut out)
-            .expect("process");
+        job.dim(Transform::TextInvert, &mut out).expect("dim");
         let (w, h) = (w as usize, h as usize);
         let px: Vec<f64> = (h * 6 / 10..h * 9 / 10)
             .flat_map(|y| (w / 4..w * 3 / 4).map(move |x| y * w + x))

@@ -87,7 +87,7 @@ fn main() {
         .sum();
 
     let ctx = Context::new(&Settings::default());
-    let white_y = srgb_to_linear(ctx.settings.white);
+    let white_y = srgb_to_linear(ctx.settings.brightness);
     let ctx3 = text_invert_context(&ctx, white_y);
     let opts = DimOpts {
         weight: None,

@@ -1,9 +1,9 @@
-# Dim an image with Kotlin on Android
+# midnight-dimsum
 
 ## Install
 
-Get [written permission](../../LICENSE) first. Build the Android library
-from source with JDK 21, rustup, Android SDK Platform 36 and NDK
+Build the Android library from source with JDK 21, rustup, Android SDK
+Platform 36 and NDK
 `29.0.14206865`. Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the SDK.
 The library targets Android 14 (API 34) and later on `arm64-v8a` and `x86_64`.
 
@@ -60,7 +60,7 @@ fun showDimmed(view: ImageView) {
             rgba[offset + 3] = Color.alpha(color).toByte()
         }
 
-        MidnightDimsum.process(w, h, rgba, 0x141414, 0xb1b0b0, false)
+        MidnightDimsum.dim(w, h, rgba, background = 0x141414, text = 0xb1b0b0, brightness = 0.8)
 
         fun channel(i: Int) = rgba[i].toInt() and 0xff
         for (i in pixels.indices) {
@@ -79,12 +79,13 @@ fun showDimmed(view: ImageView) {
 Run the app. The preview should show the screenshot with a darker
 background and readable text. The original asset stays unchanged.
 
-`getPixels` returns packed ARGB integers. `process` overwrites a `ByteArray`
+`getPixels` returns packed ARGB integers. `dim` overwrites a `ByteArray`
 of RGBA8 pixels: red, green, blue and straight alpha, top row first, with
 no padding. If your decoder already produces this layout, pass those
 `width * height * 4` bytes directly. Copy them first if you need the original.
 
-The last three arguments are the page background and body text colours
-in `0xRRGGBB`, then whether to measure glare for a red screen filter.
+Use `0xRRGGBB` for the page background and body text colours.
+`brightness` ranges from `0` to `1` and defaults to `0.6`. If the device
+uses a red screen filter, set `redFilter = true` to measure glare on the red channel.
 For a scrolling feed, use your image loader's worker and cancellation
 support to avoid updating a recycled view.

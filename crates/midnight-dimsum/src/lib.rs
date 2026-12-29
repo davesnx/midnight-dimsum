@@ -10,11 +10,11 @@
 //! let img = midnight_dimsum::Rgba::new(w, h, &pixels)?;
 //! let mut job = midnight_dimsum::Job::new(img, &settings, &mut scratch);
 //! let features = job.analyse();                    // optional
-//! let outcome = job.process(Transform::TextInvert, &mut out)?;
+//! let outcome = job.dim(Transform::TextInvert, &mut out)?;
 //! ```
 //!
 //! A [`Job`] decodes the image once and caches the OKLab planes and the page
-//! mask, like the JS `makeCache`, so `analyse` and `process` (and several
+//! mask, like the JS `makeCache`, so `analyse` and `dim` (and several
 //! transforms on one image) share the work.
 
 // The stage modules are public for the benchmark and the tests, not
@@ -53,7 +53,7 @@ pub mod surfaces;
 pub mod transforms;
 
 pub use analyze::{ChromiumDecision, ChromiumReason, Class, Features};
-pub use context::{LumMode, Rgb8, Settings};
+pub use context::{Rgb8, Settings};
 pub use image::Rgba;
 pub use metrics::Metrics;
 pub use scratch::Scratch;
@@ -64,8 +64,12 @@ use context::Context;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
+    InvalidBrightness,
     /// Width or height is zero, or `width * height * 4` overflows.
-    BadDimensions { width: u32, height: u32 },
+    BadDimensions {
+        width: u32,
+        height: u32,
+    },
     /// A buffer is not `width * height * 4` bytes long.
     BadLength {
         what: &'static str,
@@ -77,6 +81,7 @@ pub enum Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Error::InvalidBrightness => write!(f, "brightness must be between 0 and 1"),
             Error::BadDimensions { width, height } => write!(f, "bad dimensions {width}x{height}"),
             Error::BadLength { what, needed, got } => {
                 write!(f, "{what} buffer must be {needed} bytes, got {got}")
@@ -89,7 +94,7 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = core::result::Result<T, Error>;
 
-/// What [`Job::process`] did.
+/// What [`Job::dim`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     /// Luminance cap (roll-off) or white level (dim), when the transform has one.
@@ -101,7 +106,7 @@ pub struct Outcome {
 
 /// One image on one page. Decodes the image once and caches the OKLab
 /// planes and the page mask (JS `makeCache`), so `analyse`
-/// and several `process` calls share the work.
+/// and several `dim` calls share the work.
 pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
@@ -157,7 +162,10 @@ impl<'a, 's> Job<'a, 's> {
 
     /// Runs `transform` and writes RGBA8 into `out` (`width * height * 4`
     /// bytes, may be the buffer the input was copied from).
-    pub fn process(&mut self, transform: Transform, out: &mut [u8]) -> Result<Outcome> {
+    pub fn dim(&mut self, transform: Transform, out: &mut [u8]) -> Result<Outcome> {
+        if !(0.0..=1.0).contains(&self.ctx.settings.brightness) {
+            return Err(Error::InvalidBrightness);
+        }
         let needed = self.img.data().len();
         if out.len() != needed {
             return Err(Error::BadLength {
@@ -188,7 +196,7 @@ impl<'a, 's> Job<'a, 's> {
         })
     }
 
-    /// Scores the last [`Job::process`] output as shown on the page;
+    /// Scores the last [`Job::dim`] output as shown on the page;
     /// `area_frac` is the share of the viewport the image covers.
     pub fn metrics(&mut self, area_frac: f64) -> metrics::Metrics {
         self.ensure_lab();

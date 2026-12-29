@@ -18,17 +18,59 @@ photographs.
 
 midnight-dimsum handles each of these cases differently.
 
-## How to use
-
-Get [written permission](LICENSE) before installing or testing midnight-dimsum.
-Build it from source, then use your app's background and text colours to
-adapt an image to the page.
+## Get started
 
 - [JavaScript (Node.js)](packages/midnight-dimsum/README.md) · Convert a PNG or JPEG to a dimmed PNG with Sharp.
 - [Kotlin (Android)](android/lib/README.md) · Load an image from assets and display it in an `ImageView`.
 - [Rust](crates/midnight-dimsum/README.md) · Read a PNG or JPEG and save the result with the `image` crate.
 
 [Teach your agent how to use this](docs/agent.md)
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `background` | `#000000` | Page colour behind the image |
+| `text` | `#e7e9ea` | Page body text colour |
+| `brightness` | `0.6` | Inverted text ceiling and photo highlight target, from `0` to `1` |
+
+### Kotlin
+
+```kotlin
+MidnightDimsum.dim(
+    width, height, rgba,
+    background = 0x13141b,
+    text = 0xe7e9ea,
+    brightness = 0.8,
+)
+```
+
+### JavaScript
+
+```js
+import { dim } from "midnight-dimsum";
+
+const result = dim({ width, height, data: rgba }, {
+  background: "#13141b",
+  text: "#e7e9ea",
+  brightness: 0.8,
+});
+```
+
+### Rust
+
+```rust
+use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
+
+let settings = Settings {
+    background: Rgb8([0x13, 0x14, 0x1b]),
+    text: Rgb8([0xe7, 0xe9, 0xea]),
+    brightness: 0.8,
+    ..Settings::default()
+};
+let mut scratch = Scratch::new();
+let image = Rgba::new(width, height, &rgba)?;
+let mut output = vec![0; rgba.len()];
+Job::new(image, &settings, &mut scratch).dim(Transform::TextInvert, &mut output)?;
+```
 
 ## License
 

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { dim } from "../../packages/midnight-dimsum/index.js";
+import { readFileSync } from "node:fs";
+import { Engine, initSync } from "../../packages/midnight-dimsum/wasm/midnight_dimsum_js.js";
 import { bounded, launchChromium } from "./browsers.js";
 import { BLACK, DIM, IMAGES, OVERLAY, serve } from "./fixtures.js";
+
+initSync({ module: readFileSync(new URL("../../packages/midnight-dimsum/wasm/midnight_dimsum_js_bg.wasm", import.meta.url)) });
+const engine = new Engine();
 
 for (const [name, launch] of [
   ["chromium", launchChromium],
@@ -95,13 +99,17 @@ for (const [name, launch] of [
     const ORIGINAL_IMG = { state: "skip", painted: "normal", opacity: "1" };
 
     function expectDimmed(got, image, page, redFilter = false) {
-      const want = dim(IMAGES[image], { ...page, redFilter });
+      const { width, height, data } = IMAGES[image];
+      const want = new Uint8Array(data);
+      engine.setPage(page.bg, page.text);
+      engine.setRedFilter(redFilter);
+      engine.dim(width, height, want, "textInvert").free();
       assert.equal(got.state, "done", image);
       assert.match(got.url, /^data:/, image);
-      assert.deepEqual([got.width, got.height], [want.width, want.height], image);
+      assert.deepEqual([got.width, got.height], [width, height], image);
       const bytes = Buffer.from(got.b64, "base64");
       let differ = 0;
-      for (let i = 0; i < bytes.length; i++) if (bytes[i] !== want.data[i]) differ++;
+      for (let i = 0; i < bytes.length; i++) if (bytes[i] !== want[i]) differ++;
       assert.equal(differ, 0, `${image}: ${differ} bytes differ from the core's output`);
       assert.notDeepEqual(bytes, IMAGES[image].data, `${image} is unchanged`);
     }

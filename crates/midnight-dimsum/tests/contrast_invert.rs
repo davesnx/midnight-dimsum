@@ -116,7 +116,7 @@ fn hsl_hue_and_saturation_are_kept() {
 
 fn page_context() -> Context {
     Context::new(&Settings {
-        bg: Rgb8([0x12, 0x12, 0x16]),
+        background: Rgb8([0x12, 0x12, 0x16]),
         text: Rgb8([0xe0, 0xe0, 0xe0]),
         ..Settings::default()
     })
@@ -201,7 +201,7 @@ fn v008_inverts_a_page_and_keeps_a_light_blue_band_blue() {
     let img = Rgba::new(w, h, &data).expect("valid image");
     let mut job = Job::new(img, &Settings::default(), &mut scratch);
     let mut out = vec![0u8; data.len()];
-    let outcome = job.process(Transform::V008, &mut out).expect("process");
+    let outcome = job.dim(Transform::V008, &mut out).expect("dim");
     let Some(Note::Smart { inverted, .. }) = outcome.note else {
         panic!("note {:?}", outcome.note);
     };

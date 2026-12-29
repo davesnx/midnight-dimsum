@@ -1,9 +1,9 @@
-# Dim an image with JavaScript
+# midnight-dimsum
 
 ## Install
 
-Get [written permission](../../LICENSE) first. The Node.js package is
-unpublished. You'll need Node.js 22+, npm, rustup, Make and FFmpeg
+The Node.js package is unpublished. You'll need Node.js 22+, npm, rustup,
+Make and FFmpeg
 (`make setup` checks for it). The package also supports Bun 1.4+.
 
 Run these commands from the directory where you want the two projects.
@@ -40,7 +40,7 @@ const { data, info } = await sharp("input.png")
 const { width, height } = info;
 const out = dim(
   { width, height, data },
-  { background: "#141414", text: "#b1b0b0" },
+  { background: "#141414", text: "#b1b0b0", brightness: 0.8 },
 );
 
 await sharp(out.data, { raw: { width, height, channels: 4 } })
@@ -65,8 +65,9 @@ change between versions.
 
 - `background` and `text`: the page background and body text in `#rrggbb`.
   Defaults: `#000000` and `#e7e9ea`.
-- `redFilter`: set to `true` to measure glare on the red channel when the
-  device uses a red filter.
+- `brightness`: a value from `0` to `1` (default `0.6`). Raise it to
+  `0.8` for brighter inverted text. The page’s `text` lightness still limits
+  the result. This also changes the highlight target for photos.
 - `inPlace`: set to `true` to overwrite the input pixels. By default,
   `dim` returns a copy.
 

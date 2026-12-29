@@ -120,7 +120,7 @@ fn wcag_y(rgb: [f64; 3]) -> f64 {
 #[test]
 fn paper_takes_the_page_background_and_ink_the_page_text() {
     let ctx = Context::new(&Settings {
-        bg: Rgb8([0x12, 0x12, 0x16]),
+        background: Rgb8([0x12, 0x12, 0x16]),
         text: Rgb8([0xe0, 0xe0, 0xe0]),
         ..Settings::default()
     });
@@ -169,7 +169,7 @@ fn v009_inverts_a_page_and_keeps_a_light_blue_band_blue() {
     let img = Rgba::new(w, h, &data).expect("valid image");
     let mut job = Job::new(img, &Settings::default(), &mut scratch);
     let mut out = vec![0u8; data.len()];
-    let outcome = job.process(Transform::V009, &mut out).expect("process");
+    let outcome = job.dim(Transform::V009, &mut out).expect("dim");
     let Some(Note::Smart { inverted, .. }) = outcome.note else {
         panic!("note {:?}", outcome.note);
     };
@@ -226,7 +226,7 @@ fn v009_ink_keeps_its_chroma_and_grey_stays_grey() {
     let img = Rgba::new(w, h, &data).expect("valid image");
     let mut job = Job::new(img, &Settings::default(), &mut scratch);
     let mut out = vec![0u8; data.len()];
-    job.process(Transform::V009, &mut out).expect("process");
+    job.dim(Transform::V009, &mut out).expect("dim");
     let at = |x: u32, y: u32| {
         let i = ((y * w + x) * 4) as usize;
         [out[i], out[i + 1], out[i + 2]]

@@ -8,9 +8,9 @@ use std::cell::RefCell;
 
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JByteArray, JClass, JIntArray};
-use jni::sys::{jboolean, jint};
+use jni::sys::{jboolean, jdouble, jint};
 use jni::{Env, EnvUnowned};
-use midnight_dimsum::{Job, LumMode, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::new());
@@ -21,26 +21,28 @@ pub fn rgb(c: i32) -> Rgb8 {
 }
 
 /// Runs the algorithm (`textInvert`) on `rgba` in place, for a page of
-/// colours `bg` and `text`.
-pub fn process(
+/// colours `background` and `text`.
+pub fn dim(
     width: u32,
     height: u32,
     rgba: &mut [u8],
-    bg: Rgb8,
+    background: Rgb8,
     text: Rgb8,
+    brightness: f64,
     red_filter: bool,
 ) -> midnight_dimsum::Result<()> {
     let settings = Settings {
-        bg,
+        background,
         text,
-        lum_mode: if red_filter { LumMode::Red } else { LumMode::Y },
+        brightness,
+        red_filter,
         ..Settings::default()
     };
     let input = rgba.to_vec();
     let img = Rgba::new(width, height, &input)?;
     SCRATCH.with_borrow_mut(|scratch| {
         Job::new(img, &settings, scratch)
-            .process(Transform::TextInvert, rgba)
+            .dim(Transform::TextInvert, rgba)
             .map(|_| ())
     })
 }
@@ -139,21 +141,30 @@ fn size(env: &mut Env, width: jint, height: jint) -> jni::errors::Result<(u32, u
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_process<'caller>(
+pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_dim<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     width: jint,
     height: jint,
     rgba: JByteArray<'caller>,
-    bg: jint,
+    background: jint,
     text: jint,
+    brightness: jdouble,
     red_filter: jboolean,
 ) {
     unowned
         .with_env(|env| -> jni::errors::Result<()> {
             let (width, height) = size(env, width, height)?;
             let mut data = env.convert_byte_array(&rgba)?;
-            let done = process(width, height, &mut data, rgb(bg), rgb(text), red_filter);
+            let done = dim(
+                width,
+                height,
+                &mut data,
+                rgb(background),
+                rgb(text),
+                brightness,
+                red_filter,
+            );
             match done {
                 Ok(()) => {
                     let bytes: Vec<i8> = data.iter().map(|&b| b as i8).collect();
@@ -252,15 +263,38 @@ mod tests {
     }
 
     #[test]
-    fn process_dims_a_white_image() {
+    fn dims_a_white_image() {
         let mut img = [255u8; 64 * 64 * 4];
-        process(64, 64, &mut img, BLACK, Rgb8([0xe7, 0xe9, 0xea]), false).unwrap();
+        dim(
+            64,
+            64,
+            &mut img,
+            BLACK,
+            Rgb8([0xe7, 0xe9, 0xea]),
+            0.6,
+            false,
+        )
+        .unwrap();
         assert!(img.chunks(4).all(|p| p[0] < 200));
     }
 
     #[test]
-    fn process_rejects_a_short_buffer() {
+    fn brightness_sets_the_inverted_ink_ceiling() {
+        let mut pixels = vec![255; 200 * 120 * 4];
+        for block in pixels.chunks_exact_mut(12 * 200 * 4) {
+            for row in block.chunks_exact_mut(200 * 4).take(3) {
+                for pixel in row[11 * 4..190 * 4].chunks_exact_mut(4) {
+                    pixel[..3].fill(0);
+                }
+            }
+        }
+        dim(200, 120, &mut pixels, BLACK, rgb(0xe7e9ea), 0.8, false).unwrap();
+        assert!((200..=208).contains(&pixels[200]));
+    }
+
+    #[test]
+    fn rejects_a_short_buffer() {
         let mut img = [255u8; 10];
-        assert!(process(64, 64, &mut img, BLACK, BLACK, false).is_err());
+        assert!(dim(64, 64, &mut img, BLACK, BLACK, 0.6, false).is_err());
     }
 }

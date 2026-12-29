@@ -3,7 +3,7 @@
 //! `corpus/dataset.json` use (JS field names).
 
 use midnight_dimsum::{
-    ChromiumDecision, Features, Job, LumMode, Metrics, Rgb8, Rgba, Scratch, Settings, Transform,
+    ChromiumDecision, Features, Job, Metrics, Rgb8, Rgba, Scratch, Settings, Transform,
 };
 use serde_json::{Map, Value, json};
 
@@ -34,9 +34,7 @@ pub fn process_image(
     for &id in ids {
         let mut out = vec![0u8; img.data().len()];
         let t1 = now();
-        let o = job
-            .process(id, &mut out)
-            .expect("output sized from the input");
+        let o = job.dim(id, &mut out).expect("output sized from the input");
         let ms = now() - t1;
         let mut r = Map::new();
         r.insert("ms".into(), json!(ms));
@@ -124,20 +122,17 @@ pub fn settings_from_json(v: &Value) -> Result<Settings, String> {
     let mut s = Settings::default();
     let num = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d);
     if let Some(bg) = v.get("bg").and_then(Value::as_str) {
-        s.bg = parse_hex(bg)?;
+        s.background = parse_hex(bg)?;
     }
     if let Some(text) = v.get("text").and_then(Value::as_str) {
         s.text = parse_hex(text)?;
     }
-    s.lum_mode = match v.get("lumMode").and_then(Value::as_str) {
-        Some("red") => LumMode::Red,
-        _ => LumMode::Y,
-    };
+    s.red_filter = v.get("lumMode").and_then(Value::as_str) == Some("red");
     s.k = num("k", s.k);
     s.text_share = num("textShare", s.text_share);
     s.viewport_floor = num("viewportFloor", s.viewport_floor);
     s.knee = num("knee", s.knee);
-    s.white = num("white", s.white);
+    s.brightness = num("brightness", s.brightness);
     s.dark_max = num("darkMax", s.dark_max);
     s.white_mostly = num("whiteMostly", s.white_mostly);
     Ok(s)
@@ -149,10 +144,10 @@ pub fn catalog() -> Value {
     let s = Settings::default();
     json!({
         "defaultSettings": {
-            "bg": hex(s.bg), "text": hex(s.text), "k": s.k,
-            "lumMode": match s.lum_mode { LumMode::Y => "y", LumMode::Red => "red" },
+            "bg": hex(s.background), "text": hex(s.text), "k": s.k,
+            "lumMode": if s.red_filter { "red" } else { "y" },
             "textShare": s.text_share, "viewportFloor": s.viewport_floor, "knee": s.knee,
-            "white": s.white, "darkMax": s.dark_max, "whiteMostly": s.white_mostly,
+            "brightness": s.brightness, "darkMax": s.dark_max, "whiteMostly": s.white_mostly,
         },
         "transforms": Transform::ALL
             .iter()

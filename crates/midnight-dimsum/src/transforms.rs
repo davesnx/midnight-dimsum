@@ -526,7 +526,7 @@ fn bin(y: f32) -> usize {
 }
 
 /// The context v0.0.4 uses inside text zones (from `textInvert`): kept colours,
-/// inverted ink no brighter than white under brightness(`white`).
+/// inverted ink capped by `brightness`.
 pub fn text_invert_context(ctx: &Context, white_y: f64) -> Context {
     // OKLab L of a grey is the cube root of its luminance.
     let text_l = ctx.text_lab[0].min(toe(ctx.white_y.cbrt()));
@@ -1218,7 +1218,7 @@ pub fn text_invert(p: &Planes, ctx: &Context, cache: Cache<'_>, channel_cap: boo
 }
 
 /// v0.0.4's white level: the share of light pixels (encoded luminance at
-/// least 0.7) and the brightness() level it gives, from `white` at 30 %
+/// least 0.7) and the brightness() level it gives, from `brightness` at 30 %
 /// to `white_mostly` at 90 %. With a page `region`, each pixel counts by
 /// how far it lies outside the page.
 pub(crate) fn white_level(p: &Planes, ctx: &Context, region: Option<&Region>) -> (f64, f64) {
@@ -1242,7 +1242,10 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context, region: Option<&Region>) ->
     }
     let light_share = if opaque > 0.0 { light / opaque } else { 0.0 };
     let t = smoothstep((light_share - 0.3) / 0.6);
-    (light_share, s.white + (s.white_mostly - s.white) * t)
+    (
+        light_share,
+        s.brightness + (s.white_mostly - s.brightness) * t,
+    )
 }
 
 /// `whole` inverts an image whose page covers at least this share of it.
@@ -1305,7 +1308,7 @@ fn invert_all(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
 /// the mostly-white level, which text keeps only for readability.
 pub(crate) fn lower_solid(o: &mut Planes, solid: &[u8], ctx: &Context) {
     let s = &ctx.settings;
-    let k = srgb_to_linear(s.white_mostly) / srgb_to_linear(s.white);
+    let k = srgb_to_linear(s.white_mostly) / srgb_to_linear(s.brightness);
     let [br, bg, bb] = ctx.bg_lin;
     for i in (0..o.len()).filter(|&i| solid[i] != 0) {
         o.r[i] = (br + k * (o.r[i] as f64 - br)) as f32;

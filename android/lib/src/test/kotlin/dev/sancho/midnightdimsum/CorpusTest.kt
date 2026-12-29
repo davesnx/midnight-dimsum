@@ -26,7 +26,7 @@ class CorpusTest {
         assertTrue("no corpus images", images.isNotEmpty())
         for (file in images) {
             val img = readPam(file)
-            MidnightDimsum.process(img.width, img.height, img.data, MidnightDimsum.DEFAULT_BG, MidnightDimsum.DEFAULT_TEXT, false)
+            MidnightDimsum.dim(img.width, img.height, img.data)
             val expected = readPam(File(dir("golden"), "${file.nameWithoutExtension}.textInvert.pam"))
             assertArrayEquals(file.name, expected.data, img.data)
         }
@@ -47,6 +47,15 @@ class CorpusTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsAShortBuffer() {
-        MidnightDimsum.process(8, 8, ByteArray(10), 0, 0, false)
+        MidnightDimsum.dim(8, 8, ByteArray(10))
+    }
+
+    @Test
+    fun brightnessControlsInvertedInk() {
+        val pixels = ByteArray(200 * 120 * 4) {
+            if (it % 4 != 3 && it / 800 % 12 < 3 && it / 4 % 200 in 11..189) 0 else -1
+        }
+        MidnightDimsum.dim(200, 120, pixels, brightness = 0.8)
+        assertTrue((pixels[200].toInt() and 255) in 200..208)
     }
 }

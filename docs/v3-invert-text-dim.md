@@ -25,7 +25,7 @@ detect which parts are text, invert those, and apply the dimming on top.
      0.10.
 3. **Dim on top:** the rest (photos inside the page, or the whole image
    when there is no page) gets one gain per image. The gain maps the
-   99th-percentile luminance to a white level, which falls from `white`
+   99th-percentile luminance to a white level, which falls from `brightness`
    (0.6) to `whiteMostly` (0.4) as the share of light pixels (encoded
    luminance ≥ 0.7) goes from 30 % to 90 %. Pale photos with no pure white
    are therefore dimmed hard too.
