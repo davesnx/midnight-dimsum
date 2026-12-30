@@ -33,45 +33,31 @@ attached `ImageView`, for example `showDimmed(findViewById(R.id.preview))`
 in an activity whose layout contains `preview`.
 
 ```kotlin
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
+import android.util.Log
 import android.widget.ImageView
-import dev.sancho.midnightdimsum.MidnightDimsum
+import dev.sancho.midnightdimsum.Dimsum
+import java.io.IOException
 import kotlin.concurrent.thread
 
 fun showDimmed(view: ImageView) {
     val assets = view.context.assets
+    val options = Dimsum.Options(background = 0x141414, text = 0xb1b0b0, brightness = 0.8)
     thread {
-        val source = assets.open("input.png").use {
-            requireNotNull(BitmapFactory.decodeStream(it))
+        val result = try {
+            assets.open("input.png").use { Dimsum.image(it, options) }
+        } catch (e: IOException) {
+            Log.w("Preview", "Cannot open input.png", e)
+            return@thread
         }
-        val w = source.width
-        val h = source.height
-        val pixels = IntArray(w * h)
-        source.getPixels(pixels, 0, w, 0, 0, w, h)
-
-        val rgba = ByteArray(pixels.size * 4)
-        pixels.forEachIndexed { i, color ->
-            val offset = 4 * i
-            rgba[offset] = Color.red(color).toByte()
-            rgba[offset + 1] = Color.green(color).toByte()
-            rgba[offset + 2] = Color.blue(color).toByte()
-            rgba[offset + 3] = Color.alpha(color).toByte()
+        when (result) {
+            is Dimsum.Ok -> {
+                val png = result.value
+                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                view.post { view.setImageBitmap(bitmap) }
+            }
+            is Dimsum.Error -> Log.w("Preview", result.error.name)
         }
-
-        MidnightDimsum.dim(w, h, rgba, background = 0x141414, text = 0xb1b0b0, brightness = 0.8)
-
-        fun channel(i: Int) = rgba[i].toInt() and 0xff
-        for (i in pixels.indices) {
-            val offset = 4 * i
-            pixels[i] = Color.argb(
-                channel(offset + 3), channel(offset),
-                channel(offset + 1), channel(offset + 2)
-            )
-        }
-        val result = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-        view.post { view.setImageBitmap(result) }
     }
 }
 ```
@@ -79,13 +65,36 @@ fun showDimmed(view: ImageView) {
 Run the app. The preview should show the screenshot with a darker
 background and readable text. The original asset stays unchanged.
 
-`getPixels` returns packed ARGB integers. `dim` overwrites a `ByteArray`
-of RGBA8 pixels: red, green, blue and straight alpha, top row first, with
-no padding. If your decoder already produces this layout, pass those
-`width * height * 4` bytes directly. Copy them first if you need the original.
+`Dimsum.image` accepts a `File`, `ByteArray` or `InputStream` containing PNG,
+JPEG or WebP. Close streams you open. It buffers up to 16 MiB of input,
+limits decoding to 4,194,304 pixels, applies EXIF orientation and returns
+PNG bytes. Run both APIs off the UI thread.
+
+## Dim raw pixels
+
+Pass a `ByteArray` of `width * height * 4` bytes in red, green, blue,
+straight alpha order, top row first, without padding.
+
+```kotlin
+val result = Dimsum.pixels(data, width, height, Dimsum.Options(brightness = 0.8))
+val pixels = when (result) {
+    is Dimsum.Ok -> result.value.data
+    is Dimsum.Error -> data
+}
+```
+
+On success, `result.value` contains `data`, `width`, `height` and diagnostic
+`info`. Set `inPlace = true` to overwrite the input array. The default is a copy.
+
+## Options and errors
 
 Use `0xRRGGBB` for the page background and body text colours.
 `brightness` ranges from `0` to `1` and defaults to `0.6`. If the device
 uses a red screen filter, set `redFilter = true` to measure glare on the red channel.
 For a scrolling feed, use your image loader's worker and cancellation
 support to avoid updating a recycled view.
+
+`Dimsum.Error.error` is a `Dimsum.Failure`. Both APIs can report `InvalidColor`
+or `InvalidBrightness`. `pixels` checks for `InvalidDimensions` and `InvalidBuffer`.
+`image` can report `ReadError`, `UnsupportedFormat`, `ImageTooLarge`, `DecodeError`
+or `EncodeError`.

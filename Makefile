@@ -158,8 +158,9 @@ android-test: | $(PAM_DIR) ## Test the Android library on the host JVM against t
 android-check: android-test android ## Run the Android test and build the APK (needs ANDROID_HOME and JAVA_HOME)
 
 .PHONY: extension
-extension: pkg ## Build the browser extension into extension/src/ (load it unpacked)
-	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS)
+extension: ## Build the browser extension into extension/src/ (load it unpacked)
+	cargo build -p midnight-dimsum-js --no-default-features --target wasm32-unknown-unknown --profile wasm --target-dir target/extension
+	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS:target/%=target/extension/%)
 
 .PHONY: extension-check
 extension-check: extension ## Run the extension's Playwright tests in Chromium

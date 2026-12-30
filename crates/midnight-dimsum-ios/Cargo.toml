@@ -10,7 +10,7 @@ publish.workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
-midnight-dimsum = { path = "../midnight-dimsum" }
+midnight-dimsum = { path = "../midnight-dimsum", features = ["image"] }
 
 [lints.rust]
 unsafe_code = "deny"

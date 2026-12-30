@@ -14,7 +14,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
-import dev.sancho.midnightdimsum.MidnightDimsum
+import dev.sancho.midnightdimsum.Dimsum
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
@@ -135,10 +135,15 @@ class DimService : AccessibilityService() {
         val (w, h) = screen.width to screen.height
         val px = ByteArray(w * h * 4)
         screen.copyPixelsToBuffer(ByteBuffer.wrap(px))
-        return MidnightDimsum.findImages(w, h, px, page.bg).toList().chunked(4).map { (x, y, rw, rh) ->
+        val options = Dimsum.Options(page.bg, page.text, redFilter = red)
+        return Dimsum.findImages(w, h, px, page.bg).toList().chunked(4).mapNotNull { (x, y, rw, rh) ->
             val crop = ByteArray(rw * rh * 4)
             for (row in 0 until rh) System.arraycopy(px, ((y + row) * w + x) * 4, crop, row * rw * 4, rw * 4)
-            MidnightDimsum.dim(rw, rh, crop, page.bg, page.text, redFilter = red)
+            val result = Dimsum.pixels(crop, rw, rh, options, inPlace = true)
+            if (result is Dimsum.Error) {
+                Log.w(TAG, "Skipping crop: ${result.error}")
+                return@mapNotNull null
+            }
             val bitmap = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
             bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(crop))
             Rect(bounds.left + x, bounds.top + y, bounds.left + x + rw, bounds.top + y + rh) to bitmap
@@ -176,7 +181,7 @@ class DimService : AccessibilityService() {
     private data class Colours(val bg: Int, val text: Int)
 
     private companion object {
-        val DEFAULT = Colours(MidnightDimsum.DEFAULT_BACKGROUND, MidnightDimsum.DEFAULT_TEXT)
+        val DEFAULT = Dimsum.Options().let { Colours(it.background, it.text) }
         const val SETTLE_MS = 300L
         const val TAG = "MidnightDimsum"
     }
