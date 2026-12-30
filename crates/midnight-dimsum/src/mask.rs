@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use crate::color::{length, linear_to_lab, linear_to_srgb, srgb_to_linear};
+use crate::color::{length, linear_to_lab, on_white};
 use crate::image::{Planes, Rgba, shrink};
 use crate::page::{self, Scene};
 
@@ -231,8 +231,7 @@ pub(crate) fn lab_on_white<'a>(p: &Planes, lab: &'a Lab) -> Cow<'a, Lab> {
     }
     let mut out = lab.clone();
     for i in (0..p.len()).filter(|&i| p.a[i] < 1.0) {
-        let a = p.a[i] as f64;
-        let c = |v: f32| srgb_to_linear(a * linear_to_srgb(v as f64) + 1.0 - a);
+        let c = |v: f32| on_white(v as f64, p.a[i] as f64);
         [out.l[i], out.a[i], out.b[i]] = linear_to_lab(c(p.r[i]), c(p.g[i]), c(p.b[i]));
     }
     Cow::Owned(out)

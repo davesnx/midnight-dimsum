@@ -506,10 +506,12 @@ fn text_invert_keeps_a_dark_photo_at_dark_max_and_dims_a_bright_one_more() {
 fn text_invert_matches_its_stages() {
     let mut seed = Lcg(3);
     let mut noise = |below: u32| ((seed.next() >> 8) % below) as i32;
-    let mut report = |w: u32, h: u32, paper: Px| {
+    let mut report = |w: u32, h: u32, paper: Px, margin: u32| {
         image(w, h, |x, y| {
             let (word, letter) = (x / 30, x % 30);
-            if y < h / 2 {
+            if !(margin..w - margin).contains(&x) || y >= h - margin {
+                rgb(noise(90), 60 + noise(90), 30 + noise(90))
+            } else if y < h / 2 {
                 let ink = [[0, 0, 0], [20, 90, 200], [90, 90, 90], [200, 40, 40]];
                 let [r, g, b] = ink[word as usize % 4];
                 let written = y % 12 < 3 && (1..w / 30).contains(&word);
@@ -529,9 +531,10 @@ fn text_invert_matches_its_stages() {
         })
     };
     let pages = [
-        report(260, 160, rgb(255, 255, 255)),
-        report(260, 160, [0, 0, 0, 0]),
-        report(600, 330, rgb(250, 249, 247)),
+        report(260, 160, rgb(255, 255, 255), 0),
+        report(260, 160, [0, 0, 0, 0], 0),
+        report(600, 330, rgb(250, 249, 247), 0),
+        report(700, 400, rgb(255, 255, 255), 70),
     ];
     let photos = [
         image(96, 64, |x, _| {

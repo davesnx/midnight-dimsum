@@ -17,6 +17,38 @@ pub fn srgb_to_linear(c: f64) -> f64 {
     }
 }
 
+/// `srgb_to_linear` halfway between 256ths, and the inverse of the base of
+/// its power there.
+static LINEAR: LazyLock<[[f64; 2]; 257]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let c = (i as f64 + 0.5) / 256.0;
+        [((c + 0.055) / 1.055).powf(2.4), 1.0 / (c + 0.055)]
+    })
+});
+
+/// `srgb_to_linear` for 0..=1, off by less than 4e-13 of its value: the
+/// series of `(1 + u)^2.4` from the nearest place in `LINEAR`.
+fn quick_linear(c: f64) -> f64 {
+    if c <= 0.04045 {
+        return c / 12.92;
+    }
+    let i = (c * 256.0) as usize;
+    let [value, inverse] = LINEAR[i];
+    let u = (c - (i as f64 + 0.5) / 256.0) * inverse;
+    value * (1.0 + u * (2.4 + u * (1.68 + u * (0.224 + u * (-0.0336 + u * 0.010752)))))
+}
+
+/// `srgb_to_linear` for 0..=1, rounded to f32 as the planes store it.
+pub(crate) fn decode_f32(c: f32) -> f32 {
+    let v = quick_linear(c as f64);
+    let (low, high) = ((v * (1.0 - 1e-12)) as f32, (v * (1.0 + 1e-12)) as f32);
+    if low == high {
+        low
+    } else {
+        srgb_to_linear(c as f64) as f32
+    }
+}
+
 pub fn linear_to_srgb(c: f64) -> f64 {
     if c <= 0.0031308 {
         12.92 * c
@@ -127,23 +159,79 @@ pub fn linear_to_lab(r: f64, g: f64, b: f64) -> [f32; 3] {
 /// emulates one; `None` when its error could change the rounding to f32.
 #[cfg(any(test, target_arch = "wasm32"))]
 fn quick_lab(r: f64, g: f64, b: f64) -> Option<[f32; 3]> {
-    const ERROR: f64 = 1e-14;
+    let lab = quick_oklab(r, g, b);
+    lab.iter()
+        .all(|&v| rounds_alike(v, 1e-14))
+        .then(|| lab.map(|v| v as f32))
+}
+
+/// `linear_to_lab` of an sRGB colour, alpha last, that is decoded to f32
+/// and laid over white in sRGB. The a and b of a grey, both below `GREY`,
+/// can be off by 5e-12.
+pub(crate) fn srgb_to_lab(px: [f32; 4]) -> [f32; 3] {
+    quick_srgb_to_lab(px).unwrap_or_else(|| {
+        let [r, g, b, a] = px;
+        let c = |v: f32| on_white(decode_f32(v) as f64, a as f64);
+        linear_to_lab(c(r), c(g), c(b))
+    })
+}
+
+/// A linear channel laid over white in sRGB, as browsers do.
+pub(crate) fn on_white(v: f64, a: f64) -> f64 {
+    if a < 1.0 {
+        srgb_to_linear(a * linear_to_srgb(v) + 1.0 - a)
+    } else {
+        v
+    }
+}
+
+const GREY: f64 = 1e-6;
+
+/// `srgb_to_lab` for an alpha next to 1, as sums of weights leave it; `None`
+/// when its error could change the rounding to f32.
+fn quick_srgb_to_lab([r, g, b, a]: [f32; 4]) -> Option<[f32; 3]> {
+    const ERROR: f64 = 5e-12;
+    const KNEE: f64 = 0.04045;
+    let veil = 1.0 - a as f64;
+    let near_knee = |c: f32| (c as f64 - KNEE).abs() < 2e-5;
+    if veil > 1e-5 || near_knee(r) || near_knee(g) || near_knee(b) {
+        return None;
+    }
+    let c = |c: f32| {
+        let (v, c) = (decode_f32(c) as f64, c as f64);
+        let step = veil * (1.0 - c);
+        if c <= KNEE {
+            v + step / 12.92
+        } else {
+            let u = step / (c + 0.055);
+            v * (1.0 + u * (2.4 + u * 1.68))
+        }
+    };
+    let [l, a, b] = quick_oklab(c(r), c(g), c(b));
+    let is_grey = a.abs() < GREY && b.abs() < GREY;
+    let is_sure = |v: f64| rounds_alike(v, ERROR);
+    (is_sure(l) && (is_grey || is_sure(a) && is_sure(b))).then_some([l as f32, a as f32, b as f32])
+}
+
+/// Whether everything within `error` of `v` is the same f32.
+fn rounds_alike(v: f64, error: f64) -> bool {
+    (v - error) as f32 == (v + error) as f32
+}
+
+/// `linear_to_oklab` with toe lightness, off by less than 1e-14.
+fn quick_oklab(r: f64, g: f64, b: f64) -> [f64; 3] {
     let l = quick_cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
     let m = quick_cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
     let s = quick_cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    let lab = [
+    [
         toe(0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s),
         1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
         0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-    ];
-    lab.iter()
-        .all(|v| (v - ERROR) as f32 == (v + ERROR) as f32)
-        .then(|| lab.map(|v| v as f32))
+    ]
 }
 
 /// Cube root of a normal positive number within a few ulps: two steps of the
 /// series of `(1 - e)^(-1/3)` towards `1 / cbrt(x)`.
-#[cfg(any(test, target_arch = "wasm32"))]
 fn quick_cbrt(x: f64) -> f64 {
     const GUESS: u32 = 0x553e_f0ff;
     let y = f64::from_bits(((GUESS - (x.to_bits() >> 32) as u32 / 3) as u64) << 32);
@@ -419,6 +507,43 @@ mod tests {
         assert!(quick > 170_000);
         for x in [1e-300, 1e-45, 1e-6, 0.3, 1.0, 1.0001] {
             close(quick_cbrt(x) / x.cbrt(), 1.0, 1e-15);
+        }
+    }
+
+    #[test]
+    fn decode_f32_is_srgb_to_linear() {
+        for bits in (0..=1f32.to_bits()).step_by(5_003) {
+            let c = f32::from_bits(bits);
+            assert_eq!(decode_f32(c), srgb_to_linear(c as f64) as f32, "{c:e}");
+        }
+    }
+
+    #[test]
+    fn srgb_to_lab_decodes_and_lays_on_white() {
+        let slow = |[r, g, b, a]: [f32; 4]| {
+            let c = |v: f32| on_white(srgb_to_linear(v as f64) as f32 as f64, a as f64);
+            linear_to_lab(c(r), c(g), c(b))
+        };
+        let mut state = 1u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1 << 24) as f32
+        };
+        let mut quick = 0;
+        for i in 0..150_000 {
+            let [r, g, b, veil] = std::array::from_fn(|_| next());
+            let px = [r, g, b, 1.0 - veil * [0.0, 1e-5, 1.0][i % 3]];
+            assert_eq!(srgb_to_lab(px), slow(px), "{px:?}");
+            quick += usize::from(quick_srgb_to_lab(px).is_some());
+        }
+        assert!(quick > 90_000);
+        for i in 0..=3_000 {
+            let c = i as f32 / 3_000.0;
+            let px = [c, c, c, 1.0 - next() * 1e-5];
+            let (got, want) = (srgb_to_lab(px), slow(px));
+            assert_eq!(got[0], want[0], "{px:?}");
+            close(got[1] as f64, want[1] as f64, 5e-12);
+            close(got[2] as f64, want[2] as f64, 5e-12);
         }
     }
 

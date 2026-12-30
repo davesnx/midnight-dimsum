@@ -7,10 +7,11 @@ use std::ops::Range;
 
 use crate::bits::{Bits, Blobs, Run, components, equal, ones, passing, spans};
 use crate::color::{
-    DECODE, js_round, linear_to_lab, linear_to_srgb, oklab_to_linear, srgb_to_linear, toe_inv,
+    DECODE, js_round, linear_to_lab, linear_to_srgb, oklab_to_linear, on_white, srgb_to_lab,
+    toe_inv,
 };
-use crate::image::{Planes, Rgba, shrink};
-use crate::mask::{Lab, MaskOptions, RegionStats, lab_on_white, lab_planes, mask_size};
+use crate::image::{Rgba, Shrunk};
+use crate::mask::{Lab, MaskOptions, RegionStats, mask_size};
 
 /// Bits of `Colour::tag`.
 const KNOWN: u32 = 1;
@@ -144,25 +145,24 @@ fn reaches(px: u32, gap: u32) -> bool {
 }
 
 /// What the bytes of an sRGB pixel, alpha last, tell about its colour with
-/// the default `light_min` and `chroma_max`. Checked on all 2^24 colours.
+/// the default `light_min` and `chroma_max`, also when they are rounded.
 fn may_be_light(px: u32) -> bool {
-    reaches(px, 0x0158_4059) || px < 0xff00_0000
+    reaches(px, 0x015a_425b) || px < 0xff00_0000
 }
 
 fn surely_light(px: u32) -> bool {
-    reaches(px, 0x011e_1e1e)
+    reaches(px, 0x011c_1c1c)
 }
 
 fn may_be_dark(px: u32) -> bool {
-    let high = ((px & 0x7f_7f7f) + 0x6f_6f6f) & px & 0x80_8080;
-    (high != 0x80_8080 && ((px & 0x7f00) + 0x5000) & px & 0x8000 == 0) || px < 0xff00_0000
+    !(reaches(px, 0x016e_6e6e) || reaches(px | 0xff_00ff, 0x0101_4e01))
 }
 
 fn surely_dark(px: u32) -> bool {
-    ((px & 0x7f_7f7f) + 0x6f_6f6f) & px & 0x80_8080 == 0 && px >= 0xff00_0000
+    ((px & 0x7f_7f7f) + 0x70_7070) & px & 0x80_8080 == 0 && px >= 0xff00_0000
 }
 
-/// Two light pixels 7 codes apart in each channel are within 0.032.
+/// Two light pixels 7 codes apart in each channel are within `step`.
 fn surely_near(a: u32, b: u32) -> bool {
     let apart = (a & 0x7f_7f7f | 0x80_8080) - (b & 0x7f_7f7f) + 0x08_0808;
     apart & 0xf0_f0f0 == 0x80_8080 && a.min(b) >= 0xff00_0000
@@ -175,23 +175,31 @@ struct Palette {
     spread: u32,
     shift: u32,
     o: MaskOptions,
-    /// Pixel values are RGBA, and their bytes tell what the options ask.
-    hints: bool,
+    /// What pixel values stand for: RGBA, or places in these sRGB colours.
+    srgb: Vec<[f32; 4]>,
 }
 
 impl Palette {
     /// For RGBA pixels, `n` of them.
     fn of_image(n: usize, o: &MaskOptions) -> Self {
         let bits = (n / 4).max(1).ilog2().clamp(6, 12);
-        let usual = MaskOptions::default();
         Palette {
             known: vec![Cell::default(); 1 << bits],
             spread: 0x9e37_79b1,
             shift: 32 - bits,
             o: *o,
-            hints: o.light_min == usual.light_min
-                && o.chroma_max == usual.chroma_max
-                && o.step >= usual.step,
+            srgb: Vec::new(),
+        }
+    }
+
+    /// With a place for each pixel value from 0.
+    fn of_places(known: Vec<Cell<(u32, Colour)>>, srgb: Vec<[f32; 4]>, o: &MaskOptions) -> Self {
+        Palette {
+            known,
+            spread: 1,
+            shift: 0,
+            o: *o,
+            srgb,
         }
     }
 
@@ -211,18 +219,25 @@ impl Palette {
     /// Transparent pixels are judged over white (in sRGB, as browsers do).
     #[inline(never)]
     fn evaluate(&self, px: u32) -> Colour {
+        if let Some(&px) = self.srgb.get(px as usize) {
+            return Colour::new(srgb_to_lab(px), &self.o);
+        }
         let [r, g, b, a] = px.to_le_bytes();
         let a = (a as f64 / 255.0) as f32 as f64;
-        let c = |v: u8| {
-            let v = DECODE[v as usize] as f64;
-            if a < 1.0 {
-                srgb_to_linear(a * linear_to_srgb(v) + 1.0 - a)
-            } else {
-                v
-            }
-        };
+        let c = |v: u8| on_white(DECODE[v as usize] as f64, a);
         Colour::new(linear_to_lab(c(r), c(g), c(b)), &self.o)
     }
+}
+
+/// Where a scene has the bytes of its pixels.
+#[derive(Debug, Clone)]
+enum Bytes {
+    /// The pixel values are RGBA.
+    Values,
+    /// A shrunk image, over white.
+    Rounded(Vec<u32>),
+    /// OKLab planes have none.
+    Missing,
 }
 
 /// An image as the detector sees it.
@@ -230,8 +245,9 @@ impl Palette {
 pub(crate) struct Scene {
     pub(crate) w: usize,
     pub(crate) h: usize,
-    /// RGBA, or places in the palette for a scene of OKLab planes.
+    /// RGBA, or places in the palette for a shrunk image or OKLab planes.
     pub(crate) px: Vec<u32>,
+    bytes: Bytes,
     palette: Palette,
     /// The pixels equal to the one on their left, and above them.
     pub(crate) left: Bits,
@@ -239,7 +255,7 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
-    fn new(w: usize, h: usize, px: Vec<u32>, palette: Palette) -> Self {
+    fn new(w: usize, h: usize, px: Vec<u32>, bytes: Bytes, palette: Palette) -> Self {
         let (mut left, mut up) = (Bits::new(w, h), Bits::new(w, h));
         for y in 0..h {
             let row = &px[y * w..][..w];
@@ -266,6 +282,7 @@ impl Scene {
             w,
             h,
             px,
+            bytes,
             palette,
             left,
             up,
@@ -288,14 +305,31 @@ impl Scene {
                 id
             }));
         }
-        let palette = Palette {
-            known,
-            spread: 1,
-            shift: 0,
-            o: *o,
-            hints: false,
-        };
-        Scene::new(w, h, px, palette)
+        let palette = Palette::of_places(known, Vec::new(), o);
+        Scene::new(w, h, px, Bytes::Missing, palette)
+    }
+
+    /// A shrunk image, where equal pixels mostly share the place of one.
+    fn of_srgb(srgb: Vec<[f32; 4]>, w: usize, h: usize, o: &MaskOptions) -> Self {
+        let mut latest = [0u32; 1 << 10];
+        let mut px = Vec::with_capacity(srgb.len());
+        for (i, v) in srgb.iter().enumerate() {
+            let hash = v.iter().fold(0u32, |hash, v| {
+                (hash ^ v.to_bits()).wrapping_mul(0x9e37_79b1)
+            });
+            let place = &mut latest[hash as usize >> 22];
+            if srgb[*place as usize] != *v {
+                *place = i as u32;
+            }
+            px.push(*place);
+        }
+        let rounded = srgb.iter().map(|&[r, g, b, a]| {
+            let byte = |v: f32| ((a * v + 1.0 - a) * 255.0 + 0.5) as u8;
+            u32::from_le_bytes([byte(r), byte(g), byte(b), 255])
+        });
+        let bytes = Bytes::Rounded(rounded.collect());
+        let known = vec![Cell::default(); srgb.len()];
+        Scene::new(w, h, px, bytes, Palette::of_places(known, srgb, o))
     }
 
     fn of_image(img: Rgba<'_>, palette: Palette) -> Self {
@@ -304,7 +338,20 @@ impl Scene {
             .chunks_exact(4)
             .map(|px| u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
             .collect();
-        Scene::new(img.width() as usize, img.height() as usize, px, palette)
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        Scene::new(w, h, px, Bytes::Values, palette)
+    }
+
+    /// The bytes of the pixels, when they tell what the options ask.
+    fn bytes(&self) -> Option<&[u32]> {
+        let (o, usual) = (&self.palette.o, MaskOptions::default());
+        let bytes = match &self.bytes {
+            Bytes::Values => &self.px,
+            Bytes::Rounded(bytes) => bytes,
+            Bytes::Missing => return None,
+        };
+        (o.light_min == usual.light_min && o.chroma_max == usual.chroma_max && o.step >= usual.step)
+            .then_some(bytes)
     }
 
     /// The colour of a pixel value of this scene.
@@ -328,7 +375,7 @@ impl Scene {
         surely: impl Fn(u32) -> bool,
         test: impl Fn(Colour) -> bool,
     ) -> Bits {
-        let hints = self.palette.hints;
+        let bytes = self.bytes();
         let mut out = Bits::new(self.w, self.h);
         for y in 0..self.h {
             let row = &self.px[y * self.w..][..self.w];
@@ -337,10 +384,11 @@ impl Scene {
             for (k, (out, px)) in out.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
                 let mut open = among.map_or(!0 >> (64 - px.len()), |a| a.row(y)[k]);
                 let mut sure = 0;
-                if hints && open != 0 {
-                    open &= passing(px, &may);
+                if let Some(bytes) = bytes.filter(|_| open != 0) {
+                    let bytes = &bytes[y * self.w + k * 64..][..px.len()];
+                    open &= passing(bytes, &may);
                     if open != 0 {
-                        sure = open & passing(px, &surely);
+                        sure = open & passing(bytes, &surely);
                         open &= !sure;
                     }
                 }
@@ -568,6 +616,7 @@ impl Scene {
 
 /// The part of an image inside its frame, and the pixels along the border
 /// of that part.
+#[derive(Debug, PartialEq)]
 struct Frame {
     rows: Range<usize>,
     cols: Range<usize>,
@@ -576,39 +625,52 @@ struct Frame {
 }
 
 impl Frame {
+    fn of_pixels(w: usize, h: usize, o: &MaskOptions, colour: impl Fn(usize) -> Colour) -> Self {
+        let row = |y: usize| (y * w..(y + 1) * w).map(&colour).collect();
+        let column = |x: usize| (0..h).map(|y| colour(y * w + x)).collect();
+        Frame::find(w, h, o, row, column)
+    }
+
+    /// That of a shrunk image, from the few lines it takes.
+    fn of_shrunk(small: &Shrunk<'_>, w: usize, h: usize, o: &MaskOptions) -> Self {
+        let colours = |line: Vec<[f32; 4]>| {
+            let colour = |px| Colour::new(srgb_to_lab(px), o);
+            line.into_iter().map(colour).collect()
+        };
+        let row = |y: usize| colours(small.row(y));
+        let column = |x: usize| colours(small.column(x));
+        Frame::find(w, h, o, row, column)
+    }
+
     /// A thin frame: on each side, uniform lines that are not paper,
     /// followed by a line that mostly is. A side whose uniform lines are
     /// followed by ink (text at the frame) counts when the opposite side has
     /// a frame of the same width. A side whose lines stay uniform and dark
-    /// past `min(w, h) / 40` (at least 3) has none.
-    fn find(w: usize, h: usize, o: &MaskOptions, colour: impl Fn(usize) -> Colour) -> Self {
+    /// past `min(w, h) / 40` (at least 3) has none. `row` and `column` give
+    /// the colours of a line.
+    fn find(
+        w: usize,
+        h: usize,
+        o: &MaskOptions,
+        row: impl Fn(usize) -> Vec<Colour>,
+        column: impl Fn(usize) -> Vec<Colour>,
+    ) -> Self {
         let max = (w.min(h) / 40).max(3).min(w.min(h).saturating_sub(1));
-        let side = |line: &dyn Fn(usize, usize) -> usize, len: usize| {
-            for d in 0..=max {
-                let px: Vec<Colour> = (0..len).map(|k| colour(line(d, k))).collect();
-                if 2 * px.iter().filter(|c| c.is_light()).count() >= len {
-                    return (d, true);
-                }
-                let mut mean = [0.0f64; 3];
-                for c in &px {
-                    for (sum, v) in mean.iter_mut().zip(c.lab) {
-                        *sum += v as f64;
-                    }
-                }
-                let mean = mean.map(|v| v / len as f64);
-                let near = |c: &&Colour| c.apart(mean) <= o.step * o.step;
-                if 10 * px.iter().filter(near).count() < 9 * len {
-                    return (d, false);
-                }
-            }
-            (0, false)
-        };
-        let found = [
-            side(&|d, k| d * w + k, w),
-            side(&|d, k| (h - 1 - d) * w + k, w),
-            side(&|d, k| k * w + d, h),
-            side(&|d, k| k * w + w - 1 - d, h),
-        ];
+        let mut lines: [Vec<Vec<Colour>>; 4] = Default::default();
+        let found: [(usize, bool); 4] = std::array::from_fn(|side| {
+            let end = (0..=max).find_map(|d| {
+                let line = match side {
+                    0 => row(d),
+                    1 => row(h - 1 - d),
+                    2 => column(d),
+                    _ => column(w - 1 - d),
+                };
+                let end = ends_frame(&line, o);
+                lines[side].push(line);
+                end.map(|is_paper| (d, is_paper))
+            });
+            end.unwrap_or((0, false))
+        });
         let sides: [usize; 4] = std::array::from_fn(|s| match (found[s], found[s ^ 1]) {
             ((d, true), _) => d,
             ((d, false), (e, true)) if d == e => d,
@@ -622,16 +684,18 @@ impl Frame {
 
         let (rows, cols) = (top..h - bottom, left..w - right);
         let (iw, ih) = (cols.len(), rows.len());
-        let is_light = |x: usize, y: usize| colour(y * w + x).is_light();
-        let line = |y: usize| cols.clone().filter(|&x| is_light(x, y)).count();
-        let ends = |y: usize| {
-            usize::from(is_light(cols.start, y)) + usize::from(iw > 1 && is_light(cols.end - 1, y))
+        let light = |side: usize, d: usize, part: Range<usize>| {
+            lines[side][d][part].iter().filter(|c| c.is_light()).count()
         };
-        let light = line(rows.start)
-            + if ih > 1 { line(rows.end - 1) } else { 0 }
-            + (rows.start + 1..rows.end.saturating_sub(1))
-                .map(ends)
-                .sum::<usize>();
+        let between = rows.start + 1..rows.end.max(rows.start + 2) - 1;
+        let light = light(0, top, cols.clone())
+            + if ih > 1 {
+                light(1, bottom, cols.clone())
+            } else {
+                0
+            }
+            + light(2, left, between.clone())
+            + if iw > 1 { light(3, right, between) } else { 0 };
         Frame {
             border: iw * ih.min(2) + ih.saturating_sub(2) * iw.min(2),
             light,
@@ -639,6 +703,22 @@ impl Frame {
             cols,
         }
     }
+}
+
+/// Whether a line is no more of a frame, and then, whether it is paper.
+fn ends_frame(line: &[Colour], o: &MaskOptions) -> Option<bool> {
+    if 2 * line.iter().filter(|c| c.is_light()).count() >= line.len() {
+        return Some(true);
+    }
+    let mut mean = [0.0f64; 3];
+    for c in line {
+        for (sum, v) in mean.iter_mut().zip(c.lab) {
+            *sum += v as f64;
+        }
+    }
+    let mean = mean.map(|v| v / line.len() as f64);
+    let near = |c: &&Colour| c.apart(mean) <= o.step * o.step;
+    (10 * line.iter().filter(near).count() < 9 * line.len()).then_some(false)
 }
 
 /// The paper: the light pixels connected to the border.
@@ -666,10 +746,10 @@ impl Paper {
         }
         let inside = inside.zip(&light, |a, b| a & b);
         let far = o.step * o.step;
+        let bytes = scene.bytes();
         let near = |i: usize, j: usize| {
-            let (a, b) = (scene.px[i], scene.px[j]);
-            scene.palette.hints && surely_near(a, b)
-                || scene.of(a).apart(scene.of(b).lab.map(f64::from)) <= far
+            bytes.is_some_and(|px| surely_near(px[i], px[j]))
+                || scene.colour(i).apart(scene.colour(j).lab.map(f64::from)) <= far
         };
         let runs = components(
             &inside,
@@ -792,10 +872,11 @@ impl Page {
         let palette = Palette::of_image(img.pixels(), o);
         let Some((w, h)) = mask_size(img.width(), img.height()) else {
             let (w, h) = (img.width() as usize, img.height() as usize);
-            let frame = Frame::find(w, h, o, |i| {
+            let colour = |i: usize| {
                 let px = &img.data()[4 * i..][..4];
                 palette.of(u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
-            });
+            };
+            let frame = Frame::of_pixels(w, h, o, colour);
             if frame.light == 0 {
                 return None;
             }
@@ -803,14 +884,13 @@ impl Page {
             let found = find_page(&scene, frame, o)?;
             return Some(Page { scene, found });
         };
-        let mut small = Planes::default();
-        shrink(img, w, h, &mut small);
-        let mut lab = Lab::default();
-        lab_planes(&small, &mut lab);
-        let lab = lab_on_white(&small, &lab);
-        let small = Scene::of_lab(&lab, w as usize, h as usize, o);
-        let frame = Frame::find(small.w, small.h, o, |i| small.colour(i));
-        let found = find_page(&small, frame, o)?;
+        let small = Shrunk::new(img, w, h);
+        let (w, h) = (w as usize, h as usize);
+        let frame = Frame::of_shrunk(&small, w, h, o);
+        if frame.light == 0 {
+            return None;
+        }
+        let found = find_page(&Scene::of_srgb(small.all(), w, h, o), frame, o)?;
         let scene = Scene::of_image(img, palette);
         let found = found.scaled(&scene, o);
         Some(Page { scene, found })
@@ -848,7 +928,7 @@ impl Found {
 }
 
 pub(crate) fn find(scene: &Scene, o: &MaskOptions) -> Found {
-    let frame = Frame::find(scene.w, scene.h, o, |i| scene.colour(i));
+    let frame = Frame::of_pixels(scene.w, scene.h, o, |i| scene.colour(i));
     judge(scene, Paper::find(scene, frame, o), o, true)
 }
 
@@ -1404,50 +1484,94 @@ fn classify(
 mod tests {
     use super::*;
 
-    fn opaque(rgb: [u32; 3]) -> u32 {
-        rgb[0] | rgb[1] << 8 | rgb[2] << 16 | 0xff00_0000
+    /// An opaque colour in 0..=255 and the pixel it is rounded to.
+    fn rounded(rgb: [f32; 3]) -> (u32, Colour) {
+        let [r, g, b] = rgb.map(|v| v.round() as u32);
+        let lab = srgb_to_lab([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0]);
+        let px = r | g << 8 | b << 16 | 0xff00_0000;
+        (px, Colour::new(lab, &MaskOptions::default()))
     }
 
     #[test]
-    fn bytes_agree_with_the_colour() {
-        let palette = Palette::of_image(1, &MaskOptions::default());
+    fn rounded_bytes_agree_with_the_colour() {
         let check = |rgb| {
-            let px = opaque(rgb);
-            let c = palette.evaluate(px);
+            let (px, c) = rounded(rgb);
             assert!(may_be_light(px) || !c.is_light(), "{rgb:?}");
             assert!(c.is_light() || !surely_light(px), "{rgb:?}");
             assert!(may_be_dark(px) || !c.is_dark(), "{rgb:?}");
             assert!(c.is_dark() || !surely_dark(px), "{rgb:?}");
         };
-        for u in 0..=255 {
-            for v in 0..=255 {
-                for bound in [144, 145, 166, 167, 168, 175, 176, 191, 192, 225, 226] {
-                    check([bound, u, v]);
-                    check([u, bound, v]);
-                    check([u, v, bound]);
+        for bound in [144.0, 146.0, 165.0, 166.0, 178.0, 190.0, 228.0] {
+            for at in [bound - 0.51, bound - 0.5] {
+                check([at; 3]);
+                for i in 0..171 * 171 {
+                    let (u, v) = ((i / 171) as f32 * 1.5, (i % 171) as f32 * 1.5);
+                    check([at, u, v]);
+                    check([u, at, v]);
+                    check([u, v, at]);
                 }
             }
         }
     }
 
     #[test]
-    fn near_bytes_are_near_colours() {
+    fn near_rounded_bytes_are_near_colours() {
         let o = MaskOptions::default();
-        let palette = Palette::of_image(1, &o);
         for i in 0..18 * 18 * 18 {
-            let from = [i / 324, i / 18 % 18, i % 18].map(|v| 170 + 5 * v);
-            let c = palette.evaluate(opaque(from));
+            let at = [i / 324, i / 18 % 18, i % 18].map(|v| (165 + 5 * v) as f32);
             for corner in 0..8 {
-                let to = [0, 1, 2].map(|c| match corner >> c & 1 {
-                    0 => from[c] - 7,
-                    _ => (from[c] + 8).min(255),
+                let ends = [0, 1, 2].map(|c| match corner >> c & 1 {
+                    0 => [at[c] + 0.49, at[c] - 7.5],
+                    _ => [at[c] - 0.5, (at[c] + 8.49).min(255.0)],
                 });
-                assert!(surely_near(opaque(from), opaque(to)));
-                let other = palette.evaluate(opaque(to));
-                let apart = c.apart(other.lab.map(|v| v as f64));
-                let light = c.is_light() && other.is_light();
-                assert!(!light || apart <= o.step * o.step, "{from:?} {to:?}");
+                let [(a, one), (b, other)] = [0, 1].map(|k| rounded(ends.map(|e| e[k])));
+                assert!(surely_near(a, b));
+                let apart = one.apart(other.lab.map(f64::from));
+                let light = one.is_light() && other.is_light();
+                assert!(!light || apart <= o.step * o.step, "{ends:?}");
             }
         }
+        for c in 0..3 {
+            let mut other = [200.0; 3];
+            for far in [192.0, 209.0] {
+                other[c] = far;
+                assert!(!surely_near(rounded([200.0; 3]).0, rounded(other).0));
+            }
+        }
+    }
+
+    #[test]
+    fn frame_of_a_shrunk_image() {
+        let data: Vec<u8> = (0..960 * 640)
+            .flat_map(|i| {
+                let (x, y) = (i % 960, i / 960);
+                let is_inside = (12..960 - 16).contains(&x) && (4..640 - 8).contains(&y);
+                let is_ink = x < 40 && y < 30
+                    || (200..240).contains(&x) && y > 600
+                    || x > 900 && (100..120).contains(&y);
+                match (is_inside, is_ink) {
+                    (false, _) => [20, 30, 60, 255],
+                    (_, true) => [0, 0, 0, 255],
+                    _ => [255; 4],
+                }
+            })
+            .collect();
+        let (w, h, o) = (480, 320, MaskOptions::default());
+        let small = Shrunk::new(Rgba::new(960, 640, &data).unwrap(), 480, 320);
+        let frame = Frame::of_shrunk(&small, w, h, &o);
+        assert_eq!((&frame.rows, &frame.cols), (&(2..316), &(6..472)));
+
+        let scene = Scene::of_srgb(small.all(), w, h, &o);
+        let mut ring = Vec::new();
+        for y in 2..316 {
+            for x in 6..472 {
+                if y == 2 || y == 315 || x == 6 || x == 471 {
+                    ring.push(scene.colour(y * w + x));
+                }
+            }
+        }
+        let light = ring.iter().filter(|c| c.is_light()).count();
+        assert_eq!((frame.border, frame.light), (ring.len(), light));
+        assert_eq!(frame, Frame::of_pixels(w, h, &o, |i| scene.colour(i)));
     }
 }
