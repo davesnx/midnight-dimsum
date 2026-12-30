@@ -116,7 +116,7 @@ pub struct Lab {
 }
 
 impl Lab {
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
     pub fn chroma(&self, i: usize) -> f64 {
         (self.a[i] as f64).hypot(self.b[i] as f64)
     }
@@ -403,7 +403,18 @@ fn colour_spread(edge: &[u8], paperish: &[u8], lab: &Lab) -> f64 {
 }
 
 fn is_light(lab: &Lab, o: &MaskOptions, i: usize) -> bool {
-    lab.l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max
+    if lab.l[i] as f64 >= o.light_min {
+        if cfg!(target_arch = "wasm32") {
+            let a = f64::from(lab.a[i]);
+            let b = f64::from(lab.b[i]);
+            let c = (a * a + b * b).sqrt();
+            if (c - o.chroma_max).abs() > c * (4.0 * f64::EPSILON) {
+                return c <= o.chroma_max;
+            }
+        }
+        return lab.chroma(i) <= o.chroma_max;
+    }
+    false
 }
 
 fn seam_band(closed: &[u8], w: usize, h: usize) -> Vec<u8> {
