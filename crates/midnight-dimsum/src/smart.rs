@@ -608,8 +608,18 @@ fn cmax(l: f64, a: f64, b: f64) -> f64 {
     row(l0) + fl * (row(l0 + 1) - row(l0))
 }
 
-/// The `v006` transform.
-pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
+/// The pixel function of layer 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// [`invert_pixel`], OKLab lightness inversion (`v006`).
+    Oklab,
+    /// [`crate::contrast_invert::invert_pixel`], WCAG contrast-preserving
+    /// inversion (`v008`).
+    Contrast,
+}
+
+/// The `v006` transform, or `v008` with [`Layer::Contrast`].
+pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer) -> Output {
     let (light_share, level) = white_level(p, ctx, None);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
@@ -643,7 +653,17 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
             }
             let k = cell[i];
             let paper = [0, 1, 2].map(|q| c.paper[q][k] as f64);
-            let rgb = invert_pixel(colour(lab, i), paper, ink[i], &ctx3, &ip);
+            let rgb = match layer {
+                Layer::Oklab => invert_pixel(colour(lab, i), paper, ink[i], &ctx3, &ip),
+                Layer::Contrast => crate::contrast_invert::invert_pixel(
+                    [p.r[i], p.g[i], p.b[i]].map(f64::from),
+                    colour(lab, i),
+                    paper,
+                    ink[i],
+                    &ctx3,
+                    &ip,
+                ),
+            };
             (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
             fixed += a * ctx3.lum(rgb[0], rgb[1], rgb[2]);
         }
