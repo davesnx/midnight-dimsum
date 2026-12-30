@@ -1,5 +1,5 @@
 //! JNI bindings for the Android library (`android/lib`, Kotlin object
-//! `dev.sancho.midnightdimsum.MidnightDimsum`).
+//! `dev.sancho.midnightdimsum.Dimsum`).
 //!
 //! Colours cross the boundary as `0xRRGGBB` ints and images as RGBA8 byte
 //! arrays, so the Kotlin side needs no Android types and runs on the host JVM.
@@ -7,10 +7,10 @@
 use std::cell::RefCell;
 
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{JByteArray, JClass, JIntArray};
+use jni::objects::{JByteArray, JClass, JDoubleArray, JIntArray, JObject};
 use jni::sys::{jboolean, jdouble, jint};
 use jni::{Env, EnvUnowned};
-use midnight_dimsum::{Job, Rgb8, Rgba, Scratch, Settings, Transform};
+use midnight_dimsum::{Error, Info, Job, Rgb8, Rgba, Scratch, Settings, Transform, image};
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::new());
@@ -18,6 +18,16 @@ thread_local! {
 
 pub fn rgb(c: i32) -> Rgb8 {
     Rgb8([(c >> 16) as u8, (c >> 8) as u8, c as u8])
+}
+
+fn settings(background: Rgb8, text: Rgb8, brightness: f64, red_filter: bool) -> Settings {
+    Settings {
+        background,
+        text,
+        brightness,
+        red_filter,
+        ..Settings::default()
+    }
 }
 
 /// Runs the algorithm (`textInvert`) on `rgba` in place, for a page of
@@ -30,20 +40,14 @@ pub fn dim(
     text: Rgb8,
     brightness: f64,
     red_filter: bool,
-) -> midnight_dimsum::Result<()> {
-    let settings = Settings {
-        background,
-        text,
-        brightness,
-        red_filter,
-        ..Settings::default()
-    };
+) -> midnight_dimsum::Result<Info> {
+    let settings = settings(background, text, brightness, red_filter);
     let input = rgba.to_vec();
     let img = Rgba::new(width, height, &input)?;
     SCRATCH.with_borrow_mut(|scratch| {
         Job::new(img, &settings, scratch)
             .dim(Transform::TextInvert, rgba)
-            .map(|_| ())
+            .map(Info::from)
     })
 }
 
@@ -141,7 +145,41 @@ fn size(env: &mut Env, width: jint, height: jint) -> jni::errors::Result<(u32, u
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_dim<'caller>(
+pub extern "system" fn Java_dev_sancho_midnightdimsum_Dimsum_nativeImage<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    input: JByteArray<'caller>,
+    background: jint,
+    text: jint,
+    brightness: jdouble,
+    red_filter: jboolean,
+) -> JObject<'caller> {
+    unowned
+        .with_env(|env| -> jni::errors::Result<JObject<'caller>> {
+            let settings = settings(rgb(background), rgb(text), brightness, red_filter);
+            let bytes = env.convert_byte_array(&input)?;
+            let tag = match image(&bytes, &settings) {
+                Ok(png) => return Ok(env.byte_array_from_slice(&png)?.into()),
+                Err(Error::UnsupportedFormat) => "UnsupportedFormat",
+                Err(Error::Decode(_)) => "DecodeError",
+                Err(Error::Encode(_)) => "EncodeError",
+                Err(Error::ImageTooLarge) => "ImageTooLarge",
+                Err(e) => {
+                    env.throw_new(
+                        jni::jni_str!("java/lang/IllegalStateException"),
+                        jni::strings::JNIString::from(e.to_string()),
+                    )?;
+                    return Err(jni::errors::Error::JavaException);
+                }
+            };
+            Ok(env.new_string(tag)?.into())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_sancho_midnightdimsum_Dimsum_nativePixels<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     width: jint,
@@ -151,9 +189,9 @@ pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_dim<'caller
     text: jint,
     brightness: jdouble,
     red_filter: jboolean,
-) {
+) -> JDoubleArray<'caller> {
     unowned
-        .with_env(|env| -> jni::errors::Result<()> {
+        .with_env(|env| -> jni::errors::Result<JDoubleArray<'caller>> {
             let (width, height) = size(env, width, height)?;
             let mut data = env.convert_byte_array(&rgba)?;
             let done = dim(
@@ -165,23 +203,30 @@ pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_dim<'caller
                 brightness,
                 red_filter,
             );
-            match done {
-                Ok(()) => {
-                    let bytes: Vec<i8> = data.iter().map(|&b| b as i8).collect();
-                    rgba.set_region(env, 0, &bytes)
+            let info = match done {
+                Ok(info) => info,
+                Err(e) => {
+                    env.throw_new(
+                        jni::jni_str!("java/lang/IllegalArgumentException"),
+                        jni::strings::JNIString::from(e.to_string()),
+                    )?;
+                    return Err(jni::errors::Error::JavaException);
                 }
-                Err(e) => env.throw_new(
-                    jni::jni_str!("java/lang/IllegalArgumentException"),
-                    jni::strings::JNIString::from(e.to_string()),
-                ),
-            }
+            };
+            let values = [info.gain, info.text_zone, info.light_share, info.level]
+                .map(|value| value.unwrap_or(f64::NAN));
+            let out = JDoubleArray::new(env, values.len())?;
+            out.set_region(env, 0, &values)?;
+            let bytes: Vec<i8> = data.iter().map(|&b| b as i8).collect();
+            rgba.set_region(env, 0, &bytes)?;
+            Ok(out)
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_sancho_midnightdimsum_MidnightDimsum_findImages<'caller>(
+pub extern "system" fn Java_dev_sancho_midnightdimsum_Dimsum_findImages<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     width: jint,
