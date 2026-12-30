@@ -606,7 +606,7 @@ fn white_inside_a_hatched_shape_takes_the_colour_of_its_card() {
             page
         }
     });
-    for t in [Transform::V006, Transform::V008] {
+    for t in [Transform::V006, Transform::V008, Transform::V009] {
         let (out, inverted) = img.run_as(t);
         assert!(inverted > 0.9, "{t:?}: inverted share {inverted}");
         let card_out = out.at(1050, 480);

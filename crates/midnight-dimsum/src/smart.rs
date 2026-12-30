@@ -773,6 +773,9 @@ pub enum Layer {
     /// [`crate::contrast_invert::invert_pixel`], WCAG contrast-preserving
     /// inversion (`v008`).
     Contrast,
+    /// [`crate::css_invert::invert_pixel`], CSS `invert(1)
+    /// hue-rotate(180deg)` (`v009`).
+    Css,
 }
 
 /// The output of an inverted surface of colour `paper` (toe OKLab), as
@@ -788,10 +791,12 @@ fn surface_out(layer: Layer, paper: [f64; 3], ctx: &Context, ip: &InvertParams) 
             ctx,
             ip,
         ),
+        Layer::Css => crate::css_invert::surface_pixel(paper, ctx, ip),
     }
 }
 
-/// The `v006` transform, or `v008` with [`Layer::Contrast`]; `rules`
+/// The `v006` transform, or `v008` with [`Layer::Contrast`] and `v009`
+/// with [`Layer::Css`]; `rules`
 /// adds flat shading and raised panels (`v0061`, `v0081`).
 pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: Rules) -> Output {
     let (light_share, level) = white_level(p, ctx, None);
@@ -830,6 +835,14 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
             let rgb = match layer {
                 Layer::Oklab => invert_pixel(colour(lab, i), paper, ink[i], &ctx3, &ip),
                 Layer::Contrast => crate::contrast_invert::invert_pixel(
+                    [p.r[i], p.g[i], p.b[i]].map(f64::from),
+                    colour(lab, i),
+                    paper,
+                    ink[i],
+                    &ctx3,
+                    &ip,
+                ),
+                Layer::Css => crate::css_invert::invert_pixel(
                     [p.r[i], p.g[i], p.b[i]].map(f64::from),
                     colour(lab, i),
                     paper,
