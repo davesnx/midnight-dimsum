@@ -2,20 +2,21 @@
 //! share its tests, masks are rows of bits, and a hole is measured only as
 //! far as its verdict needs.
 
+use std::cell::Cell;
 use std::ops::Range;
 
-use crate::bits::{Bits, Blobs, Run, components, count, equal, ones, spans};
+use crate::bits::{Bits, Blobs, Run, components, equal, ones, passing, spans};
 use crate::color::{
     DECODE, js_round, linear_to_lab, linear_to_srgb, oklab_to_linear, srgb_to_linear, toe_inv,
 };
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, MaskOptions, RegionStats, lab_on_white, lab_planes, mask_size};
 
-/// Bits of `Colour::tag`; below them are its level and its hue key.
-const LIGHT: u32 = 1 << 31;
-const DARK: u32 = 1 << 30;
-const MID: u32 = 1 << 29;
-const LEVEL: u32 = 16;
+/// Bits of `Colour::tag`.
+const KNOWN: u32 = 1;
+const LIGHT: u32 = 1 << 1;
+const DARK: u32 = 1 << 2;
+const MID: u32 = 1 << 3;
 
 /// Lightness levels of the paper's histogram.
 const LEVELS: usize = 200;
@@ -27,7 +28,7 @@ const VOTE_STEP: f64 = 0.03;
 /// ... covering at least this share of the hole's core (or drawn) pixels.
 const VOTE_SHARE: f64 = 0.5;
 /// The steps of a and b that sRGB colours reach, and how many each has.
-const VOTE_FROM: [f64; 2] = [8.0, 6.0];
+const VOTE_FROM: [usize; 2] = [8, 6];
 const VOTE_SPAN: usize = 18;
 const VOTE_KEYS: usize = 34 * VOTE_SPAN * VOTE_SPAN;
 /// A hole that is thick, has fewer than `mark_flat` flat drawn pixels and
@@ -64,7 +65,7 @@ const INK_GREY: f64 = 0.4;
 const TEXTURE_CORE: usize = 256;
 
 /// OKLab with toe lightness, and what the detector asks of it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Colour {
     pub(crate) lab: [f32; 3],
     tag: u32,
@@ -74,20 +75,12 @@ impl Colour {
     fn new(lab: [f32; 3], o: &MaskOptions) -> Self {
         let [l, a, b] = lab.map(f64::from);
         let flag = |on: bool, bit: u32| if on { bit } else { 0 };
-        let level = js_round(l * LEVELS as f64).clamp(0.0, LEVELS as f64) as u32;
-        let step = |v: f64, from: f64, span: usize| {
-            ((v / VOTE_STEP).floor() - from).clamp(0.0, span as f64 - 1.0) as usize
-        };
-        let key = (step(l, 0.0, 34) * VOTE_SPAN + step(a + 0.5, VOTE_FROM[0], VOTE_SPAN))
-            * VOTE_SPAN
-            + step(b + 0.5, VOTE_FROM[1], VOTE_SPAN);
         Colour {
             lab,
-            tag: flag(l >= o.light_min && at_most(a, b, o.chroma_max), LIGHT)
+            tag: KNOWN
+                | flag(l >= o.light_min && at_most(a, b, o.chroma_max), LIGHT)
                 | flag(l < 0.6, DARK)
-                | flag(l > 0.3 && l < 0.75, MID)
-                | level << LEVEL
-                | key as u32,
+                | flag(l > 0.3 && l < 0.75, MID),
         }
     }
 
@@ -100,11 +93,16 @@ impl Colour {
     }
 
     fn level(&self) -> usize {
-        (self.tag >> LEVEL & 0xff) as usize
+        ((self.lab[0] as f64 * LEVELS as f64 + 0.5) as usize).min(LEVELS)
     }
 
     fn key(&self) -> usize {
-        (self.tag & 0xffff) as usize
+        let step = |v: f64, from: usize, span: usize| {
+            ((v / VOTE_STEP) as usize).clamp(from, from + span - 1) - from
+        };
+        let [l, a, b] = self.lab.map(f64::from);
+        (step(l, 0, 34) * VOTE_SPAN + step(a + 0.5, VOTE_FROM[0], VOTE_SPAN)) * VOTE_SPAN
+            + step(b + 0.5, VOTE_FROM[1], VOTE_SPAN)
     }
 
     fn chroma(&self) -> f64 {
@@ -139,23 +137,109 @@ fn at_most(a: f64, b: f64, max: f64) -> bool {
     }
 }
 
+/// Whether every byte of `px` reaches 256 minus that byte of `gap`, for
+/// bounds of 128 and up.
+fn reaches(px: u32, gap: u32) -> bool {
+    ((px & 0x7f7f_7f7f) + gap) & px & 0x8080_8080 == 0x8080_8080
+}
+
+/// What the bytes of an sRGB pixel, alpha last, tell about its colour with
+/// the default `light_min` and `chroma_max`. Checked on all 2^24 colours.
+fn may_be_light(px: u32) -> bool {
+    reaches(px, 0x0158_4059) || px < 0xff00_0000
+}
+
+fn surely_light(px: u32) -> bool {
+    reaches(px, 0x011e_1e1e)
+}
+
+fn may_be_dark(px: u32) -> bool {
+    let high = ((px & 0x7f_7f7f) + 0x6f_6f6f) & px & 0x80_8080;
+    (high != 0x80_8080 && ((px & 0x7f00) + 0x5000) & px & 0x8000 == 0) || px < 0xff00_0000
+}
+
+fn surely_dark(px: u32) -> bool {
+    ((px & 0x7f_7f7f) + 0x6f_6f6f) & px & 0x80_8080 == 0 && px >= 0xff00_0000
+}
+
+/// Two light pixels 7 codes apart in each channel are within 0.032.
+fn surely_near(a: u32, b: u32) -> bool {
+    let apart = (a & 0x7f_7f7f | 0x80_8080) - (b & 0x7f_7f7f) + 0x08_0808;
+    apart & 0xf0_f0f0 == 0x80_8080 && a.min(b) >= 0xff00_0000
+}
+
+/// The colours of an image by pixel value, worked out when first asked for.
+#[derive(Debug, Clone)]
+struct Palette {
+    known: Vec<Cell<(u32, Colour)>>,
+    spread: u32,
+    shift: u32,
+    o: MaskOptions,
+    /// Pixel values are RGBA, and their bytes tell what the options ask.
+    hints: bool,
+}
+
+impl Palette {
+    /// For RGBA pixels, `n` of them.
+    fn of_image(n: usize, o: &MaskOptions) -> Self {
+        let bits = (n / 4).max(1).ilog2().clamp(6, 12);
+        let usual = MaskOptions::default();
+        Palette {
+            known: vec![Cell::default(); 1 << bits],
+            spread: 0x9e37_79b1,
+            shift: 32 - bits,
+            o: *o,
+            hints: o.light_min == usual.light_min
+                && o.chroma_max == usual.chroma_max
+                && o.step >= usual.step,
+        }
+    }
+
+    #[inline(always)]
+    fn of(&self, px: u32) -> Colour {
+        let slot = &self.known[(px.wrapping_mul(self.spread) >> self.shift) as usize];
+        let (known, colour) = slot.get();
+        if known == px && colour.tag & KNOWN != 0 {
+            colour
+        } else {
+            let colour = self.evaluate(px);
+            slot.set((px, colour));
+            colour
+        }
+    }
+
+    /// Transparent pixels are judged over white (in sRGB, as browsers do).
+    #[inline(never)]
+    fn evaluate(&self, px: u32) -> Colour {
+        let [r, g, b, a] = px.to_le_bytes();
+        let a = (a as f64 / 255.0) as f32 as f64;
+        let c = |v: u8| {
+            let v = DECODE[v as usize] as f64;
+            if a < 1.0 {
+                srgb_to_linear(a * linear_to_srgb(v) + 1.0 - a)
+            } else {
+                v
+            }
+        };
+        Colour::new(linear_to_lab(c(r), c(g), c(b)), &self.o)
+    }
+}
+
 /// An image as the detector sees it.
 #[derive(Debug, Clone)]
 pub(crate) struct Scene {
     pub(crate) w: usize,
     pub(crate) h: usize,
-    /// Per pixel, its colour in `colours`.
+    /// RGBA, or places in the palette for a scene of OKLab planes.
     pub(crate) px: Vec<u32>,
-    pub(crate) colours: Vec<Colour>,
-    /// The RGBA of each colour; empty for a scene of OKLab planes.
-    pub(crate) rgba: Vec<[u8; 4]>,
+    palette: Palette,
     /// The pixels equal to the one on their left, and above them.
     pub(crate) left: Bits,
     up: Bits,
 }
 
 impl Scene {
-    fn new(w: usize, h: usize, px: Vec<u32>, colours: Vec<Colour>, rgba: Vec<[u8; 4]>) -> Self {
+    fn new(w: usize, h: usize, px: Vec<u32>, palette: Palette) -> Self {
         let (mut left, mut up) = (Bits::new(w, h), Bits::new(w, h));
         for y in 0..h {
             let row = &px[y * w..][..w];
@@ -182,120 +266,115 @@ impl Scene {
             w,
             h,
             px,
-            colours,
-            rgba,
+            palette,
             left,
             up,
         }
     }
 
     pub(crate) fn of_lab(lab: &Lab, w: usize, h: usize, o: &MaskOptions) -> Self {
-        let mut colours: Vec<Colour> = Vec::new();
+        let mut known: Vec<Cell<(u32, Colour)>> = Vec::new();
         let mut px: Vec<u32> = Vec::with_capacity(w * h);
         for i in 0..w * h {
             let lab = [lab.l[i], lab.a[i], lab.b[i]];
             let is = |j: Option<usize>| {
                 let id = px[j?];
-                (colours[id as usize].lab == lab).then_some(id)
+                (known[id as usize].get().1.lab == lab).then_some(id)
             };
-            let known = is(i.checked_sub(1)).or_else(|| is(i.checked_sub(w)));
-            px.push(known.unwrap_or_else(|| {
-                colours.push(Colour::new(lab, o));
-                colours.len() as u32 - 1
+            let same = is(i.checked_sub(1)).or_else(|| is(i.checked_sub(w)));
+            px.push(same.unwrap_or_else(|| {
+                let id = known.len() as u32;
+                known.push(Cell::new((id, Colour::new(lab, o))));
+                id
             }));
         }
-        Scene::new(w, h, px, colours, Vec::new())
+        let palette = Palette {
+            known,
+            spread: 1,
+            shift: 0,
+            o: *o,
+            hints: false,
+        };
+        Scene::new(w, h, px, palette)
     }
 
-    /// Transparent pixels are judged over white (in sRGB, as browsers do).
-    pub(crate) fn of_image(img: Rgba<'_>, o: &MaskOptions) -> Self {
-        const SLOTS: u32 = 12;
-        let decode: &[f32; 256] = &DECODE;
-        let mut slots = vec![(0u32, u32::MAX); 1 << SLOTS];
-        let (mut colours, mut rgba) = (Vec::new(), Vec::new());
-        let (mut last, mut id) = (0, u32::MAX);
+    fn of_image(img: Rgba<'_>, palette: Palette) -> Self {
         let px = img
             .data()
             .chunks_exact(4)
-            .map(|px| {
-                let px = [px[0], px[1], px[2], px[3]];
-                let key = u32::from_le_bytes(px);
-                if key != last || id == u32::MAX {
-                    let slot = &mut slots[(key.wrapping_mul(0x9e37_79b1) >> (32 - SLOTS)) as usize];
-                    if slot.0 != key || slot.1 == u32::MAX {
-                        *slot = (key, colours.len() as u32);
-                        let [r, g, b, a] = px;
-                        let a = (a as f64 / 255.0) as f32 as f64;
-                        let c = |v: u8| {
-                            let v = decode[v as usize] as f64;
-                            if a < 1.0 {
-                                srgb_to_linear(a * linear_to_srgb(v) + 1.0 - a)
-                            } else {
-                                v
-                            }
-                        };
-                        colours.push(Colour::new(linear_to_lab(c(r), c(g), c(b)), o));
-                        rgba.push(px);
-                    }
-                    (last, id) = *slot;
-                }
-                id
-            })
+            .map(|px| u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
             .collect();
-        let (w, h) = (img.width() as usize, img.height() as usize);
-        Scene::new(w, h, px, colours, rgba)
+        Scene::new(img.width() as usize, img.height() as usize, px, palette)
     }
 
-    pub(crate) fn colour(&self, i: usize) -> &Colour {
-        &self.colours[self.px[i] as usize]
+    /// The colour of a pixel value of this scene.
+    #[inline(always)]
+    pub(crate) fn of(&self, px: u32) -> Colour {
+        self.palette.of(px)
     }
 
-    /// The pixels whose colour passes `test`.
-    fn having(&self, test: impl Fn(&Colour) -> bool) -> Bits {
-        self.marked(|id| test(&self.colours[id]))
+    #[inline(always)]
+    pub(crate) fn colour(&self, i: usize) -> Colour {
+        self.of(self.px[i])
     }
 
-    /// The pixels whose colour, given by its place in `colours`, passes
-    /// `test`.
-    pub(crate) fn marked(&self, test: impl Fn(usize) -> bool) -> Bits {
+    /// The pixels of `among` (without it, all) whose colour passes `test`.
+    /// It is asked once per run of a colour, and only where the bytes `may`
+    /// pass and do not `surely` pass.
+    fn select(
+        &self,
+        among: Option<&Bits>,
+        may: impl Fn(u32) -> bool,
+        surely: impl Fn(u32) -> bool,
+        test: impl Fn(Colour) -> bool,
+    ) -> Bits {
+        let hints = self.palette.hints;
         let mut out = Bits::new(self.w, self.h);
         for y in 0..self.h {
-            let px = &self.px[y * self.w..][..self.w];
-            let mut last = 0;
-            for ((out, &same), px) in out
-                .row_mut(y)
-                .iter_mut()
-                .zip(self.left.row(y))
-                .zip(px.chunks(64))
-            {
-                let first = !same & !0 >> (64 - px.len());
-                let mut passed = 0;
-                for x in ones(first) {
-                    passed |= u64::from(test(px[x] as usize)) << x;
+            let row = &self.px[y * self.w..][..self.w];
+            let same = self.left.row(y);
+            let (mut was_open, mut was_in) = (0, 0);
+            for (k, (out, px)) in out.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
+                let mut open = among.map_or(!0 >> (64 - px.len()), |a| a.row(y)[k]);
+                let mut sure = 0;
+                if hints && open != 0 {
+                    open &= passing(px, &may);
+                    if open != 0 {
+                        sure = open & passing(px, &surely);
+                        open &= !sure;
+                    }
                 }
-                let carried = same.wrapping_add(passed << 1).wrapping_add(last);
-                *out = passed | same & !carried;
-                last = *out >> 63;
+                let follows = open & same[k] & (open << 1 | was_open);
+                let passed = ones(open & !follows)
+                    .fold(0, |passed, x| passed | u64::from(test(self.of(px[x]))) << x);
+                let failed = follows.wrapping_add((passed << 1 | was_in) & follows);
+                *out = sure | passed | follows & !failed;
+                (was_open, was_in) = (open >> 63, (*out & open) >> 63);
             }
         }
         out
     }
 
-    /// Calls `f` with the colours of the set pixels of `mask` in `from..to`
-    /// of row `y`, and how many pixels in a row have each.
-    #[inline]
-    fn tally(
-        &self,
-        mask: &Bits,
-        y: usize,
-        from: usize,
-        to: usize,
-        mut f: impl FnMut(&Colour, usize),
-    ) {
-        self.lengths(mask, y, from, to, |id, len| f(&self.colours[id], len));
+    fn light(&self, among: Option<&Bits>) -> Bits {
+        self.select(among, may_be_light, surely_light, |c| c.is_light())
     }
 
-    /// `tally` with the colour given by its place in `colours`.
+    /// The pixels of `light` within `band` of the lightness `l`.
+    fn like_paper(&self, light: &Bits, l: f64, band: f64) -> Bits {
+        self.select(
+            Some(light),
+            |_| true,
+            |_| false,
+            |c| (c.lab[0] as f64 - l).abs() <= band,
+        )
+    }
+
+    fn dark(&self, among: &Bits) -> Bits {
+        self.select(Some(among), may_be_dark, surely_dark, |c| c.is_dark())
+    }
+
+    /// Calls `f` with the values of the set pixels of `mask` in `from..to`
+    /// of row `y`, and how many pixels in a row have each.
     #[inline]
     pub(crate) fn lengths(
         &self,
@@ -303,7 +382,7 @@ impl Scene {
         y: usize,
         from: usize,
         to: usize,
-        mut f: impl FnMut(usize, usize),
+        mut f: impl FnMut(u32, usize),
     ) {
         let (row, same) = (mask.row(y), self.left.row(y));
         for (k, inside) in spans(from, to) {
@@ -312,66 +391,71 @@ impl Scene {
             while word != 0 {
                 let x = word.trailing_zeros();
                 let len = 1 + ((word & same) >> x >> 1).trailing_ones();
-                f(
-                    self.px[y * self.w + k * 64 + x as usize] as usize,
-                    len as usize,
-                );
+                f(self.px[y * self.w + k * 64 + x as usize], len as usize);
                 word &= !(u64::MAX >> (64 - x - len));
             }
         }
     }
 
-    /// Rows (top, bottom) and columns (left, right) of a thin frame: on each
-    /// side, uniform lines that are not paper, followed by a line that mostly
-    /// is. A side whose uniform lines are followed by ink (text at the frame)
-    /// counts when the opposite side has a frame of the same width. A side
-    /// whose lines stay uniform and dark past `min(w, h) / 40` (at least 3)
-    /// has none.
-    fn frame(&self, tol: f64) -> [usize; 4] {
-        let (w, h) = (self.w, self.h);
-        let max = (w.min(h) / 40).max(3).min(w.min(h).saturating_sub(1));
-        let side = |line: &dyn Fn(usize, usize) -> usize, len: usize| {
-            for d in 0..=max {
-                let px = || (0..len).map(|k| self.colour(line(d, k)));
-                if 2 * px().filter(|c| c.is_light()).count() >= len {
-                    return (d, true);
-                }
-                let mut mean = [0.0f64; 3];
-                for c in px() {
-                    for (sum, v) in mean.iter_mut().zip(c.lab) {
-                        *sum += v as f64;
-                    }
-                }
-                let mean = mean.map(|v| v / len as f64);
-                if 10 * px().filter(|c| c.apart(mean) <= tol * tol).count() < 9 * len {
-                    return (d, false);
-                }
-            }
-            (0, false)
+    /// `lengths` by colour.
+    fn tally(
+        &self,
+        mask: &Bits,
+        y: usize,
+        from: usize,
+        to: usize,
+        mut f: impl FnMut(Colour, usize),
+    ) {
+        self.lengths(mask, y, from, to, |px, len| f(self.of(px), len));
+    }
+
+    /// Of the pixels of word `k` in row `y`, those equal to the pixels on
+    /// their right and below them, or without them.
+    fn plain(&self, y: usize, k: usize) -> u64 {
+        let left = self.left.row(y);
+        let next = left
+            .get(k + 1)
+            .map_or(1 << ((self.w - 1) % 64), |v| v << 63);
+        let below = if y + 1 < self.h {
+            self.up.row(y + 1)[k]
+        } else {
+            !0
         };
-        let found = [
-            side(&|d, k| d * w + k, w),
-            side(&|d, k| (h - 1 - d) * w + k, w),
-            side(&|d, k| k * w + d, h),
-            side(&|d, k| k * w + w - 1 - d, h),
-        ];
-        let sides: [usize; 4] = std::array::from_fn(|s| match (found[s], found[s ^ 1]) {
-            ((d, true), _) => d,
-            ((d, false), (e, true)) if d == e => d,
-            _ => 0,
-        });
-        if sides[0] + sides[1] >= h || sides[2] + sides[3] >= w {
-            return [0; 4];
-        }
-        sides
+        (left[k] >> 1 | next) & below
     }
 
     /// Whether `i` and the pixels on its right and below it are too close
     /// for an edge between them.
     fn is_flat(&self, i: usize) -> bool {
-        let alike = |j: usize| self.px[i] == self.px[j] || self.colour(i).alike(self.colour(j));
+        let alike = |j: usize| self.px[i] == self.px[j] || self.colour(i).alike(&self.colour(j));
         (i % self.w == self.w - 1 || alike(i + 1))
             && (i + self.w >= self.px.len() || alike(i + self.w))
+    }
+
+    /// Of the pixels of word `k` in row `y`, those with another colour within
+    /// `STROKE` px on both sides along their row or their column.
+    fn may_be_stroke(&self, y: usize, k: usize) -> u64 {
+        let left = self.left.row(y);
+        let (word, before) = (left[k], k.checked_sub(1).map_or(0, |k| left[k]));
+        let after = left.get(k + 1).copied().unwrap_or(0);
+        let same_left = word & (word << 1 | before >> 63);
+        let same_right = (word >> 1 | after << 63) & (word >> 2 | after << 62);
+        let up = |y: usize| if y < self.h { self.up.row(y)[k] } else { 0 };
+        let same_above = up(y) & y.checked_sub(1).map_or(0, up);
+        let same_below = up(y + 1) & up(y + 2);
+        !(same_left | same_right) | !(same_above | same_below)
+    }
+
+    /// Whether `i` has a ground.
+    fn is_stroke(&self, i: usize) -> bool {
+        let (x, y) = (i % self.w, i / self.w);
+        let least = self.colour(i).lab[0] as f64 + STROKE_CONTRAST;
+        let lit = |j: usize| self.colour(j).lab[0] as f64 >= least;
+        let between = |before: usize, after: usize, step: usize| {
+            (1..=before.min(STROKE as usize)).any(|d| lit(i - d * step))
+                && (1..=after.min(STROKE as usize)).any(|d| lit(i + d * step))
+        };
+        between(x, self.w - 1 - x, 1) || self.w > 1 && between(y, self.h - 1 - y, self.w)
     }
 
     /// The ground of a pixel in a thin stroke: along its row or its column,
@@ -482,6 +566,81 @@ impl Scene {
     }
 }
 
+/// The part of an image inside its frame, and the pixels along the border
+/// of that part.
+struct Frame {
+    rows: Range<usize>,
+    cols: Range<usize>,
+    border: usize,
+    light: usize,
+}
+
+impl Frame {
+    /// A thin frame: on each side, uniform lines that are not paper,
+    /// followed by a line that mostly is. A side whose uniform lines are
+    /// followed by ink (text at the frame) counts when the opposite side has
+    /// a frame of the same width. A side whose lines stay uniform and dark
+    /// past `min(w, h) / 40` (at least 3) has none.
+    fn find(w: usize, h: usize, o: &MaskOptions, colour: impl Fn(usize) -> Colour) -> Self {
+        let max = (w.min(h) / 40).max(3).min(w.min(h).saturating_sub(1));
+        let side = |line: &dyn Fn(usize, usize) -> usize, len: usize| {
+            for d in 0..=max {
+                let px: Vec<Colour> = (0..len).map(|k| colour(line(d, k))).collect();
+                if 2 * px.iter().filter(|c| c.is_light()).count() >= len {
+                    return (d, true);
+                }
+                let mut mean = [0.0f64; 3];
+                for c in &px {
+                    for (sum, v) in mean.iter_mut().zip(c.lab) {
+                        *sum += v as f64;
+                    }
+                }
+                let mean = mean.map(|v| v / len as f64);
+                let near = |c: &&Colour| c.apart(mean) <= o.step * o.step;
+                if 10 * px.iter().filter(near).count() < 9 * len {
+                    return (d, false);
+                }
+            }
+            (0, false)
+        };
+        let found = [
+            side(&|d, k| d * w + k, w),
+            side(&|d, k| (h - 1 - d) * w + k, w),
+            side(&|d, k| k * w + d, h),
+            side(&|d, k| k * w + w - 1 - d, h),
+        ];
+        let sides: [usize; 4] = std::array::from_fn(|s| match (found[s], found[s ^ 1]) {
+            ((d, true), _) => d,
+            ((d, false), (e, true)) if d == e => d,
+            _ => 0,
+        });
+        let [top, bottom, left, right] = if sides[0] + sides[1] >= h || sides[2] + sides[3] >= w {
+            [0; 4]
+        } else {
+            sides
+        };
+
+        let (rows, cols) = (top..h - bottom, left..w - right);
+        let (iw, ih) = (cols.len(), rows.len());
+        let is_light = |x: usize, y: usize| colour(y * w + x).is_light();
+        let line = |y: usize| cols.clone().filter(|&x| is_light(x, y)).count();
+        let ends = |y: usize| {
+            usize::from(is_light(cols.start, y)) + usize::from(iw > 1 && is_light(cols.end - 1, y))
+        };
+        let light = line(rows.start)
+            + if ih > 1 { line(rows.end - 1) } else { 0 }
+            + (rows.start + 1..rows.end.saturating_sub(1))
+                .map(ends)
+                .sum::<usize>();
+        Frame {
+            border: iw * ih.min(2) + ih.saturating_sub(2) * iw.min(2),
+            light,
+            rows,
+            cols,
+        }
+    }
+}
+
 /// The paper: the light pixels connected to the border.
 struct Paper {
     /// Inside the frame.
@@ -497,20 +656,21 @@ struct Paper {
 }
 
 impl Paper {
-    fn find(scene: &Scene, o: &MaskOptions) -> Self {
+    fn find(scene: &Scene, frame: Frame, o: &MaskOptions) -> Self {
         let (w, h) = (scene.w, scene.h);
-        let light = scene.having(Colour::is_light);
-        let [top, bottom, left, right] = scene.frame(o.step);
-        let (rows, cols) = (top..h - bottom, left..w - right);
-
+        let Frame { rows, cols, .. } = frame;
+        let light = scene.light(None);
         let mut inside = Bits::new(w, h);
         for y in rows.clone() {
             inside.fill(y, cols.start, cols.end);
         }
         let inside = inside.zip(&light, |a, b| a & b);
         let far = o.step * o.step;
-        let near =
-            |i: usize, j: usize| scene.colour(i).apart(scene.colour(j).lab.map(f64::from)) <= far;
+        let near = |i: usize, j: usize| {
+            let (a, b) = (scene.px[i], scene.px[j]);
+            scene.palette.hints && surely_near(a, b)
+                || scene.of(a).apart(scene.of(b).lab.map(f64::from)) <= far
+        };
         let runs = components(
             &inside,
             0,
@@ -540,30 +700,12 @@ impl Paper {
             edge.fill(r.y as usize, r.from as usize, r.to as usize);
         }
 
-        let (iw, ih) = (cols.len(), rows.len());
-        let lines = |y: usize| light.count(y, cols.start, cols.end);
-        let ends = |y: usize| {
-            usize::from(light.get(cols.start, y))
-                + usize::from(iw > 1 && light.get(cols.end - 1, y))
-        };
-        let border = iw * ih.min(2) + ih.saturating_sub(2) * iw.min(2);
-        let border_light = lines(rows.start)
-            + if ih > 1 { lines(rows.end - 1) } else { 0 }
-            + (rows.start + 1..rows.end.saturating_sub(1))
-                .map(ends)
-                .sum::<usize>();
-        let border_light_frac = if border > 0 {
-            border_light as f64 / border as f64
-        } else {
-            0.0
-        };
-
         let mut levels = [0usize; LEVELS + 1];
         for y in rows.clone() {
             scene.tally(&edge, y, 0, w, |c, len| levels[c.level()] += len);
         }
         let (share, l) = flat_share(&levels, o.paper_band);
-        let alike = scene.having(|c| c.is_light() && (c.lab[0] as f64 - l).abs() <= o.paper_band);
+        let alike = scene.like_paper(&light, l, o.paper_band);
         let on_edge = edge.zip(&alike, |e, a| e & a);
         let (mut n, mut a, mut b, mut sq) = (0usize, 0f64, 0f64, 0f64);
         for y in rows.clone() {
@@ -586,7 +728,11 @@ impl Paper {
             cols,
             edge,
             alike,
-            border_light_frac,
+            border_light_frac: if frame.border > 0 {
+                frame.light as f64 / frame.border as f64
+            } else {
+                0.0
+            },
             share,
             l,
             spread,
@@ -643,9 +789,18 @@ pub(crate) struct Page {
 impl Page {
     /// Large images are judged as in [`crate::mask::page_region_fixed`].
     pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions) -> Option<Self> {
+        let palette = Palette::of_image(img.pixels(), o);
         let Some((w, h)) = mask_size(img.width(), img.height()) else {
-            let scene = Scene::of_image(img, o);
-            let found = find_page(&scene, o)?;
+            let (w, h) = (img.width() as usize, img.height() as usize);
+            let frame = Frame::find(w, h, o, |i| {
+                let px = &img.data()[4 * i..][..4];
+                palette.of(u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
+            });
+            if frame.light == 0 {
+                return None;
+            }
+            let scene = Scene::of_image(img, palette);
+            let found = find_page(&scene, frame, o)?;
             return Some(Page { scene, found });
         };
         let mut small = Planes::default();
@@ -654,8 +809,9 @@ impl Page {
         lab_planes(&small, &mut lab);
         let lab = lab_on_white(&small, &lab);
         let small = Scene::of_lab(&lab, w as usize, h as usize, o);
-        let found = find_page(&small, o)?;
-        let scene = Scene::of_image(img, o);
+        let frame = Frame::find(small.w, small.h, o, |i| small.colour(i));
+        let found = find_page(&small, frame, o)?;
+        let scene = Scene::of_image(img, palette);
         let found = found.scaled(&scene, o);
         Some(Page { scene, found })
     }
@@ -665,41 +821,49 @@ impl Found {
     /// The masks at the size of `scene`, where paper-coloured pixels next
     /// to the paper join it.
     fn scaled(&self, scene: &Scene, o: &MaskOptions) -> Self {
-        let (w, h) = (scene.w, scene.h);
-        let light = scene.having(Colour::is_light);
-        let l = self.stats.paper_l;
-        let paper = scene.having(|c| c.is_light() && (c.lab[0] as f64 - l).abs() <= o.paper_band);
-        let near = |mask: &Bits| mask.grow(1).scaled(w, h).zip(&paper, |near, p| near & p);
-        let edge = self.edge.scaled(w, h).zip(&light, |e, l| e & l);
+        let scaled = |mask: &Bits| mask.scaled(scene.w, scene.h);
+        let (mut edge, mut closed) = (scaled(&self.edge), scaled(&self.closed));
+        let by_edge = scaled(&self.edge.grow(1));
+        let by_closed = scaled(&self.closed.grow(1));
+        let beside = by_closed.zip(&closed, |by, c| by & !c);
+        let light = edge.zip(&by_edge, |e, by| e | by);
+        let light = scene.light(Some(&light.zip(&beside, |l, by| l | by)));
+        edge = edge.zip(&light, |e, l| e & l);
+        let beside = beside.zip(&by_edge.zip(&edge, |by, e| by & !e), |c, e| c | e);
+        let paper = scene.like_paper(
+            &beside.zip(&light, |by, l| by & l),
+            self.stats.paper_l,
+            o.paper_band,
+        );
+        edge = edge.zip(&by_edge.zip(&paper, |by, p| by & p), |e, p| e | p);
+        closed = closed.zip(&by_closed.zip(&paper, |by, p| by & p), |c, p| c | p);
         Found {
-            edge: edge.zip(&near(&self.edge), |e, n| e | n),
-            closed: self
-                .closed
-                .scaled(w, h)
-                .zip(&near(&self.closed), |c, n| c | n),
-            solid: self.solid.scaled(w, h),
-            tinted: self.tinted.scaled(w, h),
+            edge,
+            closed,
+            solid: scaled(&self.solid),
+            tinted: scaled(&self.tinted),
             stats: self.stats,
         }
     }
 }
 
 pub(crate) fn find(scene: &Scene, o: &MaskOptions) -> Found {
-    judge(scene, Paper::find(scene, o), o)
+    let frame = Frame::find(scene.w, scene.h, o, |i| scene.colour(i));
+    judge(scene, Paper::find(scene, frame, o), o, true)
 }
 
 /// `find` for a caller that only wants pages.
-fn find_page(scene: &Scene, o: &MaskOptions) -> Option<Found> {
-    let paper = Paper::find(scene, o);
+fn find_page(scene: &Scene, frame: Frame, o: &MaskOptions) -> Option<Found> {
+    let paper = Paper::find(scene, frame, o);
     if !paper.is_one_colour(o) {
         return None;
     }
-    Some(judge(scene, paper, o)).filter(|f| f.stats.is_page)
+    Some(judge(scene, paper, o, false)).filter(|f| f.stats.is_page)
 }
 
-fn judge(scene: &Scene, paper: Paper, o: &MaskOptions) -> Found {
+fn judge(scene: &Scene, paper: Paper, o: &MaskOptions, exact: bool) -> Found {
     let n = (scene.w * scene.h) as f64;
-    let (mut closed, mut solid, mut tinted, ink) = classify(scene, &paper, o);
+    let (mut closed, mut solid, mut tinted, ink) = classify(scene, &paper, o, exact);
     let lit = paper.edge.total();
     let ink_frac = ink as f64 / n;
     let anchored = paper.border_light_frac >= o.border_min
@@ -726,28 +890,38 @@ fn judge(scene: &Scene, paper: Paper, o: &MaskOptions) -> Found {
     }
 }
 
-/// Of a set of drawn pixels: how many, how many of them have their
-/// flatness judged, and how many of those are flat.
-#[derive(Default, Clone, Copy)]
-struct Flatness {
-    count: usize,
-    judged: usize,
-    flat: usize,
+/// Connected pixels that are not paper, and how many there are.
+struct Hole<'a> {
+    runs: &'a [Run],
+    all: usize,
+    /// Those not of the paper's lightness ...
+    drawn: usize,
+    /// ... and of these, those in the core and the dark ones.
+    thick: usize,
+    dark: usize,
 }
 
-/// A hole awaiting the colour vote.
-struct Judged {
-    runs: Range<usize>,
-    drawn: usize,
-    dark: usize,
-    thick: usize,
-    /// Mean OKLab chroma of the drawn pixels.
-    chroma: f64,
-    ink: bool,
+impl Hole<'_> {
+    /// The words its runs touch: the row, the place in it, the bits.
+    fn words(&self) -> impl Iterator<Item = (usize, usize, u64)> + '_ {
+        self.runs.iter().flat_map(|r| {
+            spans(r.from as usize, r.to as usize).map(move |(k, inside)| (r.y as usize, k, inside))
+        })
+    }
+
+    fn fill(&self, mask: &mut Bits) {
+        for r in self.runs {
+            mask.fill(r.y as usize, r.from as usize, r.to as usize);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verdict {
+    Photo,
+    Ink,
     /// Ink only as a flat mark: not counted toward `min_ink`.
-    mark: bool,
-    /// Up to `max_ink`: may have a dominant colour, and vote.
-    votes: bool,
+    Mark,
 }
 
 /// The holes of the paper.
@@ -755,67 +929,177 @@ struct Holes<'a> {
     scene: &'a Scene,
     o: &'a MaskOptions,
     paper: &'a Paper,
-    /// Drawn pixels, and those that survive the `thin_radius` erosion.
+    n: f64,
+    /// Drawn pixels, those that survive the `thin_radius` erosion, and the
+    /// dark ones.
     rest: Bits,
     core: Bits,
-    /// Drawn pixels in a thin stroke or next to one.
-    strokes: Option<Bits>,
-    /// With `colour_vote`: every hole judged so far, its runs in `kept`.
-    judged: Vec<Judged>,
-    kept: Vec<Run>,
-    graphics: Vec<Run>,
+    dark: Bits,
+    /// Drawn pixels in a thin stroke, in the rows asked for so far.
+    strokes: Bits,
+    known: Vec<bool>,
     /// Pixel counts per quantised colour (zero between uses).
     counts: Vec<u32>,
     touched: Vec<u32>,
-    dark_ink: usize,
 }
 
 impl Holes<'_> {
+    fn measure<'r>(&self, runs: &'r [Run]) -> Hole<'r> {
+        let mut hole = Hole {
+            runs,
+            all: 0,
+            drawn: 0,
+            thick: 0,
+            dark: 0,
+        };
+        for r in runs {
+            let y = r.y as usize;
+            let (rest, core, dark) = (self.rest.row(y), self.core.row(y), self.dark.row(y));
+            hole.all += (r.to - r.from) as usize;
+            for (k, inside) in spans(r.from as usize, r.to as usize) {
+                hole.drawn += (rest[k] & inside).count_ones() as usize;
+                hole.thick += (core[k] & inside).count_ones() as usize;
+                hole.dark += (dark[k] & inside).count_ones() as usize;
+            }
+        }
+        hole
+    }
+
+    fn is_thin(&self, hole: &Hole) -> bool {
+        (hole.thick as f64) < self.o.thin_share * hole.drawn as f64
+    }
+
+    fn is_small(&self, hole: &Hole) -> bool {
+        hole.drawn as f64 <= self.o.small_hole * self.n
+    }
+
+    /// May have a dominant colour, and vote.
+    fn votes(&self, hole: &Hole) -> bool {
+        hole.drawn as f64 <= self.o.max_ink * self.n
+    }
+
+    /// Has enough paper inside for a large area of it.
+    fn may_split(&self, hole: &Hole) -> bool {
+        let paper = hole.all - hole.drawn;
+        paper > 0 && paper as f64 >= self.o.enclosed_min * self.n
+    }
+
+    /// The most dark ink that the verdicts on `holes` can add up to.
+    fn most_ink(&self, holes: &[Hole]) -> usize {
+        let may_be_ink =
+            |h: &&Hole| self.is_thin(h) || self.is_small(h) || self.votes(h) || self.may_split(h);
+        holes.iter().filter(may_be_ink).map(|h| h.dark).sum()
+    }
+
+    fn verdict(&mut self, hole: &Hole) -> Verdict {
+        let (thin, small) = (self.is_thin(hole), self.is_small(hole));
+        if thin || !self.votes(hole) || small && hole.thick < TEXTURE_CORE {
+            return if thin || small {
+                Verdict::Ink
+            } else {
+                Verdict::Photo
+            };
+        }
+        if !small && !self.is_neutral(hole) {
+            return if hole.all == hole.drawn && self.is_flat(hole) {
+                Verdict::Mark
+            } else {
+                Verdict::Photo
+            };
+        }
+        let textured = self.colours(hole).1 >= TEXTURE_SPREAD
+            && !self.is_flat(hole)
+            && (small || (self.lettering(hole) as f64) < TINT_TEXT * hole.drawn as f64);
+        if textured {
+            Verdict::Photo
+        } else {
+            Verdict::Ink
+        }
+    }
+
+    /// Whether the hole is a flat graphic around large areas of paper.
+    fn is_graphic(&self, hole: &Hole) -> bool {
+        self.may_split(hole)
+            && self.is_mostly_flat(
+                hole,
+                |y, k| self.rest.row(y)[k],
+                hole.drawn,
+                self.o.graphic_flat,
+            )
+    }
+
+    fn is_neutral(&self, hole: &Hole) -> bool {
+        let o = self.o;
+        let limit = if 2 * hole.dark > hole.drawn {
+            o.ink_chroma_dark
+        } else {
+            o.ink_chroma
+        };
+        let drawn = hole.drawn as f64;
+        let (mut chroma, mut mid) = (0.0, 0);
+        for r in hole.runs {
+            let (y, from, to) = (r.y as usize, r.from as usize, r.to as usize);
+            self.scene.tally(&self.rest, y, from, to, |c, len| {
+                chroma += c.chroma() * len as f64;
+                mid += if c.tag & MID != 0 { len } else { 0 };
+            });
+            if chroma > limit * drawn * (1.0 + 1e-6) {
+                return false;
+            }
+        }
+        chroma / drawn <= limit && mid as f64 / drawn <= o.ink_midtones
+    }
+
+    /// Mean OKLab chroma of the drawn pixels.
+    fn chroma(&self, hole: &Hole) -> f64 {
+        let mut chroma = 0.0;
+        for r in hole.runs {
+            let (y, from, to) = (r.y as usize, r.from as usize, r.to as usize);
+            self.scene.tally(&self.rest, y, from, to, |c, len| {
+                chroma += c.chroma() * len as f64;
+            });
+        }
+        chroma / hole.drawn as f64
+    }
+
     /// The quantised colours of the hole's core pixels (its drawn pixels
     /// when it has too few core pixels): the one covering at least
     /// `VOTE_SHARE` of them; and the spread of the core pixels and the
     /// paper inside, as one more colour: the number of equally common
     /// colours with the same chance that two pixels match (0 with fewer
     /// than `TEXTURE_CORE` core pixels).
-    fn colours(&mut self, runs: &[Run], drawn: usize, cores: usize) -> (Option<u32>, f64) {
-        let use_core = cores >= VOTE_MIN;
-        let (mask, total) = if use_core {
-            (&self.core, cores)
+    fn colours(&mut self, hole: &Hole) -> (Option<usize>, f64) {
+        let (mask, total) = if hole.thick >= VOTE_MIN {
+            (&self.core, hole.thick)
         } else {
-            (&self.rest, drawn)
+            (&self.rest, hole.drawn)
         };
         if total < VOTE_MIN {
             return (None, 0.0);
         }
         self.counts.resize(VOTE_KEYS, 0);
-        for r in runs {
-            let (counts, touched) = (&mut self.counts, &mut self.touched);
-            self.scene.tally(
-                mask,
-                r.y as usize,
-                r.from as usize,
-                r.to as usize,
-                |c, len| {
-                    let slot = &mut counts[c.key()];
-                    if *slot == 0 {
-                        touched.push(c.key() as u32);
-                    }
-                    *slot += len as u32;
-                },
-            );
+        let (counts, touched) = (&mut self.counts, &mut self.touched);
+        for r in hole.runs {
+            let (y, from, to) = (r.y as usize, r.from as usize, r.to as usize);
+            self.scene.tally(mask, y, from, to, |c, len| {
+                let key = c.key();
+                if counts[key] == 0 {
+                    touched.push(key as u32);
+                }
+                counts[key] += len as u32;
+            });
         }
         let (mut best, mut top, mut matches) = (0, 0, 0.0);
-        for k in self.touched.drain(..) {
-            let c = std::mem::take(&mut self.counts[k as usize]);
+        for k in touched.drain(..).map(|k| k as usize) {
+            let c = std::mem::take(&mut counts[k]);
             matches += c as f64 * c as f64;
             if c > top || (c == top && k < best) {
                 (best, top) = (k, c);
             }
         }
         let dominant = top as f64 >= VOTE_SHARE * total as f64;
-        let spread = if cores >= TEXTURE_CORE {
-            let count: usize = runs.iter().map(|r| (r.to - r.from) as usize).sum();
-            let paper = (count - drawn) as f64;
+        let spread = if hole.thick >= TEXTURE_CORE {
+            let paper = (hole.all - hole.drawn) as f64;
             (total as f64 + paper).powi(2) / (matches + paper * paper)
         } else {
             0.0
@@ -823,175 +1107,155 @@ impl Holes<'_> {
         (dominant.then_some(best), spread)
     }
 
-    /// Flat pixels among the set ones of `mask` in the hole.
-    fn flat(&self, mask: &Bits, runs: &[Run]) -> usize {
-        let scene = self.scene;
-        runs.iter()
-            .map(|r| {
-                let (y, row) = (r.y as usize, mask.row(r.y as usize));
-                spans(r.from as usize, r.to as usize)
-                    .map(|(k, inside)| {
-                        ones(row[k] & inside)
-                            .filter(|x| scene.is_flat(y * scene.w + k * 64 + x))
-                            .count()
-                    })
-                    .sum::<usize>()
-            })
-            .sum()
-    }
-
-    fn strokes(&mut self) -> &Bits {
-        let (scene, rest) = (self.scene, &self.rest);
-        self.strokes.get_or_insert_with(|| {
-            let mut stroke = Bits::new(scene.w, scene.h);
-            for y in 0..scene.h {
-                for (k, out) in stroke.row_mut(y).iter_mut().enumerate() {
-                    for x in ones(rest.row(y)[k]) {
-                        *out |= u64::from(scene.ground(y * scene.w + k * 64 + x).is_some()) << x;
-                    }
-                }
-            }
-            stroke.grow(1).zip(rest, |s, r| s & r)
-        })
-    }
-
-    /// The flatness of the hole's drawn pixels outside strokes; not judged
-    /// next to a stroke.
-    fn ground(&mut self, runs: &[Run]) -> Flatness {
-        self.strokes();
-        let strokes = self.strokes.as_ref().unwrap();
-        let scene = self.scene;
-        let mut out = Flatness::default();
-        for r in runs {
-            let y = r.y as usize;
-            let row = strokes.row(y);
-            for (k, inside) in spans(r.from as usize, r.to as usize) {
-                let ground = self.rest.row(y)[k] & !row[k] & inside;
-                let right = row[k] >> 1 | row.get(k + 1).map_or(0, |v| v << 63);
-                let below = if y + 1 < scene.h {
-                    strokes.row(y + 1)[k]
-                } else {
-                    0
-                };
-                let judged = ground & !right & !below;
-                out.count += ground.count_ones() as usize;
-                out.judged += judged.count_ones() as usize;
-                out.flat += ones(judged)
-                    .filter(|x| scene.is_flat(y * scene.w + k * 64 + x))
-                    .count();
+    /// Whether at least `share` of the hole's `total` pixels in `judged`
+    /// are flat.
+    fn is_mostly_flat(
+        &self,
+        hole: &Hole,
+        judged: impl Fn(usize, usize) -> u64,
+        total: usize,
+        share: f64,
+    ) -> bool {
+        let enough = share * total as f64;
+        let (mut flat, mut left) = (0, total);
+        for (y, k, inside) in hole.words() {
+            let judged = judged(y, k) & inside;
+            let plain = judged & self.scene.plain(y, k);
+            let at = y * self.scene.w + k * 64;
+            let by_colour = ones(judged & !plain).filter(|x| self.scene.is_flat(at + x));
+            flat += plain.count_ones() as usize + by_colour.count();
+            left -= judged.count_ones() as usize;
+            if flat as f64 >= enough || ((flat + left) as f64) < enough {
+                break;
             }
         }
-        out
+        flat as f64 >= enough
+    }
+
+    fn find_strokes(&mut self, rows: Range<usize>) {
+        for y in rows {
+            if std::mem::replace(&mut self.known[y], true) {
+                continue;
+            }
+            for (k, found) in self.strokes.row_mut(y).iter_mut().enumerate() {
+                let at = y * self.scene.w + k * 64;
+                *found = ones(self.rest.row(y)[k] & self.scene.may_be_stroke(y, k))
+                    .filter(|x| self.scene.is_stroke(at + x))
+                    .fold(0, |found, x| found | 1 << x);
+            }
+        }
+    }
+
+    /// The drawn pixels of word `k` in row `y` in a stroke or next to one.
+    fn lined(&self, y: usize, k: usize) -> u64 {
+        let h = self.scene.h;
+        if y == h || k == self.rest.stride {
+            return 0;
+        }
+        let near = (y.saturating_sub(1)..(y + 2).min(h)).fold(0, |near, y| {
+            let row = self.strokes.row(y);
+            let before = k.checked_sub(1).map_or(0, |k| row[k] >> 63);
+            let after = row.get(k + 1).map_or(0, |v| v << 63);
+            near | row[k] | row[k] << 1 | before | row[k] >> 1 | after
+        });
+        near & self.rest.row(y)[k]
+    }
+
+    /// Whether the hole's drawn pixels are flat: those outside strokes in a
+    /// ground that carries strokes, not judged next to a stroke.
+    fn is_flat(&mut self, hole: &Hole) -> bool {
+        let [first, last] = [hole.runs[0], hole.runs[hole.runs.len() - 1]].map(|r| r.y as usize);
+        self.find_strokes(first.saturating_sub(1)..(last + 3).min(self.scene.h));
+        let ground = |y: usize, k: usize| self.rest.row(y)[k] & !self.lined(y, k);
+        let judged = |y: usize, k: usize| {
+            let right = self.lined(y, k) >> 1 | self.lined(y, k + 1) << 63;
+            ground(y, k) & !right & !self.lined(y + 1, k)
+        };
+        let (mut outside, mut total) = (0, 0);
+        for (y, k, inside) in hole.words() {
+            outside += (ground(y, k) & inside).count_ones() as usize;
+            total += (judged(y, k) & inside).count_ones() as usize;
+        }
+        let share = self.o.mark_flat;
+        if total > 0 && (hole.drawn - outside) as f64 >= STROKE_SHARE * hole.drawn as f64 {
+            self.is_mostly_flat(hole, judged, total, share)
+        } else {
+            self.is_mostly_flat(hole, |y, k| self.rest.row(y)[k], hole.drawn, share)
+        }
     }
 
     /// Dark pixels in a stroke on paper.
-    fn lettering(&self, runs: &[Run]) -> usize {
-        let scene = self.scene;
+    fn lettering(&self, hole: &Hole) -> usize {
+        let (scene, w) = (self.scene, self.scene.w);
         let on_paper = |i: usize| {
-            scene.colour(i).is_dark()
-                && scene
-                    .ground(i)
-                    .is_some_and(|g| self.paper.alike.get(g % scene.w, g / scene.w))
+            let ground = scene.ground(i);
+            ground.is_some_and(|g| self.paper.alike.get(g % w, g / w))
         };
-        runs.iter()
-            .map(|r| {
-                (r.from as usize..r.to as usize)
-                    .filter(|&x| self.rest.get(x, r.y as usize))
-                    .filter(|&x| on_paper(r.y as usize * scene.w + x))
+        hole.words()
+            .map(|(y, k, inside)| {
+                ones(self.dark.row(y)[k] & inside)
+                    .filter(|x| on_paper(y * w + k * 64 + x))
                     .count()
             })
             .sum()
     }
 
-    /// Judges the components of `mask`; `split` keeps graphics from being
-    /// collected again (second pass).
-    fn scan(&mut self, mask: &Bits, split: bool, out: &mut Bits) {
-        let (scene, o) = (self.scene, self.o);
-        let n = (scene.w * scene.h) as f64;
-        let blobs = Blobs::of(mask, 0);
-        for runs in blobs.iter() {
-            let all: usize = runs.iter().map(|r| (r.to - r.from) as usize).sum();
-            let (px, thick) = (count(&self.rest, runs), count(&self.core, runs));
-            let (mut dark, mut mid, mut chroma) = (0, 0, 0.0);
-            for r in runs {
-                scene.tally(
-                    &self.rest,
-                    r.y as usize,
-                    r.from as usize,
-                    r.to as usize,
-                    |c, len| {
-                        dark += if c.tag & DARK != 0 { len } else { 0 };
-                        mid += if c.tag & MID != 0 { len } else { 0 };
-                        chroma += c.chroma() * len as f64;
-                    },
-                );
+    /// Whether the hole's text is at least `TINT_TEXT` of its drawn pixels.
+    fn has_text(&self, hole: &Hole) -> bool {
+        let words = || {
+            hole.words().map(|(y, k, inside)| {
+                let dark = self.core.row(y)[k] & self.dark.row(y)[k] & inside;
+                (y * self.scene.w + k * 64, dark)
+            })
+        };
+        let enough = TINT_TEXT * hole.drawn as f64;
+        let mut left: usize = words().map(|(_, dark)| dark.count_ones() as usize).sum();
+        let mut found = 0;
+        for (at, dark) in words() {
+            if found as f64 >= enough || ((found + left) as f64) < enough {
+                break;
             }
-            let drawn = px as f64;
-            let chroma = chroma / drawn;
-            let thin = (thick as f64) < o.thin_share * drawn;
-            let small = drawn <= o.small_hole * n;
-            let votes = drawn <= o.max_ink * n;
-            let (mut text, mut mark) = (thin || small, false);
-            if !thin && votes && (!small || thick >= TEXTURE_CORE) {
-                let ground = self.ground(runs);
-                let t = if ground.judged > 0 && (px - ground.count) as f64 >= STROKE_SHARE * drawn {
-                    ground
-                } else {
-                    Flatness {
-                        count: px,
-                        judged: px,
-                        flat: self.flat(&self.rest, runs),
-                    }
-                };
-                let is_flat = t.flat as f64 >= o.mark_flat * t.judged as f64;
-                let (_, spread) = self.colours(runs, px, thick);
-                let textured = !is_flat
-                    && spread >= TEXTURE_SPREAD
-                    && (small || (self.lettering(runs) as f64) < TINT_TEXT * drawn);
-                let neutral = if 2 * dark > px {
-                    o.ink_chroma_dark
-                } else {
-                    o.ink_chroma
-                };
-                text = !textured
-                    && (small || (chroma <= neutral && mid as f64 / drawn <= o.ink_midtones));
-                mark = !text && all == px && is_flat;
+            found += ones(dark)
+                .filter(|x| self.scene.is_text(at + x, self.o))
+                .count();
+            left -= dark.count_ones() as usize;
+        }
+        found as f64 >= enough
+    }
+
+    /// The dominant colours that can change a verdict: none do unless one
+    /// is that of a photo or of solid ink.
+    fn vote(&mut self, holes: &[(Hole, Verdict)]) -> Vec<Option<usize>> {
+        let mut colours = vec![None; holes.len()];
+        if !self.o.colour_vote {
+            return colours;
+        }
+        let share = self.o.solid_share;
+        for telling in [true, false] {
+            for (colour, (hole, verdict)) in colours.iter_mut().zip(holes) {
+                let tells =
+                    *verdict == Verdict::Photo || hole.thick as f64 >= share * hole.drawn as f64;
+                if tells == telling && self.votes(hole) {
+                    *colour = self.colours(hole).0;
+                }
             }
-            let ink = text || mark;
-            let graphic = !ink
-                && !split
-                && all > px
-                && self.flat(&self.rest, runs) as f64 >= o.graphic_flat * drawn;
-            if graphic {
-                self.graphics.extend_from_slice(runs);
-            } else if o.colour_vote {
-                let start = self.kept.len();
-                self.kept.extend_from_slice(runs);
-                self.judged.push(Judged {
-                    runs: start..self.kept.len(),
-                    drawn: px,
-                    dark,
-                    thick,
-                    chroma,
-                    ink,
-                    mark,
-                    votes,
-                });
-            } else if ink {
-                if !mark {
-                    self.dark_ink += dark;
-                }
-                for r in runs {
-                    out.fill(r.y as usize, r.from as usize, r.to as usize);
-                }
+            if colours.iter().all(Option::is_none) {
+                break;
             }
         }
+        colours
     }
 
     /// The colour vote: holes of one dominant colour take the treatment that
     /// covers more of their drawn pixels. Dark neutral ink (text) stays ink,
-    /// so a dark photo never drags text into the dim.
-    fn settle(&mut self, out: &mut Bits, solid: &mut Bits, tinted: &mut Bits) {
+    /// so a dark photo never drags text into the dim. Returns the dark ink.
+    fn settle(
+        &mut self,
+        holes: &[(Hole, Verdict)],
+        out: &mut Bits,
+        solid: &mut Bits,
+        tinted: &mut Bits,
+    ) -> usize {
         #[derive(Default, Clone, Copy)]
         struct Tally {
             ink: usize,
@@ -999,82 +1263,60 @@ impl Holes<'_> {
             thick: usize,
             dark: usize,
         }
-        let (scene, o) = (self.scene, self.o);
-        let (holes, kept) = (
-            std::mem::take(&mut self.judged),
-            std::mem::take(&mut self.kept),
-        );
-        let colours: Vec<Option<u32>> = holes
-            .iter()
-            .map(|j| {
-                j.votes
-                    .then(|| self.colours(&kept[j.runs.clone()], j.drawn, j.thick).0)
-                    .flatten()
-            })
-            .collect();
-        let mut tallies = vec![Tally::default(); VOTE_KEYS];
-        for (j, k) in holes.iter().zip(&colours) {
+        let o = self.o;
+        let colours = self.vote(holes);
+        let voted = colours.iter().any(Option::is_some);
+        let mut tallies = vec![Tally::default(); if voted { VOTE_KEYS } else { 0 }];
+        for ((hole, verdict), k) in holes.iter().zip(&colours) {
             let Some(k) = *k else { continue };
-            let t = &mut tallies[k as usize];
-            if j.ink {
-                t.ink += j.drawn;
+            let t = &mut tallies[k];
+            if *verdict == Verdict::Photo {
+                t.photo += hole.drawn;
             } else {
-                t.photo += j.drawn;
+                t.ink += hole.drawn;
             }
-            t.thick += j.thick;
-            t.dark += j.dark;
+            t.thick += hole.thick;
+            t.dark += hole.dark;
         }
+        let is_solid = |thick: usize, dark: usize, drawn: usize| {
+            2 * dark > drawn && thick as f64 >= o.solid_share * drawn as f64
+        };
+        let mut dark_ink = 0;
         let mut area: Option<Bits> = None;
-        for (j, k) in holes.iter().zip(&colours) {
-            let own = (j.ink, j.thick, j.dark, j.drawn);
-            let (ink, thick, dark, drawn) = k.map_or(own, |k| {
-                let t = tallies[k as usize];
-                let ink =
-                    t.ink >= t.photo || (j.ink && 2 * j.dark > j.drawn && j.chroma <= o.ink_chroma);
-                if j.chroma > o.ink_chroma {
-                    (ink, t.thick, t.dark, t.ink + t.photo)
-                } else {
-                    (ink, j.thick, j.dark, j.drawn)
-                }
-            });
-            if !ink {
+        for ((hole, verdict), k) in holes.iter().zip(&colours) {
+            let is_ink = *verdict != Verdict::Photo;
+            let group = k.map(|k| tallies[k]);
+            let stays =
+                || is_ink && 2 * hole.dark > hole.drawn && self.chroma(hole) <= o.ink_chroma;
+            if !group.map_or(is_ink, |t| t.ink >= t.photo || stays()) {
                 continue;
             }
-            if !j.mark {
-                self.dark_ink += j.dark;
+            if *verdict != Verdict::Mark {
+                dark_ink += hole.dark;
             }
-            let runs = &kept[j.runs.clone()];
-            let is_solid = 2 * dark > drawn && thick as f64 >= o.solid_share * drawn as f64;
-            for r in runs {
-                let (y, from, to) = (r.y as usize, r.from as usize, r.to as usize);
-                out.fill(y, from, to);
-                if is_solid {
-                    solid.fill(y, from, to);
-                }
+            hole.fill(out);
+            if !o.colour_vote {
+                continue;
             }
-            let text = || {
-                runs.iter()
-                    .flat_map(|r| {
-                        let (y, core) = (r.y as usize, self.core.row(r.y as usize));
-                        spans(r.from as usize, r.to as usize).flat_map(move |(k, inside)| {
-                            ones(core[k] & inside).map(move |x| y * scene.w + k * 64 + x)
-                        })
-                    })
-                    .filter(|&i| scene.colour(i).is_dark() && scene.is_text(i, o))
-                    .count()
+            let own = is_solid(hole.thick, hole.dark, hole.drawn);
+            let shared = group.map_or(own, |t| is_solid(t.thick, t.dark, t.ink + t.photo));
+            let is_solid_ink = if own != shared && self.chroma(hole) > o.ink_chroma {
+                shared
+            } else {
+                own
             };
-            if text() as f64 >= TINT_TEXT * j.drawn as f64 {
+            if is_solid_ink {
+                hole.fill(solid);
+            }
+            if self.has_text(hole) {
                 let area = area.get_or_insert_with(|| self.core.grow(o.thin_radius));
-                for r in runs {
-                    let y = r.y as usize;
-                    let (area, drawn) = (area.row(y), self.paper.alike.row(y));
-                    let row = tinted.row_mut(y);
-                    for (k, inside) in spans(r.from as usize, r.to as usize) {
-                        row[k] |= area[k] & !drawn[k] & inside;
-                    }
+                for (y, k, inside) in hole.words() {
+                    let drawn = !self.paper.alike.row(y)[k] & inside;
+                    tinted.row_mut(y)[k] |= area.row(y)[k] & drawn;
                 }
             }
         }
+        dark_ink
     }
 }
 
@@ -1084,9 +1326,15 @@ impl Holes<'_> {
 /// areas are page, and its drawn pixels are split into their own components
 /// and judged again. Frame pixels belong to no hole, so a frame does not
 /// join the holes along it into one. Returns the page, its solid and tinted
-/// parts and the dark ink on it, in pixels.
-fn classify(scene: &Scene, paper: &Paper, o: &MaskOptions) -> (Bits, Bits, Bits, usize) {
-    let (w, h) = (scene.w, scene.h);
+/// parts and the dark ink on it, in pixels. Unless `exact`, stops once that
+/// ink cannot reach `min_ink`, with the most there can be.
+fn classify(
+    scene: &Scene,
+    paper: &Paper,
+    o: &MaskOptions,
+    exact: bool,
+) -> (Bits, Bits, Bits, usize) {
+    let (w, h, n) = (scene.w, scene.h, (scene.w * scene.h) as f64);
     let mut out = paper.edge.clone();
     let (mut solid, mut tinted) = (Bits::new(w, h), Bits::new(w, h));
     if out.total() == 0 {
@@ -1102,37 +1350,104 @@ fn classify(scene: &Scene, paper: &Paper, o: &MaskOptions) -> (Bits, Bits, Bits,
         scene,
         o,
         paper,
+        n,
         core: rest.shrink(o.thin_radius),
+        dark: scene.dark(&rest),
         rest,
-        strokes: None,
-        judged: Vec::new(),
-        kept: Vec::new(),
-        graphics: Vec::new(),
+        strokes: Bits::new(w, h),
+        known: vec![false; h],
         counts: Vec::new(),
         touched: Vec::new(),
-        dark_ink: 0,
     };
-    holes.scan(&unseen, false, &mut out);
-    if !holes.graphics.is_empty() {
-        let mut graphics = Bits::new(w, h);
-        for r in &holes.graphics {
-            graphics.fill(r.y as usize, r.from as usize, r.to as usize);
+    let blobs = Blobs::of(&unseen, 0);
+    let found: Vec<Hole> = blobs.iter().map(|runs| holes.measure(runs)).collect();
+    let most = holes.most_ink(&found);
+    if !exact && (most as f64 / n) < o.min_ink {
+        return (out, solid, tinted, most);
+    }
+
+    let (mut judged, mut graphics) = (Vec::new(), Vec::new());
+    for hole in found {
+        match holes.verdict(&hole) {
+            Verdict::Photo if holes.is_graphic(&hole) => graphics.push(hole),
+            verdict => judged.push((hole, verdict)),
         }
-        let mut unseen = graphics.zip(&holes.rest, |g, r| g & r);
-        let white = graphics.zip(&paper.alike, |g, p| g & p);
+    }
+    let mut parts = Bits::new(w, h);
+    if !graphics.is_empty() {
+        let mut area = Bits::new(w, h);
+        for hole in &graphics {
+            hole.fill(&mut area);
+        }
+        parts = area.zip(&holes.rest, |a, r| a & r);
+        let white = area.zip(&paper.alike, |a, p| a & p);
         // Large enclosed white areas become page; small ones (letters) do not.
-        for runs in Blobs::of(&white, 0).iter() {
-            let px: usize = runs.iter().map(|r| (r.to - r.from) as usize).sum();
-            let large = px as f64 >= o.enclosed_min * (w * h) as f64;
-            let to = if large { &mut out } else { &mut unseen };
-            for r in runs {
-                to.fill(r.y as usize, r.from as usize, r.to as usize);
+        for hole in Blobs::of(&white, 0).iter().map(|runs| holes.measure(runs)) {
+            let large = hole.all as f64 >= o.enclosed_min * n;
+            hole.fill(if large { &mut out } else { &mut parts });
+        }
+    }
+    let blobs = Blobs::of(&parts, 0);
+    for hole in blobs
+        .iter()
+        .map(|runs| holes.measure(runs))
+        .collect::<Vec<_>>()
+    {
+        let verdict = holes.verdict(&hole);
+        judged.push((hole, verdict));
+    }
+    let ink = holes.settle(&judged, &mut out, &mut solid, &mut tinted);
+    (out, solid, tinted, ink)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opaque(rgb: [u32; 3]) -> u32 {
+        rgb[0] | rgb[1] << 8 | rgb[2] << 16 | 0xff00_0000
+    }
+
+    #[test]
+    fn bytes_agree_with_the_colour() {
+        let palette = Palette::of_image(1, &MaskOptions::default());
+        let check = |rgb| {
+            let px = opaque(rgb);
+            let c = palette.evaluate(px);
+            assert!(may_be_light(px) || !c.is_light(), "{rgb:?}");
+            assert!(c.is_light() || !surely_light(px), "{rgb:?}");
+            assert!(may_be_dark(px) || !c.is_dark(), "{rgb:?}");
+            assert!(c.is_dark() || !surely_dark(px), "{rgb:?}");
+        };
+        for u in 0..=255 {
+            for v in 0..=255 {
+                for bound in [144, 145, 166, 167, 168, 175, 176, 191, 192, 225, 226] {
+                    check([bound, u, v]);
+                    check([u, bound, v]);
+                    check([u, v, bound]);
+                }
             }
         }
-        holes.scan(&unseen, true, &mut out);
     }
-    if o.colour_vote {
-        holes.settle(&mut out, &mut solid, &mut tinted);
+
+    #[test]
+    fn near_bytes_are_near_colours() {
+        let o = MaskOptions::default();
+        let palette = Palette::of_image(1, &o);
+        for i in 0..18 * 18 * 18 {
+            let from = [i / 324, i / 18 % 18, i % 18].map(|v| 170 + 5 * v);
+            let c = palette.evaluate(opaque(from));
+            for corner in 0..8 {
+                let to = [0, 1, 2].map(|c| match corner >> c & 1 {
+                    0 => from[c] - 7,
+                    _ => (from[c] + 8).min(255),
+                });
+                assert!(surely_near(opaque(from), opaque(to)));
+                let other = palette.evaluate(opaque(to));
+                let apart = c.apart(other.lab.map(|v| v as f64));
+                let light = c.is_light() && other.is_light();
+                assert!(!light || apart <= o.step * o.step, "{from:?} {to:?}");
+            }
+        }
     }
-    (out, solid, tinted, holes.dark_ink)
 }

@@ -33,6 +33,16 @@ pub(crate) fn ones(mut word: u64) -> impl Iterator<Item = usize> {
     })
 }
 
+pub(crate) fn packed(lanes: [u8; 64]) -> u64 {
+    lanes
+        .chunks_exact(8)
+        .enumerate()
+        .fold(0, |word, (k, lane)| {
+            let lane = lane.iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
+            word | (lane.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * k)
+        })
+}
+
 /// The positions (up to 64) where two rows hold the same value.
 #[inline]
 pub(crate) fn equal(a: &[u32], b: &[u32]) -> u64 {
@@ -40,10 +50,23 @@ pub(crate) fn equal(a: &[u32], b: &[u32]) -> u64 {
     for (same, (a, b)) in same.iter_mut().zip(a.iter().zip(b)) {
         *same = u8::from(a == b);
     }
-    same.chunks_exact(8).enumerate().fold(0, |word, (k, lane)| {
-        let lane = lane.iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
-        word | (lane.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * k)
-    })
+    packed(same)
+}
+
+/// The positions (up to 64) of the values that pass `test`.
+#[inline]
+pub(crate) fn passing(row: &[u32], test: impl Fn(u32) -> bool) -> u64 {
+    let mut lanes = [0u8; 64];
+    if let Ok(row) = <&[u32; 64]>::try_from(row) {
+        for (lane, &v) in lanes.iter_mut().zip(row) {
+            *lane = u8::from(test(v));
+        }
+    } else {
+        for (lane, &v) in lanes.iter_mut().zip(row) {
+            *lane = u8::from(test(v));
+        }
+    }
+    packed(lanes)
 }
 
 impl Bits {
@@ -78,14 +101,6 @@ impl Bits {
         for (k, inside) in spans(from, to) {
             row[k] |= inside;
         }
-    }
-
-    #[inline]
-    pub(crate) fn count(&self, y: usize, from: usize, to: usize) -> usize {
-        let row = self.row(y);
-        spans(from, to)
-            .map(|(k, inside)| (row[k] & inside).count_ones() as usize)
-            .sum()
     }
 
     pub(crate) fn total(&self) -> usize {
@@ -379,12 +394,6 @@ impl Blobs {
             .windows(2)
             .map(|s| &self.runs[s[0] as usize..s[1] as usize])
     }
-}
-
-pub(crate) fn count(mask: &Bits, runs: &[Run]) -> usize {
-    runs.iter()
-        .map(|r| mask.count(r.y as usize, r.from as usize, r.to as usize))
-        .sum()
 }
 
 #[cfg(test)]
