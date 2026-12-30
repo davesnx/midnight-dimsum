@@ -60,6 +60,10 @@ static THRESHOLDS: LazyLock<[f32; 256]> = LazyLock::new(|| {
     t
 });
 
+pub(crate) fn code_threshold(code: usize) -> f32 {
+    THRESHOLDS[code]
+}
+
 const BUCKETS: usize = 4096;
 
 /// For each of `BUCKETS` equal slices of 0..1, the code of its lower end.

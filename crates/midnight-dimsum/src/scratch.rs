@@ -13,6 +13,7 @@ use crate::transforms::Inverted;
 pub struct Scratch {
     /// The decoded input.
     pub(crate) input: Planes,
+    pub(crate) input_ready: bool,
     pub(crate) lab: Lab,
     pub(crate) lab_ready: bool,
     pub(crate) region: Option<Region>,

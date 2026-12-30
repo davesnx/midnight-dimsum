@@ -6,9 +6,10 @@ use midnight_dimsum::color::{
     DECODE, encode8, linear_to_oklab, luminance, oklab_to_linear, toe, toe_inv,
 };
 use midnight_dimsum::context::Context;
-use midnight_dimsum::image::{Planes, decode};
+use midnight_dimsum::image::{Planes, decode, encode};
 use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region, page_region_fixed};
-use midnight_dimsum::transforms::{self, Curve, RollOpts};
+use midnight_dimsum::metrics::metrics;
+use midnight_dimsum::transforms::{self, Cache, Curve, Inverted, RollOpts};
 use midnight_dimsum::{Metrics, Note, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
 #[track_caller]
@@ -498,6 +499,67 @@ fn text_invert_keeps_a_dark_photo_at_dark_max_and_dims_a_bright_one_more() {
     let gain_d = rd.outcome.gain.expect("dark gain");
     close(gain_d, 0.6, 0.02, "dark photo gain");
     assert!(gain_b < gain_d, "bright {gain_b} dark {gain_d}");
+}
+
+/// textInvert writes the bytes its stages give, and is scored on their planes
+#[test]
+fn text_invert_matches_its_stages() {
+    let mut seed = Lcg(3);
+    let mut noise = |below: u32| ((seed.next() >> 8) % below) as i32;
+    let images = [
+        image(96, 64, |x, _| {
+            let v = 2 * x as i32;
+            rgb(v + noise(60), v / 2 + noise(90), 255 - v + noise(40))
+        }),
+        image(96, 64, |x, y| {
+            [2 * x as i32, 4 * y as i32, 200, 60 + noise(196)]
+        }),
+        image(80, 60, |x, y| {
+            let v = if (x + y) % 40 == 0 { 255 } else { noise(50) };
+            rgb(v, v, v / 2)
+        }),
+        image(200, 120, |x, y| {
+            if y % 12 < 3 && (10..190).contains(&x) {
+                rgb(0, 0, 0)
+            } else {
+                rgb(255, 255, 255)
+            }
+        }),
+    ];
+    for theme in [
+        x_lights_out(),
+        settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
+    ] {
+        for (i, img) in images.iter().enumerate() {
+            let (p, ctx) = (planes(img), Context::new(&theme));
+            let lab = lab(&p);
+            let region = page_region_fixed(img.rgba(), &p, &lab, &MaskOptions::default());
+            let cache = Cache {
+                img: img.rgba(),
+                lab: &lab,
+                region: Some(&region),
+                inverted: &Inverted::default(),
+            };
+            let want = transforms::run(Transform::TextInvert, &p, &ctx, Some(cache));
+            let mut bytes = vec![0; img.data.len()];
+            encode(&want.planes, &mut bytes);
+
+            let got = process(img, &theme, Transform::TextInvert, 0.3);
+            assert_eq!(region.stats.is_page, i == 3, "image {i}");
+            assert!(got.rgba == bytes, "image {i}");
+            let outcome = Outcome {
+                cap: want.cap,
+                gain: want.gain,
+                note: want.note,
+            };
+            assert_eq!(got.outcome, outcome, "image {i}");
+            assert_eq!(
+                got.metrics,
+                metrics(&want.planes, &lab, &ctx, 0.3),
+                "image {i}"
+            );
+        }
+    }
 }
 
 /// textInvert inverts a text screenshot with text no brighter than #999, and dims pale photos hard

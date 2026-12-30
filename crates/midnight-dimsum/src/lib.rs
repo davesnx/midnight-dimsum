@@ -21,6 +21,7 @@
 // for hosts; their items may change without notice.
 #[doc(hidden)]
 pub mod analyze;
+mod bits;
 #[doc(hidden)]
 pub mod color;
 #[doc(hidden)]
@@ -29,6 +30,7 @@ pub mod context;
 pub mod contrast_invert;
 #[doc(hidden)]
 pub mod css_invert;
+mod direct;
 #[doc(hidden)]
 pub mod edges;
 #[doc(hidden)]
@@ -39,6 +41,7 @@ pub mod image;
 pub mod mask;
 #[doc(hidden)]
 pub mod metrics;
+mod page;
 #[doc(hidden)]
 pub mod pieces;
 #[doc(hidden)]
@@ -215,12 +218,14 @@ pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
     s: &'s mut Scratch,
+    planes_due: bool,
 }
 
 impl<'a, 's> Job<'a, 's> {
-    /// Decodes `img` into `scratch`.
+    /// Drops what `scratch` holds of the previous image; `img` is decoded
+    /// when a stage first needs it.
     pub fn new(img: Rgba<'a>, settings: &Settings, scratch: &'s mut Scratch) -> Self {
-        image::decode(img, &mut scratch.input);
+        scratch.input_ready = false;
         scratch.lab_ready = false;
         scratch.region = None;
         scratch.inverted.clear();
@@ -228,10 +233,19 @@ impl<'a, 's> Job<'a, 's> {
             img,
             ctx: Context::new(settings),
             s: scratch,
+            planes_due: false,
+        }
+    }
+
+    fn ensure_input(&mut self) {
+        if !self.s.input_ready {
+            image::decode(self.img, &mut self.s.input);
+            self.s.input_ready = true;
         }
     }
 
     fn ensure_lab(&mut self) {
+        self.ensure_input();
         if !self.s.lab_ready {
             mask::lab_planes(&self.s.input, &mut self.s.lab);
             self.s.lab_ready = true;
@@ -249,6 +263,19 @@ impl<'a, 's> Job<'a, 's> {
             );
             self.s.region = Some(r);
         }
+    }
+
+    fn has_page(&mut self) -> bool {
+        if self.s.region.is_none() {
+            if mask::mask_size(self.img.width(), self.img.height()).is_some() {
+                self.ensure_region();
+            } else {
+                let o = mask::MaskOptions::default();
+                let found = page::find_page(&page::Scene::of_image(self.img, &o), &o);
+                self.s.region = found.map(|found| mask::Region::of(found, &o));
+            }
+        }
+        self.s.region.as_ref().is_some_and(|r| r.stats.is_page)
     }
 
     /// The image's features (`features`).
@@ -278,19 +305,21 @@ impl<'a, 's> Job<'a, 's> {
                 got: out.len(),
             });
         }
-        if transform.needs_mask() {
-            self.ensure_region();
-        } else if transform.needs_lab() {
-            self.ensure_lab();
+        self.planes_due = transform == Transform::TextInvert && !self.has_page();
+        if self.planes_due {
+            let p = direct::photo(self.img, &self.ctx, out);
+            return Ok(Outcome {
+                cap: Some(p.white_y),
+                gain: Some(p.gain),
+                note: Some(Note::TextInvert {
+                    text_zone: None,
+                    light_share: p.light_share,
+                    level: p.level,
+                    channel_capped: Some(p.capped),
+                }),
+            });
         }
-        let s = &*self.s;
-        let cache = s.lab_ready.then_some(transforms::Cache {
-            img: self.img,
-            lab: &s.lab,
-            region: s.region.as_ref(),
-            inverted: &s.inverted,
-        });
-        let o = transforms::run(transform, &s.input, &self.ctx, cache);
+        let o = self.run(transform);
         image::encode(&o.planes, out);
         self.s.out = o.planes;
         Ok(Outcome {
@@ -300,9 +329,30 @@ impl<'a, 's> Job<'a, 's> {
         })
     }
 
+    fn run(&mut self, transform: Transform) -> transforms::Output {
+        if transform.needs_mask() {
+            self.ensure_region();
+        } else if transform.needs_lab() {
+            self.ensure_lab();
+        } else {
+            self.ensure_input();
+        }
+        let s = &*self.s;
+        let cache = s.lab_ready.then_some(transforms::Cache {
+            img: self.img,
+            lab: &s.lab,
+            region: s.region.as_ref(),
+            inverted: &s.inverted,
+        });
+        transforms::run(transform, &s.input, &self.ctx, cache)
+    }
+
     /// Scores the last [`Job::dim`] output as shown on the page;
     /// `area_frac` is the share of the viewport the image covers.
     pub fn metrics(&mut self, area_frac: f64) -> metrics::Metrics {
+        if std::mem::take(&mut self.planes_due) {
+            self.s.out = self.run(Transform::TextInvert).planes;
+        }
         self.ensure_lab();
         metrics::metrics(&self.s.out, &self.s.lab, &self.ctx, area_frac)
     }

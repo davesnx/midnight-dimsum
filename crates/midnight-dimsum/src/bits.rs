@@ -1,0 +1,303 @@
+//! Masks with one bit per pixel, and their 4-connected components.
+
+/// Each row starts on a new word; the unused bits of its last word are 0.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Bits {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) stride: usize,
+    words: Vec<u64>,
+}
+
+/// The words that `from..to` touches, each with the bits it has inside.
+#[inline]
+pub(crate) fn spans(from: usize, to: usize) -> impl Iterator<Item = (usize, u64)> {
+    (from / 64..to.div_ceil(64)).map(move |k| {
+        let low = !0 << from.saturating_sub(k * 64).min(63);
+        let high = !0 >> ((k + 1) * 64).saturating_sub(to).min(63);
+        (k, if from < to { low & high } else { 0 })
+    })
+}
+
+/// The positions of the set bits.
+#[inline]
+pub(crate) fn ones(mut word: u64) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        (word != 0).then(|| {
+            let k = word.trailing_zeros() as usize;
+            word &= word - 1;
+            k
+        })
+    })
+}
+
+/// The positions (up to 64) where two rows hold the same value.
+#[inline]
+pub(crate) fn equal(a: &[u32], b: &[u32]) -> u64 {
+    let mut same = [0u8; 64];
+    for (same, (a, b)) in same.iter_mut().zip(a.iter().zip(b)) {
+        *same = u8::from(a == b);
+    }
+    same.chunks_exact(8).enumerate().fold(0, |word, (k, lane)| {
+        let lane = lane.iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
+        word | (lane.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * k)
+    })
+}
+
+impl Bits {
+    pub(crate) fn new(w: usize, h: usize) -> Self {
+        let stride = w.div_ceil(64);
+        Bits {
+            w,
+            h,
+            stride,
+            words: vec![0; stride * h],
+        }
+    }
+
+    #[inline]
+    pub(crate) fn row(&self, y: usize) -> &[u64] {
+        &self.words[y * self.stride..][..self.stride]
+    }
+
+    #[inline]
+    pub(crate) fn row_mut(&mut self, y: usize) -> &mut [u64] {
+        &mut self.words[y * self.stride..][..self.stride]
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, x: usize, y: usize) -> bool {
+        self.words[y * self.stride + x / 64] >> (x % 64) & 1 != 0
+    }
+
+    #[inline]
+    pub(crate) fn fill(&mut self, y: usize, from: usize, to: usize) {
+        let row = self.row_mut(y);
+        for (k, inside) in spans(from, to) {
+            row[k] |= inside;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn count(&self, y: usize, from: usize, to: usize) -> usize {
+        let row = self.row(y);
+        spans(from, to)
+            .map(|(k, inside)| (row[k] & inside).count_ones() as usize)
+            .sum()
+    }
+
+    pub(crate) fn total(&self) -> usize {
+        self.words.iter().map(|w| w.count_ones() as usize).sum()
+    }
+
+    pub(crate) fn zip(&self, other: &Bits, f: impl Fn(u64, u64) -> u64) -> Bits {
+        let words = self.words.iter().zip(&other.words);
+        Bits {
+            words: words.map(|(&a, &b)| f(a, b)).collect(),
+            ..*self
+        }
+    }
+
+    pub(crate) fn not(&self) -> Bits {
+        let mut full = Bits::new(self.w, self.h);
+        for y in 0..self.h {
+            full.fill(y, 0, self.w);
+        }
+        full.zip(self, |f, v| f & !v)
+    }
+
+    /// Set pixels and every pixel within `r` px of one, in a square.
+    pub(crate) fn grow(&self, r: usize) -> Bits {
+        let mut wide = self.clone();
+        for y in 0..self.h {
+            let row = wide.row_mut(y);
+            for _ in 0..r {
+                let mut before = 0;
+                for k in 0..row.len() {
+                    let (word, after) = (row[k], row.get(k + 1).map_or(0, |v| v << 63));
+                    row[k] = word | word << 1 | before | word >> 1 | after;
+                    before = word >> 63;
+                }
+            }
+            if self.w % 64 != 0 {
+                if let Some(last) = row.last_mut() {
+                    *last &= !0 >> (64 - self.w % 64);
+                }
+            }
+        }
+        let mut out = wide.clone();
+        for y in 0..self.h {
+            for near in y.saturating_sub(r)..(y + r + 1).min(self.h) {
+                if near != y {
+                    for (o, &v) in out.row_mut(y).iter_mut().zip(wide.row(near)) {
+                        *o |= v;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Set pixels with no unset pixel within `r` px; the outside counts as
+    /// set.
+    pub(crate) fn shrink(&self, r: usize) -> Bits {
+        self.not().grow(r).not()
+    }
+
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        let mut out = vec![0; self.w * self.h];
+        for (y, row) in out.chunks_exact_mut(self.w.max(1)).enumerate() {
+            for (px, &word) in row.chunks_mut(64).zip(self.row(y)) {
+                for (k, v) in px.iter_mut().enumerate() {
+                    *v = (word >> k & 1) as u8;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Pixels `from..to` of row `y`, in the component of run `root`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Run {
+    pub(crate) y: u32,
+    pub(crate) from: u32,
+    pub(crate) to: u32,
+    pub(crate) root: u32,
+}
+
+/// The 4-connected components of a mask as runs of pixels, in raster order.
+/// `joined(y, k)` has the bits of word `k` whose pixels connect to the one
+/// on their left, and `touching(y, from, to)` whether any pixel of the span
+/// connects to the one above it.
+pub(crate) fn components(
+    mask: &Bits,
+    joined: impl Fn(usize, usize, u64) -> u64,
+    touching: impl Fn(usize, usize, usize) -> bool,
+) -> Vec<Run> {
+    fn find(runs: &mut [Run], mut i: usize) -> usize {
+        while runs[i].root as usize != i {
+            let up = runs[runs[i].root as usize].root;
+            runs[i].root = up;
+            i = up as usize;
+        }
+        i
+    }
+    let mut runs: Vec<Run> = Vec::new();
+    let mut above = 0;
+    for y in 0..mask.h {
+        let start = runs.len();
+        let (mut open, mut before) = (start, 0);
+        for (k, &word) in mask.row(y).iter().enumerate() {
+            let left = word << 1 | before;
+            before = word >> 63;
+            if word | left == 0 {
+                continue;
+            }
+            let both = word & left;
+            let join = if both == 0 {
+                0
+            } else {
+                both & joined(y, k, both)
+            };
+            for x in ones(word & !join) {
+                runs.push(Run {
+                    y: y as u32,
+                    from: (k * 64 + x) as u32,
+                    to: mask.w as u32,
+                    root: runs.len() as u32,
+                });
+            }
+            for x in ones(left & !join) {
+                runs[open].to = (k * 64 + x) as u32;
+                open += 1;
+            }
+        }
+        let (mut p, mut c) = (above, start);
+        while p < start && c < runs.len() {
+            let (a, b) = (runs[p], runs[c]);
+            let (from, to) = (a.from.max(b.from), a.to.min(b.to));
+            if from < to {
+                let (i, j) = (find(&mut runs, p), find(&mut runs, c));
+                if i != j && touching(y, from as usize, to as usize) {
+                    runs[i.max(j)].root = i.min(j) as u32;
+                }
+            }
+            if a.to <= b.to {
+                p += 1;
+            } else {
+                c += 1;
+            }
+        }
+        above = start;
+    }
+    for i in 0..runs.len() {
+        runs[i].root = runs[runs[i].root as usize].root;
+    }
+    runs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn noise(w: usize, h: usize, one_in: u32) -> Bits {
+        let mut bits = Bits::new(w, h);
+        let mut state = 0x2545_f491u32;
+        for y in 0..h {
+            for x in 0..w {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if state >> 16 < 65_536 / one_in {
+                    bits.fill(y, x, x + 1);
+                }
+            }
+        }
+        bits
+    }
+
+    #[test]
+    fn grow_and_shrink_match_the_byte_morphology() {
+        for (w, h) in [(1, 1), (5, 3), (64, 9), (131, 40)] {
+            for r in 0..4 {
+                let bits = noise(w, h, 9);
+                let bytes = bits.to_bytes();
+                assert_eq!(
+                    bits.grow(r).to_bytes(),
+                    crate::mask::dilate(&bytes, w, h, r)
+                );
+                let holes = bits.not();
+                assert_eq!(
+                    holes.shrink(r).to_bytes(),
+                    crate::mask::erode(&holes.to_bytes(), w, h, r)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn components_cover_the_mask_and_join_only_neighbours() {
+        let bits = noise(150, 60, 2);
+        let runs = components(&bits, |_, _, _| !0, |_, _, _| true);
+        let mut labels = vec![u32::MAX; 150 * 60];
+        for r in &runs {
+            for x in r.from..r.to {
+                labels[(r.y * 150 + x) as usize] = r.root;
+            }
+        }
+        for (i, &set) in bits.to_bytes().iter().enumerate() {
+            assert_eq!(set != 0, labels[i] != u32::MAX);
+            for (inside, j) in crate::mask::neighbours(i, 150, 150 * 60) {
+                if set != 0 && inside && labels[j] != u32::MAX {
+                    assert_eq!(labels[i], labels[j]);
+                }
+            }
+        }
+        let mut roots: Vec<u32> = runs.iter().map(|r| r.root).collect();
+        roots.sort_unstable();
+        roots.dedup();
+        for root in roots {
+            let first = runs.iter().position(|r| r.root == root).unwrap();
+            assert_eq!(first as u32, root);
+        }
+    }
+}
