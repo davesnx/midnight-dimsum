@@ -1,0 +1,16 @@
+[package]
+name = "midnight-dimsum-ios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+midnight-dimsum = { path = "../midnight-dimsum", features = ["image"] }
+
+[lints.rust]
+unsafe_code = "deny"

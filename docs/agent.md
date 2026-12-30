@@ -24,6 +24,7 @@ Use the authorized source checkout of https://github.com/davesnx/midnight-dimsum
 and follow the matching guide at that revision:
 - Node.js: packages/midnight-dimsum/README.md
 - Kotlin on Android: android/lib/README.md
+- Swift on iOS: README.md#swift
 - Rust: crates/midnight-dimsum/README.md
 
 Build from source. Run the guide's example on a local screenshot first.
@@ -35,6 +36,9 @@ On "error", keep the original and report result.error._tag and result.error.mess
 In Kotlin, import dev.sancho.midnightdimsum.Dimsum. Call Dimsum.image(input, options)
 or Dimsum.pixels(data, width, height, options) off the UI thread.
 Handle Dimsum.Ok and Dimsum.Error. Close streams you open.
+In Swift, import MidnightDimsum. Run Dimsum.image(input, options: options)
+or Dimsum.pixels(data, width: width, height: height, options: options)
+off the main thread. Handle .success and .failure.
 In Rust, use midnight_dimsum::image(&input, &options) with the image feature
 or midnight_dimsum::pixels(&data, width, height, &options). Propagate errors.
 For raw pixels, pass packed RGBA8 with straight alpha, width and height. Keep

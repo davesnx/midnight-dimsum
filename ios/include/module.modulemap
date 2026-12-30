@@ -1,0 +1,4 @@
+module CMidnightDimsum {
+    header "CMidnightDimsum.h"
+    export *
+}

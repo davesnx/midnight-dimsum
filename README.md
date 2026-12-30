@@ -2,7 +2,7 @@
 
 midnight-dimsum brings dark mode to images. It darkens bright backgrounds,
 preserves text contrast, and gently dims photographs. Built in Rust,
-available for JavaScript and Android.
+available for JavaScript, Android and iOS.
 
 ## The problem
 
@@ -22,6 +22,7 @@ midnight-dimsum handles each of these cases differently.
 
 - [JavaScript and TypeScript (Node.js or Bun)](packages/midnight-dimsum/README.md) · Dim a file, byte array or readable stream with `Dimsum.image`.
 - [Kotlin (Android)](android/lib/README.md) · Dim a file, byte array or input stream on a worker thread.
+- [Swift (iOS)](#swift) · Dim `Data`, a file URL or an input stream.
 - [Rust](crates/midnight-dimsum/README.md) · Enable the `image` feature for encoded bytes.
 
 [Teach your agent how to use this](docs/agent.md)
@@ -57,6 +58,42 @@ when (val result = Dimsum.image(File("input.jpg"), options)) {
 ```
 
 For decoded pixels, call `Dimsum.pixels(data, width, height, options)`.
+
+### Swift
+
+For iOS 15 or later, use a Mac with Xcode and the `aarch64-apple-ios` and
+`aarch64-apple-ios-sim` Rust targets. Run `make ios` from the repository root
+to build `ios/CMidnightDimsum.xcframework` for arm64 devices, arm64 simulators
+and the host Mac. For Intel simulators, also install the `x86_64-apple-ios`
+Rust target and run `make ios IOS_INTEL_SIM=1`.
+
+Add `ios/` as a local Swift package in Xcode and link `MidnightDimsum` to your
+app target. Rebuild the XCFramework after changing Rust or the C header.
+
+```swift
+import Foundation
+import MidnightDimsum
+
+let options = Dimsum.Options(background: 0x13141b, brightness: 0.8)
+switch Dimsum.image(fileURL, options: options) {
+case .success(let png): print("\(png.count) PNG bytes")
+case .failure(let error): print(error)
+}
+```
+
+Run both calls off the main thread. `Dimsum.image` returns `Result<Data, Dimsum.Failure>`
+and accepts `Data`, a local file `URL` or a blocking `InputStream`. It closes
+only streams it opens.
+
+For packed, straight-alpha RGBA8 `[UInt8]`, call
+`Dimsum.pixels(data, width: width, height: height, options: options)`.
+The result contains `Dimsum.ProcessedImage` or `Dimsum.Failure`.
+Use `Dimsum.pixels(inPlace: &data, width: width, height: height)` to replace
+the input on success.
+
+Run `make ios-test` on macOS to compare Swift output byte for byte with
+Rust `image` and `pixels`. This test builds a
+temporary host package and needs no iOS Rust targets.
 
 ### JavaScript
 

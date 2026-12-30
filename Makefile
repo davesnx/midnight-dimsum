@@ -133,6 +133,14 @@ changed: | $(PAM_DIR) ## List corpus images whose output differs from BASE (held
 	cargo run --release -q -p midnight-dimsum-bench --bin corpus -- $(PAM_DIR) $(CHANGED)/after
 	cargo run --release -q -p midnight-dimsum-bench --bin changed -- $(CHANGED)/before $(CHANGED)/after corpus/held-out.txt
 
+.PHONY: ios
+ios: ## Build the Swift package's device, simulator and host XCFramework
+	bash scripts/ios.sh
+
+.PHONY: ios-test
+ios-test: ## Test the Swift package against Rust on macOS
+	bash scripts/ios.sh test
+
 .PHONY: android
 android: ## Build the debug APK of the overlay app (Rust for arm64-v8a and x86_64)
 	$(GRADLE) :app:assembleDebug
