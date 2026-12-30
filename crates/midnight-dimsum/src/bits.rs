@@ -1,4 +1,6 @@
-//! Masks with one bit per pixel, and their 4-connected components.
+//! Masks with one bit per pixel, and their connected components.
+
+use std::ops::Range;
 
 /// Each row starts on a new word; the unused bits of its last word are 0.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -90,6 +92,43 @@ impl Bits {
         self.words.iter().map(|w| w.count_ones() as usize).sum()
     }
 
+    /// The runs of set bits of row `y`.
+    pub(crate) fn runs(&self, y: usize) -> impl Iterator<Item = Range<usize>> + '_ {
+        let row = self.row(y);
+        let next = move |x: usize, flip: u64| {
+            let mut from = !0 << (x % 64);
+            for (k, &word) in row.iter().enumerate().skip(x / 64) {
+                let word = (word ^ flip) & from;
+                if word != 0 {
+                    return (k * 64 + word.trailing_zeros() as usize).min(self.w);
+                }
+                from = !0;
+            }
+            self.w
+        };
+        let mut x = 0;
+        std::iter::from_fn(move || {
+            let from = next(x, 0);
+            x = next(from, !0);
+            (from < x).then_some(from..x)
+        })
+    }
+
+    /// The bits of row `y` within `r` of `x`, that of `x - r` lowest; the
+    /// outside is not set.
+    #[inline]
+    pub(crate) fn window(&self, x: usize, y: usize, r: usize) -> u64 {
+        let row = self.row(y);
+        let bits = if x < r {
+            row[0] << (r - x)
+        } else {
+            let (k, shift) = ((x - r) / 64, (x - r) % 64);
+            let after = row.get(k + 1).map_or(0, |v| v << 1 << (63 - shift));
+            row[k] >> shift | after
+        };
+        bits & !(!0 << (2 * r + 1))
+    }
+
     pub(crate) fn zip(&self, other: &Bits, f: impl Fn(u64, u64) -> u64) -> Bits {
         let words = self.words.iter().zip(&other.words);
         Bits {
@@ -144,6 +183,66 @@ impl Bits {
         self.not().grow(r).not()
     }
 
+    /// The mask at a larger size: interpolated linearly, then cut at a half.
+    pub(crate) fn scaled(&self, w: usize, h: usize) -> Bits {
+        let taps = |len: usize, out: usize| -> Vec<(usize, usize, f32)> {
+            (0..out)
+                .map(|x| {
+                    let u = ((x as f64 + 0.5) * len as f64 / out as f64 - 0.5).max(0.0);
+                    let from = (u as usize).min(len - 1);
+                    (from, (from + 1).min(len - 1), (u - from as f64) as f32)
+                })
+                .collect()
+        };
+        let (xs, ys) = (taps(self.w, w), taps(self.h, h));
+        let mut starts = vec![0; self.w + 1];
+        for &(from, ..) in &xs {
+            starts[from + 1] += 1;
+        }
+        for k in 0..self.w {
+            starts[k + 1] += starts[k];
+        }
+        let right = |row: &[u64], k: usize| {
+            let after = row.get(k + 1).map_or(0, |v| v << 63);
+            let last = if k + 1 == row.len() {
+                row[k] & 1 << ((self.w - 1) % 64)
+            } else {
+                0
+            };
+            row[k] >> 1 | after | last
+        };
+        let mut out = Bits::new(w, h);
+        for (y, &(top, bottom, fy)) in ys.iter().enumerate() {
+            let (a, b) = (self.row(top), self.row(bottom));
+            for k in 0..self.stride {
+                let corners = [a[k], right(a, k), b[k], right(b, k)];
+                let all = corners.iter().fold(!0, |all, c| all & c);
+                let mixed = corners.iter().fold(0, |any, c| any | c) & !all;
+                let mut full = all;
+                while full != 0 {
+                    let from = full.trailing_zeros();
+                    let len = (full >> from).trailing_ones();
+                    let at = |bit: u32| starts[k * 64 + bit as usize];
+                    out.fill(y, at(from), at(from + len));
+                    full &= !(u64::MAX >> (64 - len) << from);
+                }
+                for bit in ones(mixed) {
+                    let [v00, v01, v10, v11] = corners.map(|c| (c >> bit & 1) as f32);
+                    let cell = k * 64 + bit;
+                    for x in starts[cell]..starts[cell + 1] {
+                        let fx = xs[x].2;
+                        let top = v00 + fx * (v01 - v00);
+                        let bottom = v10 + fx * (v11 - v10);
+                        if top + fy * (bottom - top) >= 0.5 {
+                            out.fill(y, x, x + 1);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
         let mut out = vec![0; self.w * self.h];
         for (y, row) in out.chunks_exact_mut(self.w.max(1)).enumerate() {
@@ -166,12 +265,14 @@ pub(crate) struct Run {
     pub(crate) root: u32,
 }
 
-/// The 4-connected components of a mask as runs of pixels, in raster order.
+/// The connected components of a mask as runs of pixels, in raster order:
+/// 4-connected when `reach` is 0, 8-connected when it is 1.
 /// `joined(y, k)` has the bits of word `k` whose pixels connect to the one
 /// on their left, and `touching(y, from, to)` whether any pixel of the span
 /// connects to the one above it.
 pub(crate) fn components(
     mask: &Bits,
+    reach: u32,
     joined: impl Fn(usize, usize, u64) -> u64,
     touching: impl Fn(usize, usize, usize) -> bool,
 ) -> Vec<Run> {
@@ -217,7 +318,7 @@ pub(crate) fn components(
         while p < start && c < runs.len() {
             let (a, b) = (runs[p], runs[c]);
             let (from, to) = (a.from.max(b.from), a.to.min(b.to));
-            if from < to {
+            if from < to + reach {
                 let (i, j) = (find(&mut runs, p), find(&mut runs, c));
                 if i != j && touching(y, from as usize, to as usize) {
                     runs[i.max(j)].root = i.min(j) as u32;
@@ -235,6 +336,55 @@ pub(crate) fn components(
         runs[i].root = runs[runs[i].root as usize].root;
     }
     runs
+}
+
+/// The connected components of a mask, each with its runs.
+pub(crate) struct Blobs {
+    pub(crate) runs: Vec<Run>,
+    starts: Vec<u32>,
+}
+
+impl Blobs {
+    /// `reach` as in [`components`].
+    pub(crate) fn of(mask: &Bits, reach: u32) -> Self {
+        let runs = components(mask, reach, |_, _, both| both, |_, _, _| true);
+        let mut slots = vec![0u32; runs.len()];
+        let mut starts = vec![0u32];
+        for (i, r) in runs.iter().enumerate() {
+            let root = r.root as usize;
+            if root == i {
+                slots[i] = starts.len() as u32 - 1;
+                starts.push(0);
+            }
+            starts[slots[root] as usize + 1] += 1;
+        }
+        for k in 1..starts.len() {
+            starts[k] += starts[k - 1];
+        }
+        let mut next = starts.clone();
+        let mut sorted = runs.clone();
+        for r in runs {
+            let slot = &mut next[slots[r.root as usize] as usize];
+            sorted[*slot as usize] = r;
+            *slot += 1;
+        }
+        Blobs {
+            runs: sorted,
+            starts,
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &[Run]> {
+        self.starts
+            .windows(2)
+            .map(|s| &self.runs[s[0] as usize..s[1] as usize])
+    }
+}
+
+pub(crate) fn count(mask: &Bits, runs: &[Run]) -> usize {
+    runs.iter()
+        .map(|r| mask.count(r.y as usize, r.from as usize, r.to as usize))
+        .sum()
 }
 
 #[cfg(test)]
@@ -277,7 +427,7 @@ mod tests {
     #[test]
     fn components_cover_the_mask_and_join_only_neighbours() {
         let bits = noise(150, 60, 2);
-        let runs = components(&bits, |_, _, _| !0, |_, _, _| true);
+        let runs = components(&bits, 0, |_, _, _| !0, |_, _, _| true);
         let mut labels = vec![u32::MAX; 150 * 60];
         for r in &runs {
             for x in r.from..r.to {

@@ -4,13 +4,12 @@
 
 use std::ops::Range;
 
-use crate::bits::{Bits, Run, components, equal, ones, spans};
+use crate::bits::{Bits, Blobs, Run, components, count, equal, ones, spans};
 use crate::color::{
-    DECODE, js_round, linear_to_oklab, linear_to_srgb, oklab_to_linear, srgb_to_linear, toe,
-    toe_inv,
+    DECODE, js_round, linear_to_lab, linear_to_srgb, oklab_to_linear, srgb_to_linear, toe_inv,
 };
-use crate::image::Rgba;
-use crate::mask::{Lab, MaskOptions, RegionStats};
+use crate::image::{Planes, Rgba, shrink};
+use crate::mask::{Lab, MaskOptions, RegionStats, lab_on_white, lab_planes, mask_size};
 
 /// Bits of `Colour::tag`; below them are its level and its hue key.
 const LIGHT: u32 = 1 << 31;
@@ -66,8 +65,8 @@ const TEXTURE_CORE: usize = 256;
 
 /// OKLab with toe lightness, and what the detector asks of it.
 #[derive(Debug, Clone, Copy)]
-struct Colour {
-    lab: [f32; 3],
+pub(crate) struct Colour {
+    pub(crate) lab: [f32; 3],
     tag: u32,
 }
 
@@ -141,19 +140,22 @@ fn at_most(a: f64, b: f64, max: f64) -> bool {
 }
 
 /// An image as the detector sees it.
+#[derive(Debug, Clone)]
 pub(crate) struct Scene {
-    w: usize,
-    h: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     /// Per pixel, its colour in `colours`.
-    px: Vec<u32>,
-    colours: Vec<Colour>,
+    pub(crate) px: Vec<u32>,
+    pub(crate) colours: Vec<Colour>,
+    /// The RGBA of each colour; empty for a scene of OKLab planes.
+    pub(crate) rgba: Vec<[u8; 4]>,
     /// The pixels equal to the one on their left, and above them.
-    left: Bits,
+    pub(crate) left: Bits,
     up: Bits,
 }
 
 impl Scene {
-    fn new(w: usize, h: usize, px: Vec<u32>, colours: Vec<Colour>) -> Self {
+    fn new(w: usize, h: usize, px: Vec<u32>, colours: Vec<Colour>, rgba: Vec<[u8; 4]>) -> Self {
         let (mut left, mut up) = (Bits::new(w, h), Bits::new(w, h));
         for y in 0..h {
             let row = &px[y * w..][..w];
@@ -181,6 +183,7 @@ impl Scene {
             h,
             px,
             colours,
+            rgba,
             left,
             up,
         }
@@ -201,7 +204,7 @@ impl Scene {
                 colours.len() as u32 - 1
             }));
         }
-        Scene::new(w, h, px, colours)
+        Scene::new(w, h, px, colours, Vec::new())
     }
 
     /// Transparent pixels are judged over white (in sRGB, as browsers do).
@@ -209,7 +212,7 @@ impl Scene {
         const SLOTS: u32 = 12;
         let decode: &[f32; 256] = &DECODE;
         let mut slots = vec![(0u32, u32::MAX); 1 << SLOTS];
-        let mut colours: Vec<Colour> = Vec::new();
+        let (mut colours, mut rgba) = (Vec::new(), Vec::new());
         let (mut last, mut id) = (0, u32::MAX);
         let px = img
             .data()
@@ -231,23 +234,30 @@ impl Scene {
                                 v
                             }
                         };
-                        let [l, a, b] = linear_to_oklab(c(r), c(g), c(b));
-                        colours.push(Colour::new([toe(l) as f32, a as f32, b as f32], o));
+                        colours.push(Colour::new(linear_to_lab(c(r), c(g), c(b)), o));
+                        rgba.push(px);
                     }
                     (last, id) = *slot;
                 }
                 id
             })
             .collect();
-        Scene::new(img.width() as usize, img.height() as usize, px, colours)
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        Scene::new(w, h, px, colours, rgba)
     }
 
-    fn colour(&self, i: usize) -> &Colour {
+    pub(crate) fn colour(&self, i: usize) -> &Colour {
         &self.colours[self.px[i] as usize]
     }
 
     /// The pixels whose colour passes `test`.
     fn having(&self, test: impl Fn(&Colour) -> bool) -> Bits {
+        self.marked(|id| test(&self.colours[id]))
+    }
+
+    /// The pixels whose colour, given by its place in `colours`, passes
+    /// `test`.
+    pub(crate) fn marked(&self, test: impl Fn(usize) -> bool) -> Bits {
         let mut out = Bits::new(self.w, self.h);
         for y in 0..self.h {
             let px = &self.px[y * self.w..][..self.w];
@@ -261,7 +271,7 @@ impl Scene {
                 let first = !same & !0 >> (64 - px.len());
                 let mut passed = 0;
                 for x in ones(first) {
-                    passed |= u64::from(test(&self.colours[px[x] as usize])) << x;
+                    passed |= u64::from(test(px[x] as usize)) << x;
                 }
                 let carried = same.wrapping_add(passed << 1).wrapping_add(last);
                 *out = passed | same & !carried;
@@ -282,6 +292,19 @@ impl Scene {
         to: usize,
         mut f: impl FnMut(&Colour, usize),
     ) {
+        self.lengths(mask, y, from, to, |id, len| f(&self.colours[id], len));
+    }
+
+    /// `tally` with the colour given by its place in `colours`.
+    #[inline]
+    pub(crate) fn lengths(
+        &self,
+        mask: &Bits,
+        y: usize,
+        from: usize,
+        to: usize,
+        mut f: impl FnMut(usize, usize),
+    ) {
         let (row, same) = (mask.row(y), self.left.row(y));
         for (k, inside) in spans(from, to) {
             let mut word = row[k] & inside;
@@ -289,7 +312,10 @@ impl Scene {
             while word != 0 {
                 let x = word.trailing_zeros();
                 let len = 1 + ((word & same) >> x >> 1).trailing_ones();
-                f(self.colour(y * self.w + k * 64 + x as usize), len as usize);
+                f(
+                    self.px[y * self.w + k * 64 + x as usize] as usize,
+                    len as usize,
+                );
                 word &= !(u64::MAX >> (64 - x - len));
             }
         }
@@ -487,6 +513,7 @@ impl Paper {
             |i: usize, j: usize| scene.colour(i).apart(scene.colour(j).lab.map(f64::from)) <= far;
         let runs = components(
             &inside,
+            0,
             |y, k, both| {
                 let same = scene.left.row(y)[k];
                 ones(both & !same).fold(same, |joined, x| {
@@ -597,6 +624,7 @@ fn flat_share(levels: &[usize; LEVELS + 1], band: f64) -> (f64, f64) {
 }
 
 /// The masks of an image, one bit per pixel (see [`crate::mask::Region`]).
+#[derive(Debug, Clone)]
 pub(crate) struct Found {
     pub(crate) edge: Bits,
     pub(crate) closed: Bits,
@@ -605,12 +633,63 @@ pub(crate) struct Found {
     pub(crate) stats: RegionStats,
 }
 
+/// An image with a page in it.
+#[derive(Debug, Clone)]
+pub(crate) struct Page {
+    pub(crate) scene: Scene,
+    pub(crate) found: Found,
+}
+
+impl Page {
+    /// Large images are judged as in [`crate::mask::page_region_fixed`].
+    pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions) -> Option<Self> {
+        let Some((w, h)) = mask_size(img.width(), img.height()) else {
+            let scene = Scene::of_image(img, o);
+            let found = find_page(&scene, o)?;
+            return Some(Page { scene, found });
+        };
+        let mut small = Planes::default();
+        shrink(img, w, h, &mut small);
+        let mut lab = Lab::default();
+        lab_planes(&small, &mut lab);
+        let lab = lab_on_white(&small, &lab);
+        let small = Scene::of_lab(&lab, w as usize, h as usize, o);
+        let found = find_page(&small, o)?;
+        let scene = Scene::of_image(img, o);
+        let found = found.scaled(&scene, o);
+        Some(Page { scene, found })
+    }
+}
+
+impl Found {
+    /// The masks at the size of `scene`, where paper-coloured pixels next
+    /// to the paper join it.
+    fn scaled(&self, scene: &Scene, o: &MaskOptions) -> Self {
+        let (w, h) = (scene.w, scene.h);
+        let light = scene.having(Colour::is_light);
+        let l = self.stats.paper_l;
+        let paper = scene.having(|c| c.is_light() && (c.lab[0] as f64 - l).abs() <= o.paper_band);
+        let near = |mask: &Bits| mask.grow(1).scaled(w, h).zip(&paper, |near, p| near & p);
+        let edge = self.edge.scaled(w, h).zip(&light, |e, l| e & l);
+        Found {
+            edge: edge.zip(&near(&self.edge), |e, n| e | n),
+            closed: self
+                .closed
+                .scaled(w, h)
+                .zip(&near(&self.closed), |c, n| c | n),
+            solid: self.solid.scaled(w, h),
+            tinted: self.tinted.scaled(w, h),
+            stats: self.stats,
+        }
+    }
+}
+
 pub(crate) fn find(scene: &Scene, o: &MaskOptions) -> Found {
     judge(scene, Paper::find(scene, o), o)
 }
 
 /// `find` for a caller that only wants pages.
-pub(crate) fn find_page(scene: &Scene, o: &MaskOptions) -> Option<Found> {
+fn find_page(scene: &Scene, o: &MaskOptions) -> Option<Found> {
     let paper = Paper::find(scene, o);
     if !paper.is_one_colour(o) {
         return None;
@@ -645,54 +724,6 @@ fn judge(scene: &Scene, paper: Paper, o: &MaskOptions) -> Found {
         tinted,
         stats,
     }
-}
-
-/// The 4-connected components of a mask, each with its runs.
-struct Blobs {
-    runs: Vec<Run>,
-    starts: Vec<u32>,
-}
-
-impl Blobs {
-    fn of(mask: &Bits) -> Self {
-        let runs = components(mask, |_, _, both| both, |_, _, _| true);
-        let mut slots = vec![0u32; runs.len()];
-        let mut starts = vec![0u32];
-        for (i, r) in runs.iter().enumerate() {
-            let root = r.root as usize;
-            if root == i {
-                slots[i] = starts.len() as u32 - 1;
-                starts.push(0);
-            }
-            starts[slots[root] as usize + 1] += 1;
-        }
-        for k in 1..starts.len() {
-            starts[k] += starts[k - 1];
-        }
-        let mut next = starts.clone();
-        let mut sorted = runs.clone();
-        for r in runs {
-            let slot = &mut next[slots[r.root as usize] as usize];
-            sorted[*slot as usize] = r;
-            *slot += 1;
-        }
-        Blobs {
-            runs: sorted,
-            starts,
-        }
-    }
-
-    fn iter(&self) -> impl Iterator<Item = &[Run]> {
-        self.starts
-            .windows(2)
-            .map(|s| &self.runs[s[0] as usize..s[1] as usize])
-    }
-}
-
-fn count(mask: &Bits, runs: &[Run]) -> usize {
-    runs.iter()
-        .map(|r| mask.count(r.y as usize, r.from as usize, r.to as usize))
-        .sum()
 }
 
 /// Of a set of drawn pixels: how many, how many of them have their
@@ -877,7 +908,7 @@ impl Holes<'_> {
     fn scan(&mut self, mask: &Bits, split: bool, out: &mut Bits) {
         let (scene, o) = (self.scene, self.o);
         let n = (scene.w * scene.h) as f64;
-        let blobs = Blobs::of(mask);
+        let blobs = Blobs::of(mask, 0);
         for runs in blobs.iter() {
             let all: usize = runs.iter().map(|r| (r.to - r.from) as usize).sum();
             let (px, thick) = (count(&self.rest, runs), count(&self.core, runs));
@@ -1090,7 +1121,7 @@ fn classify(scene: &Scene, paper: &Paper, o: &MaskOptions) -> (Bits, Bits, Bits,
         let mut unseen = graphics.zip(&holes.rest, |g, r| g & r);
         let white = graphics.zip(&paper.alike, |g, p| g & p);
         // Large enclosed white areas become page; small ones (letters) do not.
-        for runs in Blobs::of(&white).iter() {
+        for runs in Blobs::of(&white, 0).iter() {
             let px: usize = runs.iter().map(|r| (r.to - r.from) as usize).sum();
             let large = px as f64 >= o.enclosed_min * (w * h) as f64;
             let to = if large { &mut out } else { &mut unseen };

@@ -32,61 +32,107 @@ fn bin(y: f64) -> usize {
     ((y as f32 * BINS as f32) as usize).min(BINS - 1)
 }
 
-struct Census {
+/// What the photo pixels of an image weigh, gathered in any order.
+pub(crate) struct Census<'a> {
+    ctx: &'a Context,
+    luma: Luma,
+    light_y: f64,
+    lanes: Vec<[u32; BINS]>,
     hist: Vec<f64>,
-    fixed_sum: f64,
-    light_share: f64,
+    veil: f64,
+    counted: f64,
+    light: f64,
 }
 
-impl Census {
-    fn of(img: Rgba<'_>, ctx: &Context) -> Self {
-        let luma = Luma::new(ctx);
-        let light_y = srgb_to_linear(0.7);
-        let (hist, fixed_sum, light, counted) = if is_opaque(img.data()) {
-            let mut lanes = [[0u32; BINS]; 4];
-            let mut light = 0usize;
-            let mut chunks = img.data().chunks_exact(16);
-            for quad in &mut chunks {
-                for (lane, px) in lanes.iter_mut().zip(pixels(quad)) {
-                    let y = luma.of(px);
-                    light += (y >= light_y) as usize;
-                    lane[bin(y)] += 1;
-                }
-            }
-            for px in pixels(chunks.remainder()) {
-                let y = luma.of(px);
-                light += (y >= light_y) as usize;
-                lanes[0][bin(y)] += 1;
-            }
-            let hist = (0..BINS)
-                .map(|k| lanes.iter().map(|lane| lane[k] as f64).sum())
-                .collect();
-            (hist, 0.0, light, img.pixels())
-        } else {
-            let mut hist = vec![0.0; BINS];
-            let (mut fixed_sum, mut light, mut counted) = (0.0, 0, 0);
-            for px in pixels(img.data()) {
-                let y = luma.of(px);
-                let a = (px[3] as f64 / 255.0) as f32 as f64;
-                hist[bin(y)] += a;
-                fixed_sum += (1.0 - a) * ctx.y_bg;
-                if px[3] >= 128 {
-                    counted += 1;
-                    light += (y >= light_y) as usize;
-                }
-            }
-            (hist, fixed_sum, light, counted)
-        };
+/// The luminance histogram of the photo and the white level it asks for.
+pub(crate) struct Tally {
+    pub(crate) hist: Vec<f64>,
+    /// Luminance of the page background seen through transparent pixels.
+    pub(crate) veil: f64,
+    pub(crate) light_share: f64,
+    pub(crate) level: f64,
+    pub(crate) white_y: f64,
+}
+
+impl<'a> Census<'a> {
+    pub(crate) fn new(ctx: &'a Context) -> Self {
         Census {
-            hist,
-            fixed_sum,
-            light_share: if counted > 0 {
-                light as f64 / counted as f64
-            } else {
-                0.0
-            },
+            ctx,
+            luma: Luma::new(ctx),
+            light_y: srgb_to_linear(0.7),
+            lanes: vec![[0; BINS]; 4],
+            hist: vec![0.0; BINS],
+            veil: 0.0,
+            counted: 0.0,
+            light: 0.0,
         }
     }
+
+    /// Adds a pixel of which `share` is photo.
+    pub(crate) fn add(&mut self, px: [u8; 4], share: f64) {
+        let y = self.luma.of(px);
+        let a = opacity(px[3]);
+        self.hist[bin(y)] += (share * a) as f32 as f64;
+        self.veil += (1.0 - a) * self.ctx.y_bg;
+        if px[3] >= 128 {
+            self.counted += share;
+            if y >= self.light_y {
+                self.light += share;
+            }
+        }
+    }
+
+    /// Adds photo pixels (RGBA8).
+    pub(crate) fn add_all(&mut self, data: &[u8]) {
+        if !is_opaque(data) {
+            return pixels(data).for_each(|px| self.add(px, 1.0));
+        }
+        let mut light = 0usize;
+        let mut chunks = data.chunks_exact(16);
+        for quad in &mut chunks {
+            for (lane, px) in self.lanes.iter_mut().zip(pixels(quad)) {
+                let y = self.luma.of(px);
+                light += (y >= self.light_y) as usize;
+                lane[bin(y)] += 1;
+            }
+        }
+        for px in pixels(chunks.remainder()) {
+            let y = self.luma.of(px);
+            light += (y >= self.light_y) as usize;
+            self.lanes[0][bin(y)] += 1;
+        }
+        self.counted += (data.len() / 4) as f64;
+        self.light += light as f64;
+    }
+
+    pub(crate) fn finish(mut self) -> Tally {
+        for lane in &self.lanes {
+            for (sum, &count) in self.hist.iter_mut().zip(lane) {
+                *sum += count as f64;
+            }
+        }
+        let light_share = if self.counted > 0.0 {
+            self.light / self.counted
+        } else {
+            0.0
+        };
+        let s = &self.ctx.settings;
+        let t = smoothstep((light_share - 0.3) / 0.6);
+        let level = s.brightness + (s.white_mostly - s.brightness) * t;
+        Tally {
+            hist: self.hist,
+            veil: self.veil,
+            light_share,
+            level,
+            white_y: srgb_to_linear(level),
+        }
+    }
+}
+
+/// The alpha of a decoded pixel.
+#[inline]
+pub(crate) fn opacity(alpha: u8) -> f64 {
+    (alpha as f64 / 255.0) as f32 as f64
 }
 
 fn pixels(data: &[u8]) -> impl Iterator<Item = [u8; 4]> + '_ {
@@ -122,6 +168,10 @@ static CODES: LazyLock<Vec<Step>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+fn steps() -> &'static [Step; STEPS] {
+    CODES[..].try_into().expect("one step per bucket")
+}
 
 const SEGMENTS: usize = 2048;
 
@@ -163,18 +213,20 @@ impl Shoulder {
     }
 }
 
-struct Tone {
+/// The dimmed colour of every photo pixel.
+pub(crate) struct Tone {
     light: Exposure,
     luma: Luma,
     luma32: [f32; 3],
     flat: [[u32; 256]; 3],
     shoulder: Option<Shoulder>,
+    black: (u32, bool),
 }
 
 const OVER: u32 = 1 << 24;
 
 impl Tone {
-    fn new(light: Exposure, ctx: &Context) -> Self {
+    pub(crate) fn new(light: Exposure, ctx: &Context) -> Self {
         let mut codes = [OVER; 256];
         for (code, &c) in codes.iter_mut().zip(DECODE.iter()) {
             let v = c as f64 * light.gain;
@@ -185,7 +237,7 @@ impl Tone {
             *code = around[0] as u32;
         }
         let shift = |by: u32| codes.map(|c| if c == OVER { OVER } else { c << by });
-        Tone {
+        let mut tone = Tone {
             light,
             luma: Luma::new(ctx),
             luma32: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -194,7 +246,10 @@ impl Tone {
             shoulder: (light.curve.knee() > 0.0 && light.gain > light.curve.knee())
                 .then(|| Shoulder::new(light))
                 .filter(|s| s.slack < 5e-5),
-        }
+            black: (0, false),
+        };
+        tone.black = tone.exact([0; 4]);
+        tone
     }
 
     fn exact(&self, px: [u8; 4]) -> (u32, bool) {
@@ -231,15 +286,23 @@ impl Tone {
         }
     }
 
-    fn apply(&self, img: Rgba<'_>, out: &mut [u8]) -> f64 {
+    /// Whether the second shoulder lowers the colour (see [`Exposure::at`]).
+    pub(crate) fn caps(&self, px: [u8; 4]) -> bool {
+        let [r, g, b] = &self.flat;
+        let v = r[px[0] as usize] | g[px[1] as usize] | b[px[2] as usize];
+        v & OVER != 0 && self.over(px, &DECODE, steps()).1
+    }
+
+    /// Writes the dimmed `src` to `dst` (RGBA8). Returns how many of the
+    /// pixels are capped, by alpha.
+    pub(crate) fn apply(&self, src: &[u8], dst: &mut [u8]) -> f64 {
         const BLOCK: usize = 256;
         let decode = &*DECODE;
-        let codes: &[Step; STEPS] = CODES[..].try_into().expect("one step per bucket");
+        let codes = steps();
         let [red, green, blue] = &self.flat;
         let mut capped = 0.0;
-        let mut last = ([0; 4], (0, false));
-        last.1 = self.exact(last.0);
-        for (src, dst) in img.data().chunks(4 * BLOCK).zip(out.chunks_mut(4 * BLOCK)) {
+        let mut last = ([0; 4], self.black);
+        for (src, dst) in src.chunks(4 * BLOCK).zip(dst.chunks_mut(4 * BLOCK)) {
             let mut over = [0u8; BLOCK];
             let mut count = 0;
             for (i, (s, d)) in pixels(src).zip(dst.chunks_exact_mut(4)).enumerate() {
@@ -257,7 +320,7 @@ impl Tone {
                 }
                 let (v, cap) = last.1;
                 if cap {
-                    capped += (px[3] as f64 / 255.0) as f32 as f64;
+                    capped += opacity(px[3]);
                 }
                 dst[at].copy_from_slice(&(v | (px[3] as u32) << 24).to_le_bytes());
             }
@@ -266,7 +329,8 @@ impl Tone {
     }
 }
 
-pub(crate) struct Photo {
+/// What `textInvert` did (see [`crate::transforms::Note::TextInvert`]).
+pub(crate) struct Dimmed {
     pub(crate) light_share: f64,
     pub(crate) level: f64,
     pub(crate) white_y: f64,
@@ -274,20 +338,23 @@ pub(crate) struct Photo {
     pub(crate) capped: f64,
 }
 
-pub(crate) fn photo(img: Rgba<'_>, ctx: &Context, out: &mut [u8]) -> Photo {
-    let census = Census::of(img, ctx);
-    let s = &ctx.settings;
-    let t = smoothstep((census.light_share - 0.3) / 0.6);
-    let level = s.brightness + (s.white_mostly - s.brightness) * t;
-    let white_y = srgb_to_linear(level);
-    let n = img.pixels();
-    let (light, _) = Exposure::solve(&census.hist, None, census.fixed_sum, n, white_y, ctx);
-    let capped = Tone::new(light, ctx).apply(img, out);
-    Photo {
-        light_share: census.light_share,
-        level,
-        white_y,
-        gain: light.gain,
-        capped: capped / n as f64,
+impl Dimmed {
+    pub(crate) fn new(tally: &Tally, light: Exposure, capped: f64, n: usize) -> Self {
+        Dimmed {
+            light_share: tally.light_share,
+            level: tally.level,
+            white_y: tally.white_y,
+            gain: light.gain,
+            capped: capped / n as f64,
+        }
     }
+}
+
+pub(crate) fn photo(img: Rgba<'_>, ctx: &Context, out: &mut [u8]) -> Dimmed {
+    let mut census = Census::new(ctx);
+    census.add_all(img.data());
+    let (tally, n) = (census.finish(), img.pixels());
+    let (light, _) = Exposure::solve(&tally.hist, None, tally.veil, n, tally.white_y, ctx);
+    let capped = Tone::new(light, ctx).apply(img.data(), out);
+    Dimmed::new(&tally, light, capped, n)
 }

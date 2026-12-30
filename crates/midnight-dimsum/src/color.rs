@@ -112,6 +112,56 @@ pub fn linear_to_oklab(r: f64, g: f64, b: f64) -> [f64; 3] {
     ]
 }
 
+/// `linear_to_oklab` with toe lightness, rounded to f32 as `mask::Lab`
+/// stores it.
+pub fn linear_to_lab(r: f64, g: f64, b: f64) -> [f32; 3] {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(lab) = quick_lab(r, g, b) {
+        return lab;
+    }
+    let [l, a, b] = linear_to_oklab(r, g, b);
+    [toe(l) as f32, a as f32, b as f32]
+}
+
+/// `linear_to_lab` for a target without fused multiply-add, where `cbrt`
+/// emulates one; `None` when its error could change the rounding to f32.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn quick_lab(r: f64, g: f64, b: f64) -> Option<[f32; 3]> {
+    const ERROR: f64 = 1e-14;
+    let l = quick_cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    let m = quick_cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    let s = quick_cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    let lab = [
+        toe(0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s),
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+    lab.iter()
+        .all(|v| (v - ERROR) as f32 == (v + ERROR) as f32)
+        .then(|| lab.map(|v| v as f32))
+}
+
+/// Cube root of a normal positive number within a few ulps: two steps of the
+/// series of `(1 - e)^(-1/3)` towards `1 / cbrt(x)`.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn quick_cbrt(x: f64) -> f64 {
+    const GUESS: u32 = 0x553e_f0ff;
+    let y = f64::from_bits(((GUESS - (x.to_bits() >> 32) as u32 / 3) as u64) << 32);
+    let e = 1.0 - x * y * (y * y);
+    let y = y + y * e * (1.0 / 3.0 + e * (2.0 / 9.0 + e * (14.0 / 81.0 + e * (35.0 / 243.0))));
+    let e = 1.0 - x * y * (y * y);
+    let y = y + y * e * (1.0 / 3.0 + e * (2.0 / 9.0));
+    x * (y * y)
+}
+
+/// Length of the vector of two f32 values.
+pub(crate) fn length(a: f64, b: f64) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return (a * a + b * b).sqrt();
+    #[cfg(not(target_arch = "wasm32"))]
+    a.hypot(b)
+}
+
 pub fn oklab_to_linear(l: f64, a: f64, b: f64) -> [f64; 3] {
     let l_ = (l + 0.3963377774 * a + 0.2158037573 * b).powi(3);
     let m_ = (l - 0.1055613458 * a - 0.0638541728 * b).powi(3);
@@ -350,6 +400,25 @@ mod tests {
         let rgb = oklab_to_linear(l, a, b);
         for (got, want) in rgb.into_iter().zip([0.2, 0.5, 0.9]) {
             close(got, want, 1e-6);
+        }
+    }
+
+    #[test]
+    fn quick_lab_is_linear_to_lab() {
+        let mut quick = 0;
+        for i in 0..1 << 24 {
+            if i % 97 != 0 {
+                continue;
+            }
+            let [r, g, b] = [i, i >> 8, i >> 16].map(|c| DECODE[c & 0xff] as f64);
+            if let Some(lab) = quick_lab(r, g, b) {
+                assert_eq!(lab, linear_to_lab(r, g, b), "{i:06x}");
+                quick += 1;
+            }
+        }
+        assert!(quick > 170_000);
+        for x in [1e-300, 1e-45, 1e-6, 0.3, 1.0, 1.0001] {
+            close(quick_cbrt(x) / x.cbrt(), 1.0, 1e-15);
         }
     }
 

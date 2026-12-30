@@ -39,6 +39,7 @@ pub mod elevation;
 pub mod image;
 #[doc(hidden)]
 pub mod mask;
+mod matte;
 #[doc(hidden)]
 pub mod metrics;
 mod page;
@@ -228,6 +229,7 @@ impl<'a, 's> Job<'a, 's> {
         scratch.input_ready = false;
         scratch.lab_ready = false;
         scratch.region = None;
+        scratch.page = None;
         scratch.inverted.clear();
         Job {
             img,
@@ -265,19 +267,6 @@ impl<'a, 's> Job<'a, 's> {
         }
     }
 
-    fn has_page(&mut self) -> bool {
-        if self.s.region.is_none() {
-            if mask::mask_size(self.img.width(), self.img.height()).is_some() {
-                self.ensure_region();
-            } else {
-                let o = mask::MaskOptions::default();
-                let found = page::find_page(&page::Scene::of_image(self.img, &o), &o);
-                self.s.region = found.map(|found| mask::Region::of(found, &o));
-            }
-        }
-        self.s.region.as_ref().is_some_and(|r| r.stats.is_page)
-    }
-
     /// The image's features (`features`).
     pub fn analyse(&mut self) -> Features {
         self.ensure_region();
@@ -305,20 +294,13 @@ impl<'a, 's> Job<'a, 's> {
                 got: out.len(),
             });
         }
-        self.planes_due = transform == Transform::TextInvert && !self.has_page();
-        if self.planes_due {
-            let p = direct::photo(self.img, &self.ctx, out);
-            return Ok(Outcome {
-                cap: Some(p.white_y),
-                gain: Some(p.gain),
-                note: Some(Note::TextInvert {
-                    text_zone: None,
-                    light_share: p.light_share,
-                    level: p.level,
-                    channel_capped: Some(p.capped),
-                }),
-            });
+        if transform == Transform::TextInvert {
+            if let Some(outcome) = self.text_invert(out) {
+                self.planes_due = true;
+                return Ok(outcome);
+            }
         }
+        self.planes_due = false;
         let o = self.run(transform);
         image::encode(&o.planes, out);
         self.s.out = o.planes;
@@ -326,6 +308,27 @@ impl<'a, 's> Job<'a, 's> {
             cap: o.cap,
             gain: o.gain,
             note: o.note,
+        })
+    }
+
+    /// `textInvert` from bytes to bytes, or `None` when only the planes give
+    /// the result.
+    fn text_invert(&mut self, out: &mut [u8]) -> Option<Outcome> {
+        let detect = || page::Page::of(self.img, &mask::MaskOptions::default());
+        let page = self.s.page.get_or_insert_with(detect).as_ref();
+        let dimmed = match page {
+            Some(page) => matte::page(self.img, page, &self.ctx, out)?,
+            None => direct::photo(self.img, &self.ctx, out),
+        };
+        Some(Outcome {
+            cap: Some(dimmed.white_y),
+            gain: Some(dimmed.gain),
+            note: Some(Note::TextInvert {
+                text_zone: page.map(|p| p.found.stats.closed_frac),
+                light_share: dimmed.light_share,
+                level: dimmed.level,
+                channel_capped: Some(dimmed.capped),
+            }),
         })
     }
 

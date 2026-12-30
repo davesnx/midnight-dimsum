@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use crate::color::{linear_to_oklab, linear_to_srgb, srgb_to_linear, toe};
+use crate::color::{length, linear_to_lab, linear_to_srgb, srgb_to_linear};
 use crate::image::{Planes, Rgba, shrink};
 use crate::page::{self, Scene};
 
@@ -112,7 +112,7 @@ pub struct Lab {
 impl Lab {
     #[cfg_attr(not(target_arch = "wasm32"), inline)]
     pub fn chroma(&self, i: usize) -> f64 {
-        (self.a[i] as f64).hypot(self.b[i] as f64)
+        length(self.a[i] as f64, self.b[i] as f64)
     }
 }
 
@@ -128,8 +128,7 @@ pub fn lab_planes(p: &Planes, out: &mut Lab) {
         let rgb = [p.r[i], p.g[i], p.b[i]];
         if rgb != last {
             last = rgb;
-            let [l, a, b] = linear_to_oklab(rgb[0] as f64, rgb[1] as f64, rgb[2] as f64);
-            lab = [toe(l) as f32, a as f32, b as f32];
+            lab = linear_to_lab(rgb[0] as f64, rgb[1] as f64, rgb[2] as f64);
         }
         [out.l[i], out.a[i], out.b[i]] = lab;
     }
@@ -226,7 +225,7 @@ impl Region {
 }
 
 /// `lab` of the image composited (in sRGB, as browsers do) over white.
-fn lab_on_white<'a>(p: &Planes, lab: &'a Lab) -> Cow<'a, Lab> {
+pub(crate) fn lab_on_white<'a>(p: &Planes, lab: &'a Lab) -> Cow<'a, Lab> {
     if p.a.iter().all(|&a| a >= 1.0) {
         return Cow::Borrowed(lab);
     }
@@ -234,27 +233,13 @@ fn lab_on_white<'a>(p: &Planes, lab: &'a Lab) -> Cow<'a, Lab> {
     for i in (0..p.len()).filter(|&i| p.a[i] < 1.0) {
         let a = p.a[i] as f64;
         let c = |v: f32| srgb_to_linear(a * linear_to_srgb(v as f64) + 1.0 - a);
-        let [l, aa, b] = linear_to_oklab(c(p.r[i]), c(p.g[i]), c(p.b[i]));
-        out.l[i] = toe(l) as f32;
-        out.a[i] = aa as f32;
-        out.b[i] = b as f32;
+        [out.l[i], out.a[i], out.b[i]] = linear_to_lab(c(p.r[i]), c(p.g[i]), c(p.b[i]));
     }
     Cow::Owned(out)
 }
 
 fn is_light(lab: &Lab, o: &MaskOptions, i: usize) -> bool {
-    if lab.l[i] as f64 >= o.light_min {
-        if cfg!(target_arch = "wasm32") {
-            let a = f64::from(lab.a[i]);
-            let b = f64::from(lab.b[i]);
-            let c = (a * a + b * b).sqrt();
-            if (c - o.chroma_max).abs() > c * (4.0 * f64::EPSILON) {
-                return c <= o.chroma_max;
-            }
-        }
-        return lab.chroma(i) <= o.chroma_max;
-    }
-    false
+    lab.l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max
 }
 
 fn seam_band(closed: &[u8], w: usize, h: usize) -> Vec<u8> {

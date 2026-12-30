@@ -8,7 +8,7 @@
 use core::fmt;
 
 use crate::color::{
-    DECODE, clamp01, encode8_f32, js_round, linear_to_srgb, oklab_to_linear_clipped, pct,
+    DECODE, clamp01, encode8_f32, js_round, length, linear_to_srgb, oklab_to_linear_clipped, pct,
     smoothstep, srgb_to_linear, to_fixed, toe, toe_inv,
 };
 use crate::context::Context;
@@ -565,7 +565,7 @@ pub fn invert_range(
     for i in 0..p.len() {
         let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
         let w = if ctx.keep_color {
-            keep_weight(ai.hypot(bi))
+            keep_weight(length(ai, bi))
         } else {
             0.0
         };
@@ -596,7 +596,7 @@ pub(crate) fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> 
     }
     // A near-grey pixel takes the page's colours only: its faint own tint
     // added to the page's would tint grey text.
-    let own = smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL));
+    let own = smoothstep((length(ai, bi) - NEUTRAL) / (2.0 * NEUTRAL));
     let a = own * ai + (1.0 - t) * bg_a + t * tx_a;
     let b = own * bi + (1.0 - t) * bg_b + t * tx_b;
     let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
@@ -621,16 +621,16 @@ pub(crate) const UNMIX_RADIUS: usize = 1;
 pub(crate) const UNMIX_TOLERANCE: f32 = 0.05;
 
 /// A pixel this close to the page paper's darkness (1 - sRGB) is paper.
-const PAPER_BAND: f32 = 0.03;
+pub(crate) const PAPER_BAND: f32 = 0.03;
 /// An edge pixel has paper within this radius (between two strokes it may
 /// be two pixels away).
-const PAPER_RADIUS: usize = 2;
+pub(crate) const PAPER_RADIUS: usize = 2;
 
 /// A colour on tinted paper (see `Region::tinted`) this much lighter (OKLab
 /// toe L) than the text is inverted like paper; one at the text's lightness
 /// is kept. Kept, it would land at the text level, as light as the
 /// inverted text on it.
-const TINT_RAMP: f64 = 0.2;
+pub(crate) const TINT_RAMP: f64 = 0.2;
 
 /// Below this OKLab chroma a pixel is neutral and skips the ink search.
 pub(crate) const NEUTRAL: f64 = 0.005;
@@ -684,7 +684,7 @@ fn invert_range_unmixed(p: &Planes, lab: &Lab, ctx: &Context, region: &Region, o
             let i = y * w + x;
             let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
             let used = region.soft[i] > 0.0 || region.seam.get(i).is_some_and(|&v| v != 0);
-            if !used || ai.hypot(bi) < NEUTRAL {
+            if !used || length(ai, bi) < NEUTRAL {
                 // Photo pixels: the matte does not use them. A neutral pixel
                 // mixes paper with neutral ink: inverted.
                 let own = if used { 0.0 } else { keep(i) };

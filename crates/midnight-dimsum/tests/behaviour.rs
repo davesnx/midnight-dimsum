@@ -506,7 +506,34 @@ fn text_invert_keeps_a_dark_photo_at_dark_max_and_dims_a_bright_one_more() {
 fn text_invert_matches_its_stages() {
     let mut seed = Lcg(3);
     let mut noise = |below: u32| ((seed.next() >> 8) % below) as i32;
-    let images = [
+    let mut report = |w: u32, h: u32, paper: Px| {
+        image(w, h, |x, y| {
+            let (word, letter) = (x / 30, x % 30);
+            if y < h / 2 {
+                let ink = [[0, 0, 0], [20, 90, 200], [90, 90, 90], [200, 40, 40]];
+                let [r, g, b] = ink[word as usize % 4];
+                let written = y % 12 < 3 && (1..w / 30).contains(&word);
+                match letter {
+                    0 if written => [(r + 255) / 2, (g + 255) / 2, (b + 255) / 2, 255],
+                    1..24 if written => rgb(r, g, b),
+                    _ => paper,
+                }
+            } else if (20..w / 2 - 10).contains(&x) && y < h - 12 {
+                let v = 40 + (x + y) as i32 % 120;
+                rgb(v + noise(90), v + noise(60), v / 2 + noise(60))
+            } else if (w / 2 + 10..w - 20).contains(&x) && y < h / 2 + 28 {
+                rgb(29, 60, 140)
+            } else {
+                paper
+            }
+        })
+    };
+    let pages = [
+        report(260, 160, rgb(255, 255, 255)),
+        report(260, 160, [0, 0, 0, 0]),
+        report(600, 330, rgb(250, 249, 247)),
+    ];
+    let photos = [
         image(96, 64, |x, _| {
             let v = 2 * x as i32;
             rgb(v + noise(60), v / 2 + noise(90), 255 - v + noise(40))
@@ -518,19 +545,12 @@ fn text_invert_matches_its_stages() {
             let v = if (x + y) % 40 == 0 { 255 } else { noise(50) };
             rgb(v, v, v / 2)
         }),
-        image(200, 120, |x, y| {
-            if y % 12 < 3 && (10..190).contains(&x) {
-                rgb(0, 0, 0)
-            } else {
-                rgb(255, 255, 255)
-            }
-        }),
     ];
     for theme in [
         x_lights_out(),
         settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
     ] {
-        for (i, img) in images.iter().enumerate() {
+        for (i, img) in photos.iter().chain(&pages).enumerate() {
             let (p, ctx) = (planes(img), Context::new(&theme));
             let lab = lab(&p);
             let region = page_region_fixed(img.rgba(), &p, &lab, &MaskOptions::default());
@@ -545,7 +565,7 @@ fn text_invert_matches_its_stages() {
             encode(&want.planes, &mut bytes);
 
             let got = process(img, &theme, Transform::TextInvert, 0.3);
-            assert_eq!(region.stats.is_page, i == 3, "image {i}");
+            assert_eq!(region.stats.is_page, i >= photos.len(), "image {i}");
             assert!(got.rgba == bytes, "image {i}");
             let outcome = Outcome {
                 cap: want.cap,
