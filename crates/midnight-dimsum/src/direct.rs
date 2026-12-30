@@ -61,7 +61,7 @@ impl<'a> Census<'a> {
             ctx,
             luma: Luma::new(ctx),
             light_y: srgb_to_linear(0.7),
-            lanes: vec![[0; BINS]; 4],
+            lanes: Vec::new(),
             hist: vec![0.0; BINS],
             veil: 0.0,
             counted: 0.0,
@@ -88,6 +88,7 @@ impl<'a> Census<'a> {
         if !is_opaque(data) {
             return pixels(data).for_each(|px| self.add(px, 1.0));
         }
+        self.lanes.resize(4, [0; BINS]);
         let mut light = 0usize;
         let mut chunks = data.chunks_exact(16);
         for quad in &mut chunks {
@@ -158,10 +159,9 @@ static CODES: LazyLock<Vec<Step>> = LazyLock::new(|| {
     (0..STEPS)
         .map(|b| {
             let [start, end] = [b, b + 1].map(|b| b as f32 / STEPS as f32);
-            let distance = |t: f32| (start - t).max(t - end).max(0.0);
-            let below = (0..255)
-                .min_by(|&i, &j| distance(at[i]).total_cmp(&distance(at[j])))
-                .expect("255 thresholds");
+            let next = at.partition_point(|&t| t < start).min(254);
+            let is_last_nearer = next > 0 && start - at[next - 1] <= at[next] - end;
+            let below = next - is_last_nearer as usize;
             Step {
                 at: at[below],
                 below: below as u32,
@@ -174,7 +174,10 @@ fn steps() -> &'static [Step; STEPS] {
     CODES[..].try_into().expect("one step per bucket")
 }
 
-const SEGMENTS: usize = 2048;
+const SEGMENTS_PER_CAP: f64 = 512.0;
+const MOST_SEGMENTS: f64 = 4096.0;
+/// The numbers around a lower knee are too small for the `f32` of the table.
+const LEAST_KNEE: f64 = 1e-30;
 
 struct Shoulder {
     knee: f32,
@@ -185,14 +188,15 @@ struct Shoulder {
 
 impl Shoulder {
     fn new(light: Exposure) -> Self {
-        let (knee, top) = (light.curve.knee(), light.gain.max(light.curve.knee()));
-        let step = (top - knee) / SEGMENTS as f64;
+        let knee = light.curve.knee();
+        let (cap, range) = (knee / 0.6, light.gain - knee);
+        let count = (range / cap * SEGMENTS_PER_CAP).ceil().min(MOST_SEGMENTS);
+        let step = range / count;
         let ratio = |i: usize| {
             let t = knee + i as f64 * step;
             light.curve.apply(t) / t
         };
-        let nodes: Vec<f64> = (0..=SEGMENTS + 1).map(ratio).collect();
-        let cap = knee / 0.6;
+        let nodes: Vec<f64> = (0..=count as usize + 1).map(ratio).collect();
         let bend = 9.8 / (cap * cap) * step * step / 8.0;
         Shoulder {
             knee: knee as f32,
@@ -208,7 +212,7 @@ impl Shoulder {
     #[inline]
     fn ratio(&self, y: f32) -> f32 {
         let x = ((y - self.knee) * self.scale).max(0.0);
-        let i = (x as usize).min(SEGMENTS);
+        let i = (x as usize).min(self.segments.len() - 1);
         let [from, rise] = self.segments[i];
         from + (x - i as f32) * rise
     }
@@ -247,17 +251,14 @@ impl Tone {
             luma32: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
                 .map(|[r, g, b]| ctx.lum(r, g, b) as f32),
             flat: [shift(0), shift(8), shift(16)],
-            shoulder: (light.curve.knee() > 0.0 && light.gain > light.curve.knee())
+            shoulder: (light.curve.knee() > LEAST_KNEE && light.gain > light.curve.knee())
                 .then(|| Shoulder::new(light))
                 .filter(|s| s.slack < 5e-5),
             black: (0, false),
-            capped_from: DECODE
-                .iter()
-                .position(|&v| {
-                    let v = light.curve.apply(light.gain * v as f64);
-                    v > 0.0 && light.curve.apply(v) < (0.999 - 1e-6) * v
-                })
-                .unwrap_or(256),
+            capped_from: DECODE.partition_point(|&v| {
+                let v = light.curve.apply(light.gain * v as f64);
+                !(v > 0.0 && light.curve.apply(v) < (0.999 - 1e-6) * v)
+            }),
         };
         tone.black = tone.exact([0; 4]);
         tone
@@ -402,12 +403,25 @@ mod tests {
             let [r, g, b, _] = (seed >> 8).to_le_bytes();
             src.extend([r, g, b, 255]);
         }
-        for (cap, gain) in [(0.4, 0.1), (0.4, 0.5), (0.4, 1.0), (0.2, 1.7), (0.75, 9.0)] {
+        for (cap, gain) in [
+            (0.4, 0.1),
+            (0.4, 0.5),
+            (0.4, 1.0),
+            (0.2, 1.7),
+            (0.75, 9.0),
+            (1e-36, 4e-36),
+        ] {
             let light = Exposure {
                 curve: Curve::new(cap, 0.6),
                 gain,
             };
             let tone = Tone::new(light, &ctx);
+            let is_over = gain > light.curve.knee();
+            assert_eq!(
+                tone.shoulder.is_some(),
+                is_over && cap > LEAST_KNEE,
+                "x{gain}"
+            );
             let mut out = vec![0; src.len()];
             let capped = tone.apply(&src, &mut out);
             let mut count = 0;
@@ -418,7 +432,7 @@ mod tests {
                 count += u32::from(capped);
             }
             assert_eq!(capped, f64::from(count));
-            assert_eq!(count > 0, gain > light.curve.knee(), "x{gain}");
+            assert_eq!(count > 0, is_over, "x{gain}");
         }
     }
 }

@@ -26,7 +26,9 @@ struct Memo<V> {
 }
 
 impl<V: Copy> Memo<V> {
-    fn new(bits: u32) -> Self {
+    /// For up to `n` keys, in at most `1 << most` slots.
+    fn new(n: usize, most: u32) -> Self {
+        let bits = n.next_power_of_two().ilog2().clamp(1, most);
         Memo {
             slots: vec![Cell::new(None); 1 << bits],
             shift: 32 - bits,
@@ -173,8 +175,8 @@ impl<'a> Painter<'a> {
             lowered: srgb_to_linear(s.white_mostly) / srgb_to_linear(s.brightness),
             luma: Luma::new(&ctx),
             depth: std::array::from_fn(|c| 1.0 - c as f32 / 255.0),
-            own: Memo::new(12),
-            inks: Memo::new(10),
+            own: Memo::new(page.scene.px.len(), 12),
+            inks: Memo::new(page.scene.px.len(), 10),
             floors: OnceCell::new(),
             near_paper: OnceCell::new(),
             diluted: OnceCell::new(),
@@ -625,7 +627,7 @@ pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) ->
     let mut census = Census::new(ctx);
     let soft = Soft {
         closed,
-        known: Memo::new(10),
+        known: Memo::new(n, 10),
     };
     let mut rims: Vec<Rim> = Vec::new();
     for y in 0..h {
@@ -685,7 +687,7 @@ pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) ->
             capped += tone.apply(&img.data()[at.clone()], &mut out[at]);
         }
     }
-    let dimmed = Memo::new(10);
+    let dimmed = Memo::new(rims.len(), 10);
     let dim = |px: u32| {
         dimmed.get(px, || {
             let [r, g, b, _] = px.to_le_bytes().map(|c| DECODE[c as usize] as f64);

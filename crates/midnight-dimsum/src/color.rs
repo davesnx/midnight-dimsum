@@ -62,6 +62,10 @@ pub fn linear_to_srgb(c: f64) -> f64 {
 pub static DECODE: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f64 / 255.0) as f32));
 
+/// `linear_to_srgb` of `DECODE`.
+static ENCODED: LazyLock<[f64; 256]> =
+    LazyLock::new(|| std::array::from_fn(|i| linear_to_srgb(DECODE[i] as f64)));
+
 /// Linear value to 0..=255, clamped (`encode8`).
 pub fn encode8(c: f64) -> u8 {
     if c.is_nan() || c <= 0.0 {
@@ -177,6 +181,21 @@ pub(crate) fn srgb_to_lab(px: [f32; 4]) -> [f32; 3] {
     })
 }
 
+/// `linear_to_lab` of an RGBA8 pixel laid over white in sRGB. The a and b
+/// of a translucent grey, both below `GREY`, can be off by 5e-12.
+pub(crate) fn rgba_to_lab([r, g, b, a]: [u8; 4]) -> [f32; 3] {
+    if a == 255 {
+        let c = |v: u8| DECODE[v as usize] as f64;
+        return linear_to_lab(c(r), c(g), c(b));
+    }
+    let a = (a as f64 / 255.0) as f32 as f64;
+    let over = [r, g, b].map(|v| a * ENCODED[v as usize] + 1.0 - a);
+    quick_lab_of(over.map(quick_linear)).unwrap_or_else(|| {
+        let [r, g, b] = over.map(srgb_to_linear);
+        linear_to_lab(r, g, b)
+    })
+}
+
 /// A linear channel laid over white in sRGB, as browsers do.
 pub(crate) fn on_white(v: f64, a: f64) -> f64 {
     if a < 1.0 {
@@ -191,7 +210,6 @@ const GREY: f64 = 1e-6;
 /// `srgb_to_lab` for an alpha next to 1, as sums of weights leave it; `None`
 /// when its error could change the rounding to f32.
 fn quick_srgb_to_lab([r, g, b, a]: [f32; 4]) -> Option<[f32; 3]> {
-    const ERROR: f64 = 5e-12;
     const KNEE: f64 = 0.04045;
     let veil = 1.0 - a as f64;
     let near_knee = |c: f32| (c as f64 - KNEE).abs() < 2e-5;
@@ -208,7 +226,14 @@ fn quick_srgb_to_lab([r, g, b, a]: [f32; 4]) -> Option<[f32; 3]> {
             v * (1.0 + u * (2.4 + u * 1.68))
         }
     };
-    let [l, a, b] = quick_oklab(c(r), c(g), c(b));
+    quick_lab_of([c(r), c(g), c(b)])
+}
+
+/// `linear_to_lab` of channels off by up to 1e-12 of their value; `None`
+/// when that could change the rounding to f32.
+fn quick_lab_of([r, g, b]: [f64; 3]) -> Option<[f32; 3]> {
+    const ERROR: f64 = 5e-12;
+    let [l, a, b] = quick_oklab(r, g, b);
     let is_grey = a.abs() < GREY && b.abs() < GREY;
     let is_sure = |v: f64| rounds_alike(v, ERROR);
     (is_sure(l) && (is_grey || is_sure(a) && is_sure(b))).then_some([l as f32, a as f32, b as f32])
@@ -549,6 +574,26 @@ mod tests {
             assert_eq!(got[0], want[0], "{px:?}");
             close(got[1] as f64, want[1] as f64, 5e-12);
             close(got[2] as f64, want[2] as f64, 5e-12);
+        }
+    }
+
+    #[test]
+    fn rgba_to_lab_decodes_and_lays_on_white() {
+        for a in (0..=255).step_by(5) {
+            let alpha = (a as f64 / 255.0) as f32 as f64;
+            let c = |v: u8| on_white(DECODE[v as usize] as f64, alpha);
+            for i in 0..18 * 18 * 18 {
+                let [r, g, b] = [i / 324, i / 18 % 18, i % 18].map(|v| (15 * v) as u8);
+                let got = rgba_to_lab([r, g, b, a as u8]);
+                let want = linear_to_lab(c(r), c(g), c(b));
+                let off = |k: usize| (got[k] as f64 - want[k] as f64).abs();
+                let is_grey = want[1].abs().max(want[2].abs()) < GREY as f32;
+                let slack = if is_grey { 5e-12 } else { 0.0 };
+                assert!(
+                    off(0) == 0.0 && off(1).max(off(2)) <= slack,
+                    "{r},{g},{b} at {a}"
+                );
+            }
         }
     }
 

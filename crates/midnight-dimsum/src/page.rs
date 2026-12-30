@@ -6,10 +6,7 @@ use std::cell::{Cell, OnceCell};
 use std::ops::Range;
 
 use crate::bits::{Bits, Blobs, Run, components, equal, ones, passing, spans};
-use crate::color::{
-    DECODE, js_round, linear_to_lab, linear_to_srgb, oklab_to_linear, on_white, srgb_to_lab,
-    toe_inv,
-};
+use crate::color::{js_round, linear_to_srgb, oklab_to_linear, rgba_to_lab, srgb_to_lab, toe_inv};
 use crate::image::{Rgba, Shrunk};
 use crate::mask::{Lab, MaskOptions, RegionStats, mask_size};
 
@@ -144,10 +141,10 @@ fn reaches(px: u32, gap: u32) -> bool {
     ((px & 0x7f7f_7f7f) + gap) & px & 0x8080_8080 == 0x8080_8080
 }
 
-/// What the bytes of an sRGB pixel, alpha last, tell about its colour with
-/// the default `light_min` and `chroma_max`, also when they are rounded.
+/// What the bytes of an opaque sRGB pixel, alpha last, tell about its colour
+/// with the default `light_min` and `chroma_max`, also when they are rounded.
 fn may_be_light(px: u32) -> bool {
-    reaches(px, 0x015a_425b) || px < 0xff00_0000
+    reaches(px, 0x015a_425b)
 }
 
 fn surely_light(px: u32) -> bool {
@@ -159,13 +156,23 @@ fn may_be_dark(px: u32) -> bool {
 }
 
 fn surely_dark(px: u32) -> bool {
-    ((px & 0x7f_7f7f) + 0x70_7070) & px & 0x80_8080 == 0 && px >= 0xff00_0000
+    ((px & 0x7f_7f7f) + 0x70_7070) & px & 0x80_8080 == 0
 }
 
 /// Two light pixels 7 codes apart in each channel are within `step`.
 fn surely_near(a: u32, b: u32) -> bool {
     let apart = (a & 0x7f_7f7f | 0x80_8080) - (b & 0x7f_7f7f) + 0x08_0808;
-    apart & 0xf0_f0f0 == 0x80_8080 && a.min(b) >= 0xff00_0000
+    apart & 0xf0_f0f0 == 0x80_8080
+}
+
+/// An RGBA pixel laid over white in sRGB, rounded.
+fn over_white(px: u32) -> u32 {
+    let a = px >> 24;
+    let over = |shift: u32| {
+        let v = (px >> shift & 255) * a + 255 * (255 - a) + 128;
+        ((v + (v >> 8)) >> 8) << shift
+    };
+    over(0) | over(8) | over(16) | 0xff00_0000
 }
 
 /// The colours of an image by pixel value, worked out when first asked for.
@@ -182,7 +189,7 @@ struct Palette {
 impl Palette {
     /// For RGBA pixels, `n` of them.
     fn of_image(n: usize, o: &MaskOptions) -> Self {
-        let bits = (n / 4).max(1).ilog2().clamp(6, 12);
+        let bits = n.next_power_of_two().ilog2().clamp(6, 12);
         Palette {
             known: vec![Cell::default(); 1 << bits],
             spread: 0x9e37_79b1,
@@ -219,22 +226,20 @@ impl Palette {
     /// Transparent pixels are judged over white (in sRGB, as browsers do).
     #[inline(never)]
     fn evaluate(&self, px: u32) -> Colour {
-        if let Some(&px) = self.srgb.get(px as usize) {
-            return Colour::new(srgb_to_lab(px), &self.o);
-        }
-        let [r, g, b, a] = px.to_le_bytes();
-        let a = (a as f64 / 255.0) as f32 as f64;
-        let c = |v: u8| on_white(DECODE[v as usize] as f64, a);
-        Colour::new(linear_to_lab(c(r), c(g), c(b)), &self.o)
+        let lab = match self.srgb.get(px as usize) {
+            Some(&px) => srgb_to_lab(px),
+            None => rgba_to_lab(px.to_le_bytes()),
+        };
+        Colour::new(lab, &self.o)
     }
 }
 
 /// Where a scene has the bytes of its pixels.
 #[derive(Debug, Clone)]
 enum Bytes {
-    /// The pixel values are RGBA.
+    /// The pixel values are opaque RGBA.
     Values,
-    /// A shrunk image, over white.
+    /// A shrunk or translucent image, over white.
     Rounded(Vec<u32>),
     /// OKLab planes have none.
     Missing,
@@ -336,13 +341,18 @@ impl Scene {
     }
 
     fn of_image(img: Rgba<'_>, palette: Palette) -> Self {
-        let px = img
+        let px: Vec<u32> = img
             .data()
             .chunks_exact(4)
             .map(|px| u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
             .collect();
+        let bytes = if px.iter().fold(!0, |all, px| all & px) >= 0xff00_0000 {
+            Bytes::Values
+        } else {
+            Bytes::Rounded(px.iter().map(|&px| over_white(px)).collect())
+        };
         let (w, h) = (img.width() as usize, img.height() as usize);
-        Scene::new(w, h, px, Bytes::Values, palette)
+        Scene::new(w, h, px, bytes, palette)
     }
 
     /// The bytes of the pixels, when they tell what the options ask.
@@ -1559,6 +1569,19 @@ mod tests {
             for far in [192.0, 209.0] {
                 other[c] = far;
                 assert!(!surely_near(rounded([200.0; 3]).0, rounded(other).0));
+            }
+        }
+    }
+
+    #[test]
+    fn over_white_rounds_to_the_nearest_level() {
+        for a in 0..=255u32 {
+            for c in 0..=255u32 {
+                let rgb = [c, 255 - c, c ^ 85];
+                let over = |c: u32| ((c * a + 255 * (255 - a)) as f64 / 255.0).round() as u32;
+                let place = |[r, g, b]: [u32; 3], a: u32| r | g << 8 | b << 16 | a << 24;
+                let want = place(rgb.map(over), 255);
+                assert_eq!(over_white(place(rgb, a)), want, "{c} at {a}");
             }
         }
     }
