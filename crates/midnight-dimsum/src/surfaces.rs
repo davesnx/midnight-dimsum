@@ -252,6 +252,76 @@ struct Surface {
     lin: [f64; 3],
 }
 
+enum Group {
+    Page,
+    Light,
+    Dark(f32),
+    Off,
+}
+
+impl Group {
+    fn phi(&self) -> f32 {
+        match self {
+            Self::Page | Self::Light => 1.0,
+            Self::Dark(phi) => *phi,
+            Self::Off => 0.0,
+        }
+    }
+}
+
+fn group_surfaces(surfaces: &[Surface], dropped: &[bool]) -> (Vec<u32>, Vec<Surface>) {
+    let mut order: Vec<usize> = (0..surfaces.len()).filter(|&s| !dropped[s]).collect();
+    order.sort_by_key(|&s| std::cmp::Reverse(surfaces[s].area));
+    let mut group = vec![NONE; surfaces.len()];
+    let mut leaders: Vec<usize> = Vec::new();
+    for s in order {
+        let near = leaders
+            .iter()
+            .position(|&l| close(&surfaces[l].lab, &surfaces[s].lab));
+        group[s] = near.unwrap_or_else(|| {
+            leaders.push(s);
+            leaders.len() - 1
+        }) as u32;
+    }
+
+    let mut totals: Vec<Surface> = leaders.iter().map(|_| Surface::default()).collect();
+    for (surface, &g) in surfaces.iter().zip(&group) {
+        if g == NONE {
+            continue;
+        }
+        let sum = &mut totals[g as usize];
+        sum.area += surface.area;
+        sum.content += surface.content;
+        sum.ink += surface.ink;
+        for k in 0..3 {
+            sum.lab[k] += surface.lab[k] * surface.area as f64;
+            sum.lin[k] += surface.lin[k] * surface.area as f64;
+        }
+    }
+    (group, totals)
+}
+
+fn classify_group(sum: Surface, n: usize, ctx: &Context, white_y: f64) -> Group {
+    let [l, a, b] = sum.lab.map(|v| v / sum.area as f64);
+    let lin = sum.lin.map(|v| v / sum.area as f64);
+    let inv = invert_pixel(l, a, b, keep_weight(a.hypot(b)), ctx);
+    let dimmed = white_y * ctx.lum(lin[0], lin[1], lin[2]);
+    if ctx.lum(inv[0], inv[1], inv[2]) <= dimmed {
+        return if sum.ink as f64 >= INK_MIN * n as f64 {
+            Group::Page
+        } else {
+            Group::Light
+        };
+    }
+    let share = (sum.area + sum.content) as f64 / n as f64;
+    let phi = 1.0 - smoothstep((share - FLIP_START) / FLIP_SPAN);
+    if phi >= PHI_SURE {
+        Group::Dark(phi as f32)
+    } else {
+        Group::Off
+    }
+}
+
 fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
     let (w, h) = (p.width as usize, p.height as usize);
     let n = w * h;
@@ -284,7 +354,7 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut modal = vec![false; n];
     for c in components(w, h, |i| flat[i], same) {
-        for i in modal_part(&c, lab) {
+        for i in modal_part(c, lab) {
             modal[i as usize] = true;
         }
     }
@@ -314,8 +384,7 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
     }
     let ns = surfaces.len();
 
-    let rest: Vec<u8> = surf.iter().map(|&s| u8::from(s == NONE)).collect();
-    let pieces = components(w, h, |i| rest[i] != 0, |_, _| true);
+    let pieces = components(w, h, |i| surf[i] == NONE, |_, _| true);
     let mut host = vec![NONE; pieces.len()];
     let mut enclosed = vec![false; pieces.len()];
     let mut drawn = vec![0u8; n];
@@ -350,30 +419,27 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
     }
     let core = erode(&drawn, w, h, THIN_RADIUS);
     let mut owner = surf.clone();
-    for (c, &s) in pieces.iter().zip(&host) {
+    for ((c, s), enclosed) in pieces.into_iter().zip(host).zip(enclosed) {
+        if s == NONE {
+            continue;
+        }
         let marks = c.iter().filter(|&&i| drawn[i as usize] != 0).count();
         let thick = c.iter().filter(|&&i| core[i as usize] != 0).count();
         let len = c.len() as f64;
         let photo =
             len >= CONTENT_MAX * n as f64 && thick as f64 >= THIN_SHARE * (marks as f64).max(1.0);
-        if s == NONE || photo {
+        if photo {
             continue;
         }
-        surfaces[s as usize].content += c.len();
-        for &i in c {
-            owner[i as usize] = s;
+        let surface = &mut surfaces[s as usize];
+        surface.content += c.len();
+        for i in c {
+            let i = i as usize;
+            owner[i] = s;
+            if enclosed && (lab.l[i] as f64 - surface.lab[0]).abs() >= INK_CONTRAST {
+                surface.ink += 1;
+            }
         }
-    }
-
-    for ((c, &s), _) in pieces.iter().zip(&host).zip(&enclosed).filter(|(_, e)| **e) {
-        if owner[c[0] as usize] != s {
-            continue;
-        }
-        let paper = surfaces[s as usize].lab[0];
-        surfaces[s as usize].ink += c
-            .iter()
-            .filter(|&&i| (lab.l[i as usize] as f64 - paper).abs() >= INK_CONTRAST)
-            .count();
     }
     let sharp = |i: usize, j: usize, paper: f64| {
         let contrast = |k: usize| (lab.l[k] as f64 - paper).abs() >= EDGE_STEP;
@@ -407,157 +473,134 @@ fn phi_mask(p: &Planes, lab: &Lab, ctx: &Context, white_y: f64) -> Mask {
                 }
             }
         }
-        let drop: Vec<usize> = (0..ns)
-            .filter(|&s| {
-                !dropped[s] && total[s] > 0 && photo[s] as f64 >= PHOTO_BOUNDARY * total[s] as f64
-            })
-            .collect();
-        if drop.is_empty() {
+        let mut changed = false;
+        for s in 0..ns {
+            if total[s] > 0 && photo[s] as f64 >= PHOTO_BOUNDARY * total[s] as f64 {
+                dropped[s] = true;
+                changed = true;
+            }
+        }
+        if !changed {
             break;
         }
-        for s in drop {
-            dropped[s] = true;
-        }
     }
 
-    let mut order: Vec<usize> = (0..ns).filter(|&s| !dropped[s]).collect();
-    order.sort_by_key(|&s| std::cmp::Reverse(surfaces[s].area));
-    let mut group = vec![NONE; ns];
-    let mut leaders: Vec<usize> = Vec::new();
-    for &s in &order {
-        let near = leaders
-            .iter()
-            .position(|&l| close(&surfaces[l].lab, &surfaces[s].lab));
-        group[s] = match near {
-            Some(g) => g as u32,
-            None => {
-                leaders.push(s);
-                (leaders.len() - 1) as u32
-            }
-        };
-    }
-    let ng = leaders.len();
-
-    let mut ink = vec![0usize; ng];
-    for s in (0..ns).filter(|&s| !dropped[s]) {
-        ink[group[s] as usize] += surfaces[s].ink;
-    }
-    let mut phi_of = vec![0f32; ng];
-    let mut dark = vec![false; ng];
-    for g in 0..ng {
-        let members = (0..ns).filter(|&s| group[s] == g as u32);
-        let (mut area, mut covered, mut l, mut lin) = (0usize, 0usize, [0f64; 3], [0f64; 3]);
-        for s in members {
-            let su = &surfaces[s];
-            area += su.area;
-            covered += su.area + su.content;
-            for k in 0..3 {
-                l[k] += su.lab[k] * su.area as f64;
-                lin[k] += su.lin[k] * su.area as f64;
-            }
-        }
-        let [l, a, b] = l.map(|v| v / area as f64);
-        let lin = lin.map(|v| v / area as f64);
-        let inv = invert_pixel(l, a, b, keep_weight(a.hypot(b)), ctx);
-        let dimmed = white_y * ctx.lum(lin[0], lin[1], lin[2]);
-        phi_of[g] = if ctx.lum(inv[0], inv[1], inv[2]) <= dimmed {
-            1.0
-        } else {
-            dark[g] = true;
-            let share = covered as f64 / n as f64;
-            let phi = 1.0 - smoothstep((share - FLIP_START) / FLIP_SPAN);
-            if phi >= PHI_SURE { phi as f32 } else { 0.0 }
-        };
-    }
-    let mut page: Vec<bool> = (0..ng)
-        .map(|g| !dark[g] && ink[g] as f64 >= INK_MIN * n as f64)
+    let (group, totals) = group_surfaces(&surfaces, &dropped);
+    let mut groups: Vec<_> = totals
+        .into_iter()
+        .map(|sum| classify_group(sum, n, ctx, white_y))
         .collect();
-    let group_of = |i: usize| match owner[i] {
-        o if o != NONE && !dropped[o as usize] => Some(group[o as usize] as usize),
-        _ => None,
-    };
-    for pass in 0..2 {
-        let mut touches_page = vec![false; ng];
-        for i in (0..n).filter(|&i| surf[i] != NONE) {
-            let Some(g) = group_of(i) else { continue };
-            for (inside, j) in neighbours(i, w, n) {
-                let Some(h) = inside.then(|| group_of(j)).flatten() else {
-                    continue;
-                };
-                if h == g {
-                    continue;
-                }
-                touches_page[g] |= page[h];
-                touches_page[h] |= page[g];
-            }
+    let ng = groups.len();
+    let mut pixel_groups = owner;
+    for s in &mut pixel_groups {
+        if *s != NONE {
+            *s = group[*s as usize];
         }
-        for g in 0..ng {
-            if !page[g] && !touches_page[g] {
-                phi_of[g] = 0.0;
-            }
-        }
-        if pass == 1 {
-            break;
-        }
-        let phi_at = |i: usize| group_of(i).map_or(0.0, |g| phi_of[g]);
-        let colour = |k: usize| [lab.l[k], lab.a[k], lab.b[k]].map(|v| v as f64);
-        let (mut cut, mut photo_split, mut surface_split) =
-            (vec![0usize; ng], vec![0usize; ng], vec![0usize; ng]);
-        for i in 0..n {
-            let Some(g) = group_of(i).filter(|&g| phi_of[g] > 0.5) else {
-                continue;
-            };
-            for (inside, j) in neighbours(i, w, n) {
-                if !inside || phi_at(j) > 0.5 {
-                    continue;
-                }
-                cut[g] += 1;
-                if close(&colour(i), &colour(j)) {
-                    if group_of(j).is_some() {
-                        surface_split[g] += 1;
-                    } else {
-                        photo_split[g] += 1;
-                    }
-                }
-            }
-        }
-        for g in 0..ng {
-            let c = cut[g] as f64;
-            let split = photo_split[g] as f64 >= SPLIT_PHOTO * c
-                || surface_split[g] as f64 >= SPLIT_SURFACE * c;
-            if cut[g] > 0 && split {
-                phi_of[g] = 0.0;
-                page[g] = false;
-            }
-        }
+    }
+    let group_of = |i: usize| (pixel_groups[i] != NONE).then_some(pixel_groups[i] as usize);
+    retain_page_neighbours(&mut groups, &surf, w, group_of);
+    if reject_splits(&mut groups, lab, w, n, group_of) {
+        retain_page_neighbours(&mut groups, &surf, w, group_of);
     }
 
     let mut m = Mask {
         phi: vec![0.0; n],
         paper: vec![0; n],
         solid: vec![0; n],
-        group: vec![NONE; n],
+        group: pixel_groups,
         groups: ng,
         photo: 0,
     };
-    for i in 0..n {
-        let s = owner[i];
-        if s == NONE || dropped[s as usize] {
+    for (i, &g) in m.group.iter().enumerate() {
+        if g == NONE {
             m.photo += 1;
             continue;
         }
-        let g = group[s as usize] as usize;
-        m.group[i] = g as u32;
-        m.phi[i] = phi_of[g];
-        if surf[i] != NONE && phi_of[g] > 0.0 {
-            if dark[g] {
-                m.solid[i] = 1;
-            } else {
-                m.paper[i] = 1;
-            }
+        let group = &groups[g as usize];
+        m.phi[i] = group.phi();
+        if surf[i] == NONE {
+            continue;
+        }
+        match group {
+            Group::Dark(_) => m.solid[i] = 1,
+            Group::Page | Group::Light => m.paper[i] = 1,
+            Group::Off => {}
         }
     }
     m
+}
+
+fn retain_page_neighbours(
+    groups: &mut [Group],
+    surf: &[u32],
+    w: usize,
+    group_of: impl Fn(usize) -> Option<usize>,
+) {
+    let n = surf.len();
+    let mut touches_page = vec![false; groups.len()];
+    for i in (0..n).filter(|&i| surf[i] != NONE) {
+        let Some(g) = group_of(i) else { continue };
+        for (inside, j) in neighbours(i, w, n) {
+            if !inside {
+                continue;
+            }
+            let Some(h) = group_of(j) else { continue };
+            if h == g {
+                continue;
+            }
+            touches_page[g] |= matches!(groups[h], Group::Page);
+            touches_page[h] |= matches!(groups[g], Group::Page);
+        }
+    }
+    for (group, touches) in groups.iter_mut().zip(touches_page) {
+        if !touches && !matches!(group, Group::Page) {
+            *group = Group::Off;
+        }
+    }
+}
+
+fn reject_splits(
+    groups: &mut [Group],
+    lab: &Lab,
+    w: usize,
+    n: usize,
+    group_of: impl Fn(usize) -> Option<usize>,
+) -> bool {
+    let colour = |k: usize| [lab.l[k], lab.a[k], lab.b[k]].map(|v| v as f64);
+    let mut cuts = vec![(0usize, 0usize, 0usize); groups.len()];
+    for i in 0..n {
+        let Some(g) = group_of(i).filter(|&g| groups[g].phi() > 0.5) else {
+            continue;
+        };
+        let (total, surface, photo) = &mut cuts[g];
+        for (inside, j) in neighbours(i, w, n) {
+            if !inside {
+                continue;
+            }
+            let neighbour = group_of(j);
+            if neighbour.is_some_and(|h| groups[h].phi() > 0.5) {
+                continue;
+            }
+            *total += 1;
+            if !close(&colour(i), &colour(j)) {
+                continue;
+            }
+            match neighbour {
+                Some(_) => *surface += 1,
+                None => *photo += 1,
+            }
+        }
+    }
+    let mut lost_page = false;
+    for (group, (total, surface, photo)) in groups.iter_mut().zip(cuts) {
+        let split = photo as f64 >= SPLIT_PHOTO * total as f64
+            || surface as f64 >= SPLIT_SURFACE * total as f64;
+        if total > 0 && split {
+            lost_page |= matches!(group, Group::Page);
+            *group = Group::Off;
+        }
+    }
+    lost_page
 }
 
 fn close(x: &[f64; 3], y: &[f64; 3]) -> bool {
@@ -565,10 +608,10 @@ fn close(x: &[f64; 3], y: &[f64; 3]) -> bool {
 }
 
 /// The pixels within `SPREAD` of the modal colour.
-fn modal_part(c: &[u32], lab: &Lab) -> Vec<u32> {
+fn modal_part(mut c: Vec<u32>, lab: &Lab) -> Vec<u32> {
     let mut bins: HashMap<[i32; 3], (usize, [f64; 3])> = HashMap::new();
     let colour = |i: usize| [lab.l[i], lab.a[i], lab.b[i]].map(|v| v as f64);
-    for &i in c {
+    for &i in &c {
         let v = colour(i as usize);
         let e = bins.entry(v.map(|x| (x / TAU).floor() as i32)).or_default();
         e.0 += 1;
@@ -583,13 +626,11 @@ fn modal_part(c: &[u32], lab: &Lab) -> Vec<u32> {
         return Vec::new();
     };
     let mode = sum.map(|v| v / count as f64);
-    c.iter()
-        .copied()
-        .filter(|&i| {
-            let v = colour(i as usize);
-            (0..3).map(|k| (v[k] - mode[k]).powi(2)).sum::<f64>() <= SPREAD * SPREAD
-        })
-        .collect()
+    c.retain(|&i| {
+        let v = colour(i as usize);
+        (0..3).map(|k| (v[k] - mode[k]).powi(2)).sum::<f64>() <= SPREAD * SPREAD
+    });
+    c
 }
 
 /// 4-connected components of the pixels `inside` accepts, joining
