@@ -4,12 +4,13 @@
 
 use std::cell::{Cell, OnceCell};
 
-use crate::bits::{Bits, Blobs, ones, packed, passing};
+use crate::bits::{Bits, Blobs, Run, ones, packed, passing, spans};
 use crate::color::{
-    DECODE, encode8_f32, length, linear_to_lab, linear_to_srgb, smoothstep, srgb_to_linear,
+    DECODE, decode_f32, encode8_f32, length, linear_to_lab, linear_to_srgb, smoothstep,
+    srgb_to_linear,
 };
 use crate::context::Context;
-use crate::direct::{Census, Dimmed, Tone, opacity};
+use crate::direct::{Census, Dimmed, Luma, Tone, opacity};
 use crate::image::Rgba;
 use crate::mask::{SEAM, SEAM_CHROMA, SEAM_DARK};
 use crate::page::{Found, Page, Scene};
@@ -105,6 +106,17 @@ fn floor(px: u32) -> u8 {
     r.min(g).min(b)
 }
 
+/// How far the channels of a colour are apart.
+fn spread(px: u32) -> u8 {
+    let [r, g, b, _] = px.to_le_bytes();
+    r.max(g).max(b) - floor(px)
+}
+
+/// The spreads from which on every colour has at least `NEUTRAL` chroma, and
+/// more than `SEAM_CHROMA`.
+const HUED_SPREAD: u8 = 6;
+const TINTED_SPREAD: u8 = 19;
+
 /// What `Painter::inside` writes for the page pixels of one colour.
 #[derive(Clone, Copy, Default)]
 struct Entry {
@@ -120,10 +132,11 @@ const TINTED: u32 = 2;
 const SOLID: u32 = 4;
 const CAPPED: u32 = 8;
 const Y_ONE: f64 = (1 << 26) as f64;
+const _: () = assert!(UNMIX_RADIUS == 1, "`Painter::ink` looks one pixel far");
 
-/// How far the light of a mixed pixel can be from what `Painter::inside`
-/// adds up: straight lines between the 8-bit levels, clamped to them.
-const MIX_SLACK: f64 = 2e-5;
+/// How far the light of a mixed pixel can be from that of the 8-bit levels
+/// written for it: half a level near white.
+const MIX_SLACK: f64 = 0.0045;
 
 struct Painter<'a> {
     scene: &'a Scene,
@@ -133,6 +146,7 @@ struct Painter<'a> {
     bg: [f64; 3],
     /// How much of its light solid ink keeps.
     lowered: f64,
+    luma: Luma,
     depth: [f32; 256],
     own: Memo<[f64; 3]>,
     /// The inverted colours in sRGB.
@@ -150,6 +164,7 @@ impl<'a> Painter<'a> {
             found: &page.found,
             bg: ctx.bg_lin.map(linear_to_srgb),
             lowered: srgb_to_linear(s.white_mostly) / srgb_to_linear(s.brightness),
+            luma: Luma::new(&ctx),
             depth: std::array::from_fn(|c| 1.0 - c as f32 / 255.0),
             own: Memo::new(12),
             inks: Memo::new(10),
@@ -183,6 +198,14 @@ impl<'a> Painter<'a> {
         length(a, b)
     }
 
+    fn is_hued(&self, px: u32) -> bool {
+        spread(px) >= HUED_SPREAD || self.chroma(px) >= NEUTRAL
+    }
+
+    fn is_tinted(&self, px: u32) -> bool {
+        spread(px) >= TINTED_SPREAD || self.chroma(px) > SEAM_CHROMA
+    }
+
     /// The inverted colour, before it is unmixed from the paper.
     fn own(&self, px: u32, tinted: bool) -> [f64; 3] {
         self.own.get(px & !OPAQUE | (tinted as u32) << 24, || {
@@ -206,7 +229,7 @@ impl<'a> Painter<'a> {
     fn near_paper(&self) -> &Bits {
         self.near_paper.get_or_init(|| {
             let (s, edge) = (self.scene, &self.found.edge);
-            let veiled = s.px.iter().any(|&px| px < OPAQUE);
+            let veiled = s.px.iter().fold(!0, |all, px| all & px) < OPAQUE;
             let (mut sum, mut count) = (0.0, 0.0);
             for y in 0..s.h {
                 s.lengths(edge, y, 0, s.w, |px, len| {
@@ -235,10 +258,10 @@ impl<'a> Painter<'a> {
         })
     }
 
-    /// The pixels of a word that touch one with a lower channel.
-    fn beside_ink(&self, y: usize, k: usize) -> u64 {
-        let (s, stride) = (self.scene, self.scene.w + 2);
-        let floors = self.floors.get_or_init(|| {
+    /// The lowest channel of every pixel, in a frame of white ones.
+    fn floors(&self) -> &[u8] {
+        self.floors.get_or_init(|| {
+            let (s, stride) = (self.scene, self.scene.w + 2);
             let mut out = vec![u8::MAX; stride * (s.h + 2)];
             let rows = out.chunks_exact_mut(stride).skip(1);
             for (row, px) in rows.zip(s.px.chunks_exact(s.w)) {
@@ -247,8 +270,13 @@ impl<'a> Painter<'a> {
                 }
             }
             out
-        });
-        let width = (s.w - 64 * k).min(64) + 2;
+        })
+    }
+
+    /// The pixels of a word that touch one with a lower channel.
+    fn beside_ink(&self, y: usize, k: usize) -> u64 {
+        let (floors, stride) = (self.floors(), self.scene.w + 2);
+        let width = (self.scene.w - 64 * k).min(64) + 2;
         let [above, row, below] =
             [y, y + 1, y + 2].map(|y| floors[y * stride + 64 * k..][..width].windows(3));
         let mut lanes = [0; 64];
@@ -259,29 +287,46 @@ impl<'a> Painter<'a> {
         packed(lanes)
     }
 
+    /// How much of `ink` over paper makes `px`, if any amount does.
+    fn share(&self, px: u32, ink: u32) -> Option<f32> {
+        let depth = |px: u32| px.to_le_bytes().map(|c| self.depth[c as usize]);
+        let share = self.depth[floor(px) as usize] / self.depth[floor(ink) as usize];
+        let (px, d) = (depth(px), depth(ink));
+        (ink >= 128 << 24 && (0..3).all(|c| (px[c] - share * d[c]).abs() <= UNMIX_TOLERANCE))
+            .then_some(share)
+    }
+
+    /// The darkest pixel around one that makes it when laid over paper, and
+    /// how much of it does.
+    fn ink(&self, x: usize, y: usize) -> Option<(usize, usize, f32)> {
+        let (floors, stride) = (self.floors(), self.scene.w + 2);
+        let px = self.px(x, y);
+        let around = [0, 1, 2].map(|dy| &floors[(y + dy) * stride + x..][..3]);
+        let order: [u16; 9] =
+            std::array::from_fn(|i| (around[i / 3][i % 3] as u16) << 4 | i as u16);
+        let own = (floor(px) as u16) << 4;
+        let mut from = 0;
+        loop {
+            let next = order
+                .iter()
+                .fold(own, |least, &v| if v < from { least } else { least.min(v) });
+            if next == own {
+                return None;
+            }
+            let i = (next & 15) as usize;
+            let (x, y) = (x + i % 3 - 1, y + i / 3 - 1);
+            if let Some(share) = self.share(px, self.px(x, y)) {
+                return Some((x, y, share));
+            }
+            from = next + 1;
+        }
+    }
+
     /// A pixel mixed from paper and darker ink next to it: the same mix of
     /// the page background and the inverted ink, in sRGB.
     fn unmixed(&self, x: usize, y: usize) -> Option<[f64; 3]> {
-        let s = self.scene;
-        let depth = |px: u32| px.to_le_bytes().map(|c| self.depth[c as usize]);
-        let px = self.px(x, y);
-        let (dp, own) = (depth(px), self.depth[floor(px) as usize]);
-        let (mut ink, mut least) = (None, floor(px));
-        for ny in y.saturating_sub(UNMIX_RADIUS)..(y + UNMIX_RADIUS + 1).min(s.h) {
-            for nx in x.saturating_sub(UNMIX_RADIUS)..(x + UNMIX_RADIUS + 1).min(s.w) {
-                let px = self.px(nx, ny);
-                if floor(px) >= least || px < 128 << 24 {
-                    continue;
-                }
-                let share = own / self.depth[floor(px) as usize];
-                let d = depth(px);
-                if (0..3).all(|c| (dp[c] - share * d[c]).abs() <= UNMIX_TOLERANCE) {
-                    least = floor(px);
-                    ink = Some((px, self.found.tinted.get(nx, ny), share as f64));
-                }
-            }
-        }
-        let (px, tinted, share) = ink?;
+        let (x, y, share) = self.ink(x, y)?;
+        let (px, tinted, share) = (self.px(x, y), self.found.tinted.get(x, y), share as f64);
         let key = px & !OPAQUE | (tinted as u32) << 24;
         let inked = self
             .inks
@@ -291,13 +336,13 @@ impl<'a> Painter<'a> {
 
     fn inverted(&self, x: usize, y: usize) -> [f32; 3] {
         let px = self.px(x, y);
-        let mixed = (self.chroma(px) >= NEUTRAL && self.near_paper().get(x, y))
+        let mixed = (self.is_hued(px) && self.near_paper().get(x, y))
             .then(|| self.unmixed(x, y))
             .flatten();
-        mixed
-            .map(|rgb| rgb.map(srgb_to_linear))
-            .unwrap_or_else(|| self.own(px, self.found.tinted.get(x, y)))
-            .map(|c| c as f32)
+        match mixed {
+            Some(rgb) => rgb.map(decode_f32),
+            None => self.own(px, self.found.tinted.get(x, y)).map(|c| c as f32),
+        }
     }
 
     fn encoded(&self, rgb: [f32; 3], solid: bool, alpha: u8) -> [u8; 4] {
@@ -358,7 +403,7 @@ impl<'a> Painter<'a> {
                     hued &= self.beside_ink(y, k);
                 }
                 for x in ones(hued) {
-                    if self.chroma(px[x]) < NEUTRAL {
+                    if !self.is_hued(px[x]) {
                         continue;
                     }
                     let Some(rgb) = self.unmixed(64 * k + x, y) else {
@@ -367,15 +412,17 @@ impl<'a> Painter<'a> {
                     rest &= !(1 << x);
                     let bytes = px[x].to_le_bytes();
                     let a = opacity(bytes[3]);
-                    let [r, g, b] = rgb.map(decoded);
-                    mixed += a * self.ctx.lum(r, g, b) + (1.0 - a) * self.ctx.y_bg;
-                    mixes += 1;
                     let solid = solid >> x & 1 != 0;
                     let codes = if solid { [None; 3] } else { rgb.map(code) };
-                    let rgba = match codes {
-                        [Some(r), Some(g), Some(b)] => [r, g, b, bytes[3]],
-                        _ => self.encoded(rgb.map(|c| srgb_to_linear(c) as f32), solid, bytes[3]),
+                    let (rgba, y) = if let [Some(r), Some(g), Some(b)] = codes {
+                        let rgba = [r, g, b, bytes[3]];
+                        (rgba, self.luma.of(rgba))
+                    } else {
+                        let rgb = rgb.map(decode_f32);
+                        (self.encoded(rgb, solid, bytes[3]), self.lum(rgb))
                     };
+                    mixed += a * y + (1.0 - a) * self.ctx.y_bg;
+                    mixes += 1;
                     dst[4 * x..][..4].copy_from_slice(&rgba);
                     if tone.caps(bytes) {
                         capped += 1;
@@ -415,31 +462,45 @@ impl<'a> Painter<'a> {
         ([sum, off], capped as f64 - veiled)
     }
 
+    fn is_tinted_area(&self, open: &Bits, area: &[Run]) -> bool {
+        let len: u32 = area.iter().map(|r| r.to - r.from).sum();
+        let mut sum = 0.0;
+        for r in area {
+            let (from, to) = (r.from as usize, r.to as usize);
+            self.scene.lengths(open, r.y as usize, from, to, |px, len| {
+                sum += len as f64 * self.chroma(px);
+            });
+            if sum > SEAM_CHROMA * (1.0 + 1e-9) * len as f64 {
+                break;
+            }
+        }
+        sum / len as f64 > SEAM_CHROMA
+    }
+
     /// The near-neutral photo pixels of the seam that are paper mixed with a
     /// pale tinted photo (see `transforms::diluted_rims`).
     fn diluted(&self, seam: &[Rim]) -> &Bits {
         self.diluted.get_or_init(|| {
             let (s, open) = (self.scene, self.found.closed.not());
-            let mut tinted = Bits::new(s.w, s.h);
-            for area in Blobs::of(&open, 1).iter() {
-                let len: u32 = area.iter().map(|r| r.to - r.from).sum();
-                let mut sum = 0.0;
-                for r in area {
-                    let (from, to) = (r.from as usize, r.to as usize);
-                    s.lengths(&open, r.y as usize, from, to, |px, len| {
-                        sum += len as f64 * self.chroma(px);
-                    });
-                }
-                if sum / len as f64 > SEAM_CHROMA {
-                    for r in area {
-                        tinted.fill(r.y as usize, r.from as usize, r.to as usize);
-                    }
+            let mut pale = Bits::new(s.w, s.h);
+            for r in seam {
+                if open.get(r.x, r.y) && !self.is_tinted(self.px(r.x, r.y)) {
+                    pale.fill(r.y, r.x, r.x + 1);
                 }
             }
             let mut rims = Bits::new(s.w, s.h);
-            for r in seam {
-                if tinted.get(r.x, r.y) && self.chroma(self.px(r.x, r.y)) <= SEAM_CHROMA {
-                    rims.fill(r.y, r.x, r.x + 1);
+            for area in Blobs::of(&open, 1).iter() {
+                let words = || {
+                    area.iter().flat_map(|r: &Run| {
+                        spans(r.from as usize, r.to as usize)
+                            .map(|(k, span)| (r.y as usize, k, pale.row(r.y as usize)[k] & span))
+                    })
+                };
+                if words().all(|(.., pale)| pale == 0) || !self.is_tinted_area(&open, area) {
+                    continue;
+                }
+                for (y, k, pale) in words() {
+                    rims.row_mut(y)[k] |= pale;
                 }
             }
             let mixed = |x: usize, y: usize| {
@@ -447,7 +508,7 @@ impl<'a> Painter<'a> {
                     (y.saturating_sub(SEAM)..(y + SEAM + 1).min(s.h))
                         .any(|y| (x.saturating_sub(SEAM)..(x + SEAM + 1).min(s.w)).any(|x| f(x, y)))
                 };
-                near(&|x, y| open.get(x, y) && self.chroma(self.px(x, y)) > SEAM_CHROMA)
+                near(&|x, y| open.get(x, y) && self.is_tinted(self.px(x, y)))
                     && !near(&|x, y| self.lab(self.px(x, y))[0] < SEAM_DARK)
             };
             let mut out = Bits::new(s.w, s.h);
@@ -488,14 +549,6 @@ impl<'a> Painter<'a> {
         }
         sum
     }
-}
-
-/// The light of an sRGB level, on a straight line between two 8-bit ones.
-fn decoded(v: f64) -> f64 {
-    let v = 255.0 * v.clamp(0.0, 1.0);
-    let below = (v as usize).min(254);
-    let [from, to] = [below, below + 1].map(|c| DECODE[c] as f64);
-    from + (v - below as f64) * (to - from)
 }
 
 /// The 8-bit code of an sRGB level, unless rounding on the way through
@@ -626,8 +679,7 @@ pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) ->
         let (mut rgb, own) = (dim(px), painter.lum(r.inverted));
         let mut least = painter.lum(rgb);
         if own <= least
-            && (closed.get(x, y)
-                || painter.chroma(px) <= SEAM_CHROMA && !painter.diluted(&rims).get(x, y))
+            && (closed.get(x, y) || !painter.is_tinted(px) && !painter.diluted(&rims).get(x, y))
         {
             (rgb, least) = (r.inverted, own);
         }
@@ -650,4 +702,45 @@ pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) ->
         ));
     }
     Some(Dimmed::new(&tally, light, capped, n))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lowest chroma of the colours whose channels are `apart` apart.
+    fn least_chroma(apart: u8) -> f64 {
+        (0..=255 - apart)
+            .flat_map(|low| (low..=low + apart).map(move |mid| (low, mid, low + apart)))
+            .flat_map(|(l, m, h)| {
+                [
+                    [l, m, h],
+                    [l, h, m],
+                    [m, l, h],
+                    [m, h, l],
+                    [h, l, m],
+                    [h, m, l],
+                ]
+            })
+            .map(|rgb| {
+                let [r, g, b] = rgb.map(|c| DECODE[c as usize] as f64);
+                let [_, a, b] = linear_to_lab(r, g, b).map(f64::from);
+                length(a, b)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    #[test]
+    fn spread_tells_the_chroma() {
+        assert!(least_chroma(HUED_SPREAD - 1) < NEUTRAL);
+        assert!(least_chroma(TINTED_SPREAD - 1) < SEAM_CHROMA);
+        for apart in HUED_SPREAD..=255 {
+            let chroma = least_chroma(apart);
+            assert!(chroma >= NEUTRAL, "{apart}: {chroma}");
+            assert!(
+                apart < TINTED_SPREAD || chroma > SEAM_CHROMA,
+                "{apart}: {chroma}"
+            );
+        }
+    }
 }

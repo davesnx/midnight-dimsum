@@ -5,10 +5,11 @@ use crate::context::Context;
 use crate::image::Rgba;
 use crate::transforms::{BINS, Exposure};
 
-struct Luma([[f64; 256]; 3]);
+/// The luminance of 8-bit colours.
+pub(crate) struct Luma([[f64; 256]; 3]);
 
 impl Luma {
-    fn new(ctx: &Context) -> Self {
+    pub(crate) fn new(ctx: &Context) -> Self {
         let table = |unit: [f64; 3]| {
             let weight = ctx.lum(unit[0], unit[1], unit[2]);
             std::array::from_fn(|c| weight * DECODE[c] as f64)
@@ -21,7 +22,7 @@ impl Luma {
     }
 
     #[inline]
-    fn of(&self, px: [u8; 4]) -> f64 {
+    pub(crate) fn of(&self, px: [u8; 4]) -> f64 {
         let [r, g, b] = &self.0;
         r[px[0] as usize] + g[px[1] as usize] + b[px[2] as usize]
     }
@@ -221,6 +222,9 @@ pub(crate) struct Tone {
     flat: [[u32; 256]; 3],
     shoulder: Option<Shoulder>,
     black: (u32, bool),
+    /// From here on the largest channel alone tells that a colour is capped:
+    /// the first level whose grey is, as grey has the most luminance.
+    capped_from: usize,
 }
 
 const OVER: u32 = 1 << 24;
@@ -247,6 +251,13 @@ impl Tone {
                 .then(|| Shoulder::new(light))
                 .filter(|s| s.slack < 5e-5),
             black: (0, false),
+            capped_from: DECODE
+                .iter()
+                .position(|&v| {
+                    let v = light.curve.apply(light.gain * v as f64);
+                    v > 0.0 && light.curve.apply(v) < (0.999 - 1e-6) * v
+                })
+                .unwrap_or(256),
         };
         tone.black = tone.exact([0; 4]);
         tone
@@ -288,6 +299,9 @@ impl Tone {
 
     /// Whether the second shoulder lowers the colour (see [`Exposure::at`]).
     pub(crate) fn caps(&self, px: [u8; 4]) -> bool {
+        if px[0].max(px[1]).max(px[2]) as usize >= self.capped_from {
+            return true;
+        }
         let [r, g, b] = &self.flat;
         let v = r[px[0] as usize] | g[px[1] as usize] | b[px[2] as usize];
         v & OVER != 0 && self.over(px, &DECODE, steps()).1
@@ -357,4 +371,54 @@ pub(crate) fn photo(img: Rgba<'_>, ctx: &Context, out: &mut [u8]) -> Dimmed {
     let (light, _) = Exposure::solve(&tally.hist, None, tally.veil, n, tally.white_y, ctx);
     let capped = Tone::new(light, ctx).apply(img.data(), out);
     Dimmed::new(&tally, light, capped, n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::Settings;
+    use crate::transforms::Curve;
+
+    #[test]
+    fn tone_matches_the_exposure() {
+        let ctx = Context::new(&Settings::default());
+        let mut src: Vec<u8> = (0..=255u8)
+            .flat_map(|m| {
+                let half = m / 2;
+                [
+                    [m, m, m],
+                    [m, m, half],
+                    [m, half, 0],
+                    [m, 0, 0],
+                    [0, m, 0],
+                    [half, 0, m],
+                ]
+            })
+            .flat_map(|[r, g, b]| [r, g, b, 255])
+            .collect();
+        let mut seed = 1u32;
+        for _ in 0..20_000 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [r, g, b, _] = (seed >> 8).to_le_bytes();
+            src.extend([r, g, b, 255]);
+        }
+        for (cap, gain) in [(0.4, 0.1), (0.4, 0.5), (0.4, 1.0), (0.2, 1.7), (0.75, 9.0)] {
+            let light = Exposure {
+                curve: Curve::new(cap, 0.6),
+                gain,
+            };
+            let tone = Tone::new(light, &ctx);
+            let mut out = vec![0; src.len()];
+            let capped = tone.apply(&src, &mut out);
+            let mut count = 0;
+            for (px, out) in pixels(&src).zip(pixels(&out)) {
+                let (rgb, capped) = tone.exact(px);
+                assert_eq!(u32::from_le_bytes(out), rgb | 255 << 24, "{px:?} x{gain}");
+                assert_eq!(tone.caps(px), capped, "{px:?} x{gain}");
+                count += u32::from(capped);
+            }
+            assert_eq!(capped, f64::from(count));
+            assert_eq!(count > 0, gain > light.curve.knee(), "x{gain}");
+        }
+    }
 }

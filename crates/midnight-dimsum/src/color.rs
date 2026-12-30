@@ -26,7 +26,7 @@ static LINEAR: LazyLock<[[f64; 2]; 257]> = LazyLock::new(|| {
     })
 });
 
-/// `srgb_to_linear` for 0..=1, off by less than 4e-13 of its value: the
+/// `srgb_to_linear` up to 1, off by less than 4e-13 of its value: the
 /// series of `(1 + u)^2.4` from the nearest place in `LINEAR`.
 fn quick_linear(c: f64) -> f64 {
     if c <= 0.04045 {
@@ -38,15 +38,16 @@ fn quick_linear(c: f64) -> f64 {
     value * (1.0 + u * (2.4 + u * (1.68 + u * (0.224 + u * (-0.0336 + u * 0.010752)))))
 }
 
-/// `srgb_to_linear` for 0..=1, rounded to f32 as the planes store it.
-pub(crate) fn decode_f32(c: f32) -> f32 {
-    let v = quick_linear(c as f64);
-    let (low, high) = ((v * (1.0 - 1e-12)) as f32, (v * (1.0 + 1e-12)) as f32);
-    if low == high {
-        low
-    } else {
-        srgb_to_linear(c as f64) as f32
+/// `srgb_to_linear`, rounded to f32 as the planes store it.
+pub(crate) fn decode_f32(c: f64) -> f32 {
+    if c <= 1.0 {
+        let v = quick_linear(c);
+        let (low, high) = ((v * (1.0 - 1e-12)) as f32, (v * (1.0 + 1e-12)) as f32);
+        if low == high {
+            return low;
+        }
     }
+    srgb_to_linear(c) as f32
 }
 
 pub fn linear_to_srgb(c: f64) -> f64 {
@@ -171,7 +172,7 @@ fn quick_lab(r: f64, g: f64, b: f64) -> Option<[f32; 3]> {
 pub(crate) fn srgb_to_lab(px: [f32; 4]) -> [f32; 3] {
     quick_srgb_to_lab(px).unwrap_or_else(|| {
         let [r, g, b, a] = px;
-        let c = |v: f32| on_white(decode_f32(v) as f64, a as f64);
+        let c = |v: f32| on_white(decode_f32(v as f64) as f64, a as f64);
         linear_to_lab(c(r), c(g), c(b))
     })
 }
@@ -198,7 +199,7 @@ fn quick_srgb_to_lab([r, g, b, a]: [f32; 4]) -> Option<[f32; 3]> {
         return None;
     }
     let c = |c: f32| {
-        let (v, c) = (decode_f32(c) as f64, c as f64);
+        let (v, c) = (decode_f32(c as f64) as f64, c as f64);
         let step = veil * (1.0 - c);
         if c <= KNEE {
             v + step / 12.92
@@ -514,7 +515,11 @@ mod tests {
     fn decode_f32_is_srgb_to_linear() {
         for bits in (0..=1f32.to_bits()).step_by(5_003) {
             let c = f32::from_bits(bits);
-            assert_eq!(decode_f32(c), srgb_to_linear(c as f64) as f32, "{c:e}");
+            assert_eq!(
+                decode_f32(c as f64),
+                srgb_to_linear(c as f64) as f32,
+                "{c:e}"
+            );
         }
     }
 

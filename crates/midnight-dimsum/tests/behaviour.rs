@@ -525,17 +525,48 @@ fn text_invert_matches_its_stages() {
                 rgb(v + noise(90), v + noise(60), v / 2 + noise(60))
             } else if (w / 2 + 10..w - 20).contains(&x) && y < h / 2 + 28 {
                 rgb(29, 60, 140)
+            } else if (w / 2 + 10..w - 20).contains(&x) && (h / 2 + 36..h - 12).contains(&y) {
+                let across = (x - w / 2 - 10).min(w - 21 - x);
+                let faded = across.min(y - h / 2 - 36).min(h - 13 - y) < 6;
+                let v = if faded {
+                    178 + noise(24)
+                } else {
+                    60 + noise(120)
+                };
+                rgb(v, v, if faded && noise(6) == 0 { v - 25 } else { v })
             } else {
                 paper
             }
         })
     };
-    let pages = [
+    let reports = [
         report(260, 160, rgb(255, 255, 255), 0),
         report(260, 160, [0, 0, 0, 0], 0),
         report(600, 330, rgb(250, 249, 247), 0),
         report(700, 400, rgb(255, 255, 255), 70),
     ];
+    let mut letters = |clear: i32| {
+        image(300, 200, |x, y| {
+            let sky = [170, 205, 255];
+            let inks = [[20, 90, 200], [20, 100, 190], [0, 0, 0]];
+            let covers = [0, 1, 2, 4, 4];
+            let written = (10..290).contains(&x) && x % 25 < 20 && y % 12 < 3;
+            let boxed = |rim: u32| {
+                (20 + rim..200 - rim).contains(&x) && (130 + rim..190 - rim).contains(&y)
+            };
+            let (ink, cover) = match written {
+                _ if boxed(0) && !boxed(1) => (sky, 2),
+                _ if boxed(1) => (if written { inks[2] } else { sky }, 4),
+                true if y < 120 => (inks[noise(3) as usize], covers[noise(5) as usize]),
+                true => (sky, covers[noise(5) as usize]),
+                false => (sky, 0),
+            };
+            let [r, g, b] = ink.map(|v| 255 - (255 - v) * cover / 4 + noise(5) * (4 - cover));
+            let solid = cover == 0 || boxed(0) || noise(100) >= clear;
+            [r, g, b, if solid { 255 } else { 60 + noise(130) }]
+        })
+    };
+    let letters = [letters(0), letters(20)];
     let photos = [
         image(96, 64, |x, _| {
             let v = 2 * x as i32;
@@ -553,7 +584,7 @@ fn text_invert_matches_its_stages() {
         x_lights_out(),
         settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
     ] {
-        for (i, img) in photos.iter().chain(&pages).enumerate() {
+        for (i, img) in photos.iter().chain(&reports).chain(&letters).enumerate() {
             let (p, ctx) = (planes(img), Context::new(&theme));
             let lab = lab(&p);
             let region = page_region_fixed(img.rgba(), &p, &lab, &MaskOptions::default());

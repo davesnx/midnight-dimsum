@@ -123,15 +123,16 @@ pub fn shrink(img: Rgba<'_>, width: u32, height: u32, out: &mut Planes) {
     out.reset(width, height);
     let px = Shrunk::new(img, width, height).all();
     for (i, [r, g, b, a]) in px.into_iter().enumerate() {
-        out.r[i] = decode_f32(r);
-        out.g[i] = decode_f32(g);
-        out.b[i] = decode_f32(b);
+        out.r[i] = decode_f32(r as f64);
+        out.g[i] = decode_f32(g as f64);
+        out.b[i] = decode_f32(b as f64);
         out.a[i] = a;
     }
 }
 
 /// Source rows narrowed side by side: no sum waits for the one before it.
-const ROWS: usize = 8;
+/// Wasm has no registers for that many sums.
+const ROWS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 8 };
 
 /// The image `shrink` makes, in sRGB: red, green, blue and alpha in 0..=1.
 pub(crate) struct Shrunk<'a> {
@@ -258,13 +259,23 @@ impl<'a> Shrunk<'a> {
 }
 
 /// The channels of a pixel times its alpha, and the alpha, in 0..=255.
+#[inline(always)]
 fn weighted(px: &[u8]) -> [f32; 4] {
-    let a = px[3] as f32;
-    [px[0], px[1], px[2], 255].map(|v| v as f32 * a / 255.0)
+    let [r, g, b, a] = [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32];
+    if px[3] == 255 {
+        return [r, g, b, a];
+    }
+    [r * a / 255.0, g * a / 255.0, b * a / 255.0, a]
 }
 
-fn add(sum: [f32; 4], wt: f32, px: &[f32; 4]) -> [f32; 4] {
-    std::array::from_fn(|c| sum[c] + wt * px[c])
+#[inline(always)]
+fn add([r, g, b, a]: [f32; 4], wt: f32, px: &[f32; 4]) -> [f32; 4] {
+    [
+        r + wt * px[0],
+        g + wt * px[1],
+        b + wt * px[2],
+        a + wt * px[3],
+    ]
 }
 
 /// Undoes `weighted` for a sum where an opaque pixel would have `full`.
