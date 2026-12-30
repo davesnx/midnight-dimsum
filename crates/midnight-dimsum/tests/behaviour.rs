@@ -19,6 +19,37 @@ fn close(a: f64, b: f64, eps: f64, msg: &str) {
 /// A pixel: `[r, g, b, a]` in 0..255, clamped like a `Uint8ClampedArray`.
 type Px = [i32; 4];
 
+#[test]
+fn feather_matches_clipped_averages_at_edges_and_column_tails() {
+    for (w, h, r) in [
+        (1usize, 3usize, 4usize),
+        (3, 1, 0),
+        (127, 9, 2),
+        (257, 7, 3),
+    ] {
+        let mask: Vec<u8> = (0..w * h).map(|i| u8::from(i % 5 < 2)).collect();
+        let mut expected: Vec<f32> = mask.iter().map(|&v| f32::from(v)).collect();
+        for horizontal in [true, false, true, false] {
+            expected = (0..w * h)
+                .map(|i| {
+                    let (pos, len, stride) = if horizontal {
+                        (i % w, w, 1)
+                    } else {
+                        (i / w, h, w)
+                    };
+                    let start = pos.saturating_sub(r);
+                    let end = (pos + r + 1).min(len);
+                    let sum: f64 = (start..end)
+                        .map(|j| f64::from(expected[i - pos * stride + j * stride]))
+                        .sum();
+                    (sum / (end - start) as f64) as f32
+                })
+                .collect();
+        }
+        assert_eq!(midnight_dimsum::mask::feather(&mask, w, h, r), expected);
+    }
+}
+
 fn rgb(r: i32, g: i32, b: i32) -> Px {
     [r, g, b, 255]
 }
