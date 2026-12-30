@@ -1,4 +1,8 @@
-import { TRANSFORMS, DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
+import { TRANSFORMS as catalog, DEFAULT_SETTINGS, CLASSES } from "./dimsum.js";
+
+const TRANSFORMS = catalog.filter(
+  (t) => t.kind === "baseline" || ["v0010", "v0011", "v0012", "v0013"].includes(t.id),
+);
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -46,7 +50,7 @@ const state = {
   night: !!saved.night,
   dim: saved.dim ?? 0.3,
   view: saved.view || "grid",
-  feedTransform: saved.feedV3 && known(saved.feedTransform) ? saved.feedTransform : "textInvert",
+  feedTransform: saved.feedV3 && known(saved.feedTransform) ? saved.feedTransform : "v0013",
   source: "",
   labelFilter: "",
   manifest: [],
@@ -523,7 +527,7 @@ function renderStats() {
   }
 
   // The user's best pick per label.
-  const picked = rows.filter((r) => r.label?.best);
+  const picked = rows.filter((r) => known(r.label?.best));
   const byLabel = {};
   for (const r of picked) {
     const l = r.label.label || "(none)";
@@ -547,7 +551,7 @@ function exportDataset() {
     file: entry.file,
     source: entry.source,
     label: label?.label ?? null,
-    best: label?.best ?? null,
+    best: known(label?.best) ? label.best : null,
     chromium: s.chromium,
     features: s.features,
     metrics: s.metrics,
