@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Original → dim whites</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #000; --text: #e7e9ea; --muted: #8b98a5; --line: #2f3336; font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; }
+  header p { margin: 0; color: var(--muted); }
+  a { color: #4ea9f5; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); gap: 0 24px; padding: 0 16px; }
+  figure { margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .arrow { color: var(--muted); font-size: 20px; }
+  canvas { width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+  figcaption b { color: var(--text); font-weight: 500; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Original → dim whites (v2)</h1>
+  <p>Default settings, X "lights out" page. <code>?ids=a,b,c</code> picks images; <code>?transform=night</code> compares another transform. <a href="./">Back to the bench</a></p>
+</header>
+<main id="list"></main>
+<script type="module">
+  import { processImage } from "../src/pipeline.js";
+  import { THEMES } from "../src/context.js";
+  const q = new URLSearchParams(location.search);
+  const transform = q.get("transform") || "textInvert";
+  const { TRANSFORMS } = await import("../src/pipeline.js");
+  document.getElementById("title").textContent = `Original → ${TRANSFORMS.find((t) => t.id === transform)?.name ?? transform}`;
+  const theme = THEMES[q.get("theme") || "x-lights-out"];
+  document.body.style.setProperty("--bg", theme.bg);
+  const manifest = await (await fetch("/api/manifest")).json();
+  const want = q.get("ids")?.split(",");
+  const list = want ? want.map((id) => manifest.find((e) => e.id === id)).filter(Boolean) : manifest;
+  const canvas = (rgba, label) => {
+    const c = document.createElement("canvas");
+    c.width = rgba.width; c.height = rgba.height;
+    c.setAttribute("role", "img"); c.setAttribute("aria-label", label);
+    c.getContext("2d").putImageData(new ImageData(rgba.data, rgba.width, rgba.height), 0, 0);
+    return c;
+  };
+  async function load(entry) {
+    const blob = await (await fetch(`/corpus/images/${encodeURIComponent(entry.file)}`)).blob();
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
+    const c = new OffscreenCanvas(w, h).getContext("2d");
+    c.drawImage(bmp, 0, 0, w, h);
+    return c.getImageData(0, 0, w, h);
+  }
+  const main = document.getElementById("list");
+  for (const entry of list) {
+    const fig = document.createElement("figure");
+    main.append(fig);
+    const d = await load(entry);
+    const r = processImage({ width: d.width, height: d.height, data: d.data }, theme, ["none", transform], 0.3);
+    const t = r.results[transform];
+    const pair = document.createElement("div");
+    pair.className = "pair";
+    const arrow = document.createElement("span");
+    arrow.className = "arrow"; arrow.textContent = "→"; arrow.setAttribute("aria-hidden", "true");
+    pair.append(canvas(r.results.none.rgba, `${entry.title} (original)`), arrow, canvas(t.rgba, `${entry.title} (${transform})`));
+    const cap = document.createElement("figcaption");
+    cap.innerHTML = `<b></b> · ${entry.source} · ${t.note ?? ""}${t.gain ? ` gain ${t.gain.toFixed(2)}` : ""}`;
+    cap.querySelector("b").textContent = entry.title || entry.file;
+    fig.append(pair, cap);
+  }
+  document.body.dataset.done = "1";
+</script>
+</body>
+</html>
