@@ -33,19 +33,34 @@ pub(crate) fn ones(mut word: u64) -> impl Iterator<Item = usize> {
     })
 }
 
-pub(crate) fn packed(lanes: [u8; 64]) -> u64 {
+/// The lowest bits of eight bytes.
+pub(crate) fn lowest(bytes: u64) -> u64 {
+    bytes.wrapping_mul(0x0102_0408_1020_4080) >> 56
+}
+
+fn packed(lanes: [u8; 64]) -> u64 {
     lanes
         .chunks_exact(8)
         .enumerate()
         .fold(0, |word, (k, lane)| {
             let lane = lane.iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
-            word | (lane.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * k)
+            word | lowest(lane) << (8 * k)
         })
+}
+
+/// `packed` one test after the other, for targets without vectors.
+fn gathered(tests: impl DoubleEndedIterator<Item = bool>) -> u64 {
+    tests
+        .rev()
+        .fold(0, |word, test| word << 1 | u64::from(test))
 }
 
 /// The positions (up to 64) where two rows hold the same value.
 #[inline]
 pub(crate) fn equal(a: &[u32], b: &[u32]) -> u64 {
+    if cfg!(target_arch = "wasm32") {
+        return gathered(a.iter().zip(b).map(|(a, b)| a == b));
+    }
     let mut same = [0u8; 64];
     for (same, (a, b)) in same.iter_mut().zip(a.iter().zip(b)) {
         *same = u8::from(a == b);
@@ -53,9 +68,16 @@ pub(crate) fn equal(a: &[u32], b: &[u32]) -> u64 {
     packed(same)
 }
 
-/// The positions (up to 64) of the values that pass `test`.
+/// The positions (up to 64) of the values that pass `test`. `same` are those
+/// of the values equal to the one before.
 #[inline]
-pub(crate) fn passing(row: &[u32], test: impl Fn(u32) -> bool) -> u64 {
+pub(crate) fn passing(row: &[u32], same: u64, test: impl Fn(u32) -> bool) -> u64 {
+    if same | 1 == !0 {
+        return if test(row[0]) { !0 } else { 0 };
+    }
+    if cfg!(target_arch = "wasm32") {
+        return gathered(row.iter().map(|&v| test(v)));
+    }
     let mut lanes = [0u8; 64];
     if let Ok(row) = <&[u32; 64]>::try_from(row) {
         for (lane, &v) in lanes.iter_mut().zip(row) {
@@ -412,6 +434,39 @@ mod tests {
             }
         }
         bits
+    }
+
+    #[test]
+    fn words_hold_one_test_per_pixel() {
+        let mut state = 7u32;
+        let mut mixed = |_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 16) % 3
+        };
+        let rows = [1, 7, 8, 63, 64].iter().flat_map(|&len| {
+            let first_differs = (0..len).map(|x| u32::from(x == 0)).collect();
+            [
+                vec![0; len],
+                first_differs,
+                (0..len).map(&mut mixed).collect(),
+            ]
+        });
+        for row in rows {
+            let len = row.len();
+            let row = [vec![5u32], row].concat();
+            let (before, row) = (&row[..len], &row[1..]);
+            let word = |test: &dyn Fn(usize) -> bool| {
+                (0..len).fold(0, |word, x| word | u64::from(test(x)) << x)
+            };
+            let same = word(&|x| row[x] == before[x]);
+            assert_eq!(equal(row, before), same);
+            for wanted in 0..2 {
+                let test = |v: u32| v == wanted;
+                let passed = word(&|x| test(row[x]));
+                assert_eq!(passing(row, same, test), passed);
+                assert_eq!(gathered(row.iter().map(|&v| test(v))), passed);
+            }
+        }
     }
 
     #[test]

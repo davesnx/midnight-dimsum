@@ -542,6 +542,7 @@ fn text_invert_matches_its_stages() {
     let reports = [
         report(260, 160, rgb(255, 255, 255), 0),
         report(260, 160, [0, 0, 0, 0], 0),
+        report(260, 160, [255, 255, 255, 200], 0),
         report(600, 330, rgb(250, 249, 247), 0),
         report(700, 400, rgb(255, 255, 255), 70),
     ];
@@ -567,6 +568,29 @@ fn text_invert_matches_its_stages() {
         })
     };
     let letters = [letters(0), letters(20)];
+    let (black, white) = (rgb(0, 0, 0), rgb(255, 255, 255));
+    let sparse = [
+        image(300, 200, |x, y| {
+            let panel = (60..280).contains(&x) && (95..190).contains(&y);
+            let inlay = (110..230).contains(&x) && (110..150).contains(&y);
+            let outer = x == 64 && (5..85).contains(&y);
+            let inner = y == 130 && (120..200).contains(&x);
+            match (outer || inner, panel && !inlay) {
+                (true, _) => black,
+                (_, true) => rgb(29, 60, 140),
+                _ => white,
+            }
+        }),
+        image(120, 90, |x, y| {
+            let hatched = (10..110).contains(&x) && (10..80).contains(&y);
+            let line = x % 4 == 0 || y % 4 == 0;
+            if hatched && line { black } else { white }
+        }),
+        image(120, 90, |x, y| {
+            let bar = (30..90).contains(&x) && (30..44).contains(&y);
+            if bar { black } else { white }
+        }),
+    ];
     let photos = [
         image(96, 64, |x, _| {
             let v = 2 * x as i32;
@@ -580,11 +604,16 @@ fn text_invert_matches_its_stages() {
             rgb(v, v, v / 2)
         }),
     ];
+    let pages = reports.iter().chain(&letters).chain(&sparse);
     for theme in [
         x_lights_out(),
         settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
+        Settings {
+            k: 0.3,
+            ..settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9])
+        },
     ] {
-        for (i, img) in photos.iter().chain(&reports).chain(&letters).enumerate() {
+        for (i, img) in photos.iter().chain(pages.clone()).enumerate() {
             let (p, ctx) = (planes(img), Context::new(&theme));
             let lab = lab(&p);
             let region = page_region_fixed(img.rgba(), &p, &lab, &MaskOptions::default());

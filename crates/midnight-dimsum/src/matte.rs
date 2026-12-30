@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, OnceCell};
 
-use crate::bits::{Bits, Blobs, Run, ones, packed, passing, spans};
+use crate::bits::{Bits, Blobs, Run, lowest, ones, passing, spans};
 use crate::color::{
     DECODE, decode_f32, encode8_f32, length, linear_to_lab, linear_to_srgb, smoothstep,
     srgb_to_linear,
@@ -110,6 +110,13 @@ fn floor(px: u32) -> u8 {
 fn spread(px: u32) -> u8 {
     let [r, g, b, _] = px.to_le_bytes();
     r.max(g).max(b) - floor(px)
+}
+
+/// The bytes of `a` below those of `b`, by their highest bits.
+fn lower(a: u64, b: u64) -> u64 {
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let reaches = (a | HIGH) - (b & !HIGH);
+    (!a & b | !(a ^ b) & !reaches) & HIGH
 }
 
 /// The spreads from which on every colour has at least `NEUTRAL` chroma, and
@@ -250,18 +257,21 @@ impl<'a> Painter<'a> {
             let paper = self.depth.partition_point(|&d| d > dark);
             let mut near = edge.clone();
             for (y, row) in s.px.chunks_exact(s.w).enumerate() {
-                for (word, px) in near.row_mut(y).iter_mut().zip(row.chunks(64)) {
-                    *word |= passing(px, |px| floor(px) as usize >= paper);
+                let words = near.row_mut(y).iter_mut().zip(s.left.row(y));
+                for ((word, &same), px) in words.zip(row.chunks(64)) {
+                    *word |= passing(px, same, |px| floor(px) as usize >= paper);
                 }
             }
             near.grow(PAPER_RADIUS)
         })
     }
 
-    /// The lowest channel of every pixel, in a frame of white ones.
-    fn floors(&self) -> &[u8] {
-        self.floors.get_or_init(|| {
-            let (s, stride) = (self.scene, self.scene.w + 2);
+    /// The lowest channels of `N` pixels from the one before `x` on, in the
+    /// row above `y`, in `y` and in the row below. Those outside are white.
+    #[inline(always)]
+    fn floors<const N: usize>(&self, x: usize, y: usize) -> [&[u8; N]; 3] {
+        let (s, stride) = (self.scene, self.scene.w.next_multiple_of(64) + 2);
+        let floors = self.floors.get_or_init(|| {
             let mut out = vec![u8::MAX; stride * (s.h + 2)];
             let rows = out.chunks_exact_mut(stride).skip(1);
             for (row, px) in rows.zip(s.px.chunks_exact(s.w)) {
@@ -270,21 +280,33 @@ impl<'a> Painter<'a> {
                 }
             }
             out
+        });
+        [y, y + 1, y + 2].map(|y| {
+            let row = floors[y * stride + x..].first_chunk();
+            row.expect("rows are framed")
         })
     }
 
-    /// The pixels of a word that touch one with a lower channel.
+    /// The pixels of a word that touch one with a lower channel. Bits past the
+    /// end of the row say nothing.
     fn beside_ink(&self, y: usize, k: usize) -> u64 {
-        let (floors, stride) = (self.floors(), self.scene.w + 2);
-        let width = (self.scene.w - 64 * k).min(64) + 2;
-        let [above, row, below] =
-            [y, y + 1, y + 2].map(|y| floors[y * stride + 64 * k..][..width].windows(3));
-        let mut lanes = [0; 64];
-        for ((lane, a), (r, b)) in lanes.iter_mut().zip(above).zip(row.zip(below)) {
-            let least = |v: &[u8]| v[0].min(v[1]).min(v[2]);
-            *lane = u8::from(least(a).min(least(r)).min(least(b)) < r[1]);
-        }
-        packed(lanes)
+        let [above, row, below] = self.floors::<66>(64 * k, y);
+        (0..8).fold(0, |word, i| {
+            let at = |row: &[u8; 66], x: usize| {
+                let bytes = row[8 * i + x..].first_chunk();
+                u64::from_le_bytes(*bytes.expect("eight bytes"))
+            };
+            let own = at(row, 1);
+            let ink = lower(at(above, 0), own)
+                | lower(at(above, 1), own)
+                | lower(at(above, 2), own)
+                | lower(at(row, 0), own)
+                | lower(at(row, 2), own)
+                | lower(at(below, 0), own)
+                | lower(at(below, 1), own)
+                | lower(at(below, 2), own);
+            word | lowest(ink >> 7) << (8 * i)
+        })
     }
 
     /// How much of `ink` over paper makes `px`, if any amount does.
@@ -299,27 +321,28 @@ impl<'a> Painter<'a> {
     /// The darkest pixel around one that makes it when laid over paper, and
     /// how much of it does.
     fn ink(&self, x: usize, y: usize) -> Option<(usize, usize, f32)> {
-        let (floors, stride) = (self.floors(), self.scene.w + 2);
         let px = self.px(x, y);
-        let around = [0, 1, 2].map(|dy| &floors[(y + dy) * stride + x..][..3]);
-        let order: [u16; 9] =
-            std::array::from_fn(|i| (around[i / 3][i % 3] as u16) << 4 | i as u16);
-        let own = (floor(px) as u16) << 4;
-        let mut from = 0;
-        loop {
-            let next = order
-                .iter()
-                .fold(own, |least, &v| if v < from { least } else { least.min(v) });
-            if next == own {
-                return None;
+        let own = floor(px);
+        let (mut darker, mut count) = ([(0, 0, 0); 8], 0);
+        for (dy, row) in self.floors::<3>(x, y).into_iter().enumerate() {
+            for (dx, &c) in row.iter().enumerate() {
+                if c < own {
+                    darker[count] = (c, dy, dx);
+                    count += 1;
+                }
             }
-            let i = (next & 15) as usize;
-            let (x, y) = (x + i % 3 - 1, y + i / 3 - 1);
+        }
+        let mut darker = &mut darker[..count];
+        while let Some((i, &(_, dy, dx))) = darker.iter().enumerate().min_by_key(|(_, v)| **v) {
+            let (x, y) = (x + dx - 1, y + dy - 1);
             if let Some(share) = self.share(px, self.px(x, y)) {
                 return Some((x, y, share));
             }
-            from = next + 1;
+            let last = darker.len() - 1;
+            darker.swap(i, last);
+            darker = &mut darker[..last];
         }
+        None
     }
 
     /// A pixel mixed from paper and darker ink next to it: the same mix of
@@ -394,8 +417,9 @@ impl<'a> Painter<'a> {
                     continue;
                 }
                 let (tinted, solid) = (found.tinted.row(y)[k], found.solid.row(y)[k]);
+                let same = s.left.row(y)[k];
                 let mut rest = word;
-                let mut hued = word & passing(px, |px| (px ^ px >> 8) & 0xffff != 0);
+                let mut hued = word & passing(px, same, |px| (px ^ px >> 8) & 0xffff != 0);
                 if hued != 0 {
                     hued &= self.near_paper().row(y)[k];
                 }
@@ -430,23 +454,20 @@ impl<'a> Painter<'a> {
                     }
                 }
                 let mut write = |e: Entry, dst: &mut [u8]| {
-                    dst.copy_from_slice(&e.out.to_le_bytes());
-                    light += e.light as i64;
-                    capped += (e.flags / CAPPED) as u64;
+                    for dst in dst.chunks_exact_mut(4) {
+                        dst.copy_from_slice(&e.out.to_le_bytes());
+                    }
+                    let len = dst.len() / 4;
+                    light += len as i64 * e.light as i64;
+                    capped += len as u64 * (e.flags / CAPPED) as u64;
                     if e.flags & CAPPED != 0 && e.px < OPAQUE {
-                        veiled += 1.0 - opacity((e.px >> 24) as u8);
+                        veiled += len as f64 * (1.0 - opacity((e.px >> 24) as u8));
                     }
                 };
                 if rest == !0 && (tinted | solid) == 0 {
-                    if s.left.row(y)[k] | 1 == !0 {
-                        let e = entry(px[0], KNOWN);
-                        for dst in dst.chunks_exact_mut(4) {
-                            write(e, dst);
-                        }
-                    } else {
-                        for (&px, dst) in px.iter().zip(dst.chunks_exact_mut(4)) {
-                            write(entry(px, KNOWN), dst);
-                        }
+                    let len = if same | 1 == !0 { 64 } else { 1 };
+                    for (px, dst) in px.chunks_exact(len).zip(dst.chunks_exact_mut(4 * len)) {
+                        write(entry(px[0], KNOWN), dst);
                     }
                 } else {
                     for x in ones(rest) {
@@ -707,6 +728,20 @@ pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lower_compares_each_byte() {
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                let (x, y) = ([a, 0, 255, b, a, a, 0, b], [b, 255, 0, a, a, 0, b, 255]);
+                let lows = std::array::from_fn(|i| u8::from(x[i] < y[i]) << 7);
+                assert_eq!(
+                    lower(u64::from_le_bytes(x), u64::from_le_bytes(y)),
+                    u64::from_le_bytes(lows),
+                );
+            }
+        }
+    }
 
     /// The lowest chroma of the colours whose channels are `apart` apart.
     fn least_chroma(apart: u8) -> f64 {

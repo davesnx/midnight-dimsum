@@ -2,7 +2,7 @@
 //! share its tests, masks are rows of bits, and a hole is measured only as
 //! far as its verdict needs.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::ops::Range;
 
 use crate::bits::{Bits, Blobs, Run, components, equal, ones, passing, spans};
@@ -249,33 +249,22 @@ pub(crate) struct Scene {
     pub(crate) px: Vec<u32>,
     bytes: Bytes,
     palette: Palette,
-    /// The pixels equal to the one on their left, and above them.
+    /// The pixels equal to the one on their left.
     pub(crate) left: Bits,
-    up: Bits,
+    /// The pixels equal to the one above them.
+    up: OnceCell<Bits>,
 }
 
 impl Scene {
     fn new(w: usize, h: usize, px: Vec<u32>, bytes: Bytes, palette: Palette) -> Self {
-        let (mut left, mut up) = (Bits::new(w, h), Bits::new(w, h));
-        for y in 0..h {
-            let row = &px[y * w..][..w];
+        let mut left = Bits::new(w, h);
+        for (y, row) in px.chunks_exact(w).enumerate() {
             for (k, (left, px)) in left.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
                 *left = if k == 0 {
                     equal(&px[1..], px) << 1
                 } else {
                     equal(px, &row[k * 64 - 1..])
                 };
-            }
-            if y > 0 {
-                let above = &px[(y - 1) * w..][..w];
-                for ((up, px), above) in up
-                    .row_mut(y)
-                    .iter_mut()
-                    .zip(row.chunks(64))
-                    .zip(above.chunks(64))
-                {
-                    *up = equal(px, above);
-                }
             }
         }
         Scene {
@@ -285,8 +274,22 @@ impl Scene {
             bytes,
             palette,
             left,
-            up,
+            up: OnceCell::new(),
         }
+    }
+
+    fn up(&self) -> &Bits {
+        self.up.get_or_init(|| {
+            let mut up = Bits::new(self.w, self.h);
+            let rows = self.px.chunks_exact(self.w);
+            for (y, (row, above)) in rows.clone().skip(1).zip(rows).enumerate() {
+                let words = row.chunks(64).zip(above.chunks(64));
+                for (up, (px, above)) in up.row_mut(y + 1).iter_mut().zip(words) {
+                    *up = equal(px, above);
+                }
+            }
+            up
+        })
     }
 
     pub(crate) fn of_lab(lab: &Lab, w: usize, h: usize, o: &MaskOptions) -> Self {
@@ -386,9 +389,9 @@ impl Scene {
                 let mut sure = 0;
                 if let Some(bytes) = bytes.filter(|_| open != 0) {
                     let bytes = &bytes[y * self.w + k * 64..][..px.len()];
-                    open &= passing(bytes, &may);
+                    open &= passing(bytes, same[k], &may);
                     if open != 0 {
-                        sure = open & passing(bytes, &surely);
+                        sure = open & passing(bytes, same[k], &surely);
                         open &= !sure;
                     }
                 }
@@ -465,7 +468,7 @@ impl Scene {
             .get(k + 1)
             .map_or(1 << ((self.w - 1) % 64), |v| v << 63);
         let below = if y + 1 < self.h {
-            self.up.row(y + 1)[k]
+            self.up().row(y + 1)[k]
         } else {
             !0
         };
@@ -488,7 +491,7 @@ impl Scene {
         let after = left.get(k + 1).copied().unwrap_or(0);
         let same_left = word & (word << 1 | before >> 63);
         let same_right = (word >> 1 | after << 63) & (word >> 2 | after << 62);
-        let up = |y: usize| if y < self.h { self.up.row(y)[k] } else { 0 };
+        let up = |y: usize| if y < self.h { self.up().row(y)[k] } else { 0 };
         let same_above = up(y) & y.checked_sub(1).map_or(0, up);
         let same_below = up(y + 1) & up(y + 2);
         !(same_left | same_right) | !(same_above | same_below)
@@ -748,7 +751,8 @@ impl Paper {
         let far = o.step * o.step;
         let bytes = scene.bytes();
         let near = |i: usize, j: usize| {
-            bytes.is_some_and(|px| surely_near(px[i], px[j]))
+            scene.px[i] == scene.px[j]
+                || bytes.is_some_and(|px| surely_near(px[i], px[j]))
                 || scene.colour(i).apart(scene.colour(j).lab.map(f64::from)) <= far
         };
         let runs = components(
@@ -761,11 +765,7 @@ impl Paper {
                     joined | u64::from(near(i, i - 1)) << x
                 })
             },
-            |y, from, to| {
-                let up = scene.up.row(y);
-                spans(from, to).any(|(k, inside)| up[k] & inside != 0)
-                    || (y * w + from..y * w + to).any(|i| near(i, i - w))
-            },
+            |y, from, to| (y * w + from..y * w + to).any(|i| near(i, i - w)),
         );
         let mut outer = vec![false; runs.len()];
         for r in &runs {
@@ -989,6 +989,12 @@ impl Hole<'_> {
         })
     }
 
+    fn count(&self, mask: &Bits) -> usize {
+        self.words()
+            .map(|(y, k, inside)| (mask.row(y)[k] & inside).count_ones() as usize)
+            .sum()
+    }
+
     fn fill(&self, mask: &mut Bits) {
         for r in self.runs {
             mask.fill(r.y as usize, r.from as usize, r.to as usize);
@@ -1011,7 +1017,7 @@ struct Holes<'a> {
     paper: &'a Paper,
     n: f64,
     /// Drawn pixels, those that survive the `thin_radius` erosion, and the
-    /// dark ones.
+    /// dark ones (all of them until `classify` looks at the colours).
     rest: Bits,
     core: Bits,
     dark: Bits,
@@ -1024,25 +1030,21 @@ struct Holes<'a> {
 }
 
 impl Holes<'_> {
-    fn measure<'r>(&self, runs: &'r [Run]) -> Hole<'r> {
-        let mut hole = Hole {
-            runs,
-            all: 0,
-            drawn: 0,
-            thick: 0,
-            dark: 0,
+    fn measure<'b>(&self, blobs: &'b Blobs) -> Vec<Hole<'b>> {
+        let measured = |runs: &'b [Run]| {
+            let mut hole = Hole {
+                runs,
+                all: runs.iter().map(|r| (r.to - r.from) as usize).sum(),
+                drawn: 0,
+                thick: 0,
+                dark: 0,
+            };
+            hole.drawn = hole.count(&self.rest);
+            hole.thick = hole.count(&self.core);
+            hole.dark = hole.count(&self.dark);
+            hole
         };
-        for r in runs {
-            let y = r.y as usize;
-            let (rest, core, dark) = (self.rest.row(y), self.core.row(y), self.dark.row(y));
-            hole.all += (r.to - r.from) as usize;
-            for (k, inside) in spans(r.from as usize, r.to as usize) {
-                hole.drawn += (rest[k] & inside).count_ones() as usize;
-                hole.thick += (core[k] & inside).count_ones() as usize;
-                hole.dark += (dark[k] & inside).count_ones() as usize;
-            }
-        }
-        hole
+        blobs.iter().map(measured).collect()
     }
 
     fn is_thin(&self, hole: &Hole) -> bool {
@@ -1064,11 +1066,41 @@ impl Holes<'_> {
         paper > 0 && paper as f64 >= self.o.enclosed_min * self.n
     }
 
-    /// The most dark ink that the verdicts on `holes` can add up to.
-    fn most_ink(&self, holes: &[Hole]) -> usize {
-        let may_be_ink =
-            |h: &&Hole| self.is_thin(h) || self.is_small(h) || self.votes(h) || self.may_split(h);
-        holes.iter().filter(may_be_ink).map(|h| h.dark).sum()
+    /// Whether the verdicts on `holes` can add up to `min_ink`. A hole too
+    /// large to vote only has ink in the parts it may split into.
+    fn may_have_ink(&self, holes: &[Hole]) -> bool {
+        let may_be_ink = |h: &Hole| self.is_thin(h) || self.is_small(h) || self.votes(h);
+        let most = |holes: &[Hole]| -> usize {
+            let ink = holes.iter().filter(|h| may_be_ink(h));
+            ink.map(|h| h.dark).sum()
+        };
+        let is_enough = |ink: usize| ink as f64 / self.n >= self.o.min_ink;
+        let ink = most(holes);
+        let large: Vec<&Hole> = holes
+            .iter()
+            .filter(|h| !may_be_ink(h) && self.may_split(h))
+            .collect();
+        is_enough(ink)
+            || !large.is_empty() && {
+                let parts = self.split(&large, &mut Bits::new(self.scene.w, self.scene.h));
+                is_enough(ink + most(&self.measure(&Blobs::of(&parts, 0))))
+            }
+    }
+
+    /// The parts of `graphics`: what is drawn, with the small areas of paper
+    /// in it (letters). The large ones go to `page`.
+    fn split(&self, graphics: &[&Hole], page: &mut Bits) -> Bits {
+        let mut area = Bits::new(self.scene.w, self.scene.h);
+        for hole in graphics {
+            hole.fill(&mut area);
+        }
+        let mut parts = area.zip(&self.rest, |a, r| a & r);
+        let white = Blobs::of(&area.zip(&self.paper.alike, |a, p| a & p), 0);
+        for hole in self.measure(&white) {
+            let large = hole.all as f64 >= self.o.enclosed_min * self.n;
+            hole.fill(if large { &mut *page } else { &mut parts });
+        }
+        parts
     }
 
     fn verdict(&mut self, hole: &Hole) -> Verdict {
@@ -1406,8 +1438,8 @@ impl Holes<'_> {
 /// areas are page, and its drawn pixels are split into their own components
 /// and judged again. Frame pixels belong to no hole, so a frame does not
 /// join the holes along it into one. Returns the page, its solid and tinted
-/// parts and the dark ink on it, in pixels. Unless `exact`, stops once that
-/// ink cannot reach `min_ink`, with the most there can be.
+/// parts and the dark ink on it, in pixels. Unless `exact`, stops with none
+/// once that ink cannot reach `min_ink`.
 fn classify(
     scene: &Scene,
     paper: &Paper,
@@ -1432,7 +1464,7 @@ fn classify(
         paper,
         n,
         core: rest.shrink(o.thin_radius),
-        dark: scene.dark(&rest),
+        dark: rest.clone(),
         rest,
         strokes: Bits::new(w, h),
         known: vec![false; h],
@@ -1440,10 +1472,16 @@ fn classify(
         touched: Vec::new(),
     };
     let blobs = Blobs::of(&unseen, 0);
-    let found: Vec<Hole> = blobs.iter().map(|runs| holes.measure(runs)).collect();
-    let most = holes.most_ink(&found);
-    if !exact && (most as f64 / n) < o.min_ink {
-        return (out, solid, tinted, most);
+    let mut found = holes.measure(&blobs);
+    if !exact && !holes.may_have_ink(&found) {
+        return (out, solid, tinted, 0);
+    }
+    holes.dark = scene.dark(&holes.rest);
+    for hole in &mut found {
+        hole.dark = hole.count(&holes.dark);
+    }
+    if !exact && !holes.may_have_ink(&found) {
+        return (out, solid, tinted, 0);
     }
 
     let (mut judged, mut graphics) = (Vec::new(), Vec::new());
@@ -1453,26 +1491,11 @@ fn classify(
             verdict => judged.push((hole, verdict)),
         }
     }
-    let mut parts = Bits::new(w, h);
-    if !graphics.is_empty() {
-        let mut area = Bits::new(w, h);
-        for hole in &graphics {
-            hole.fill(&mut area);
-        }
-        parts = area.zip(&holes.rest, |a, r| a & r);
-        let white = area.zip(&paper.alike, |a, p| a & p);
-        // Large enclosed white areas become page; small ones (letters) do not.
-        for hole in Blobs::of(&white, 0).iter().map(|runs| holes.measure(runs)) {
-            let large = hole.all as f64 >= o.enclosed_min * n;
-            hole.fill(if large { &mut out } else { &mut parts });
-        }
-    }
-    let blobs = Blobs::of(&parts, 0);
-    for hole in blobs
-        .iter()
-        .map(|runs| holes.measure(runs))
-        .collect::<Vec<_>>()
-    {
+    let parts = Blobs::of(
+        &holes.split(&graphics.iter().collect::<Vec<_>>(), &mut out),
+        0,
+    );
+    for hole in holes.measure(&parts) {
         let verdict = holes.verdict(&hole);
         judged.push((hole, verdict));
     }
@@ -1536,6 +1559,30 @@ mod tests {
             for far in [192.0, 209.0] {
                 other[c] = far;
                 assert!(!surely_near(rounded([200.0; 3]).0, rounded(other).0));
+            }
+        }
+    }
+
+    #[test]
+    fn plain_pixels_match_their_right_and_lower_neighbours() {
+        for (w, h) in [(150, 9), (128, 5), (64, 3), (1, 4)] {
+            let level = |x: usize, y: usize| match y {
+                0..=1 => 90,
+                2..=3 => y as u8,
+                _ => (x / 3 * y % 2) as u8,
+            };
+            let data: Vec<u8> = (0..w * h)
+                .flat_map(|i| [level(i % w, i / w), 7, 7, 255])
+                .collect();
+            let img = Rgba::new(w as u32, h as u32, &data).unwrap();
+            let palette = Palette::of_image(w * h, &MaskOptions::default());
+            let scene = Scene::of_image(img, palette);
+            for i in 0..w * h {
+                let (x, y) = (i % w, i / w);
+                let right = x + 1 == w || level(x + 1, y) == level(x, y);
+                let below = y + 1 == h || level(x, y + 1) == level(x, y);
+                let is_plain = scene.plain(y, x / 64) >> (x % 64) & 1 == 1;
+                assert_eq!(is_plain, right && below, "{x},{y} of {w}x{h}");
             }
         }
     }
