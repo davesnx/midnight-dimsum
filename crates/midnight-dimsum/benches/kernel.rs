@@ -1,5 +1,4 @@
-//! Per-stage timing of the v0.0.4 pixel stages (decode, OKLab, invertRange,
-//! dim, encode) on the PAM corpus.
+//! Public textInvert latency and separate stage timings on the PAM corpus.
 //!
 //!   make corpus                       # once: corpus -> corpus/pam/
 //!   cargo bench -p midnight-dimsum --bench kernel -- [--iters 5] [--out DIR] [DIR]
@@ -15,8 +14,10 @@ use midnight_dimsum::color::srgb_to_linear;
 use midnight_dimsum::context::Context;
 use midnight_dimsum::image::{Planes, decode, encode};
 use midnight_dimsum::mask::{Lab, lab_planes};
+use midnight_dimsum::mask::{MaskOptions, page_region_fixed};
+use midnight_dimsum::transforms::{Cache, Inverted, run};
 use midnight_dimsum::transforms::{DimOpts, DimScratch, dim, invert_range, text_invert_context};
-use midnight_dimsum::{Rgba, Settings};
+use midnight_dimsum::{Job, Rgba, Scratch, Settings, Transform};
 
 const STAGES: [&str; 5] = ["decode", "lab", "invertRange", "dim", "encode"];
 
@@ -80,7 +81,14 @@ fn main() {
         .filter(|p| p.extension().is_some_and(|x| x == "pam"))
         .collect();
     paths.sort();
+    assert!(
+        !paths.is_empty() && iters > 0,
+        "need PAM images and iterations"
+    );
     let images: Vec<Pam> = paths.iter().map(|p| read_pam(p)).collect();
+    if out_dir.is_none() {
+        return profile(&images, iters);
+    }
     let pixels: usize = images
         .iter()
         .map(|i| i.width as usize * i.height as usize)
@@ -154,6 +162,77 @@ fn main() {
         }
     }
     report("rust", images.len(), pixels, iters, &runs);
+}
+
+fn profile(images: &[Pam], iters: usize) {
+    let settings = Settings::default();
+    let mut scratch = Scratch::new();
+    let mut out = Vec::new();
+    let mut p = Planes::default();
+    let mut lab = Lab::default();
+    let mut inverted = Inverted::default();
+    let mut encoded = Vec::new();
+    println!(
+        "image,pixels,iteration,job_ns,decode_ns,lab_ns,region_ns,transform_ns,encode_ns,warmup"
+    );
+    for img in images {
+        let rgba = Rgba::new(img.width, img.height, &img.data).unwrap();
+        out.resize(img.data.len(), 0);
+        encoded.resize(img.data.len(), 0);
+        let mut samples = Vec::with_capacity(iters + 5);
+        for _ in 0..iters + 5 {
+            let start = Instant::now();
+            let mut job = Job::new(rgba, &settings, &mut scratch);
+            black_box(job.dim(Transform::TextInvert, &mut out).unwrap());
+            black_box(&out);
+            samples.push(start.elapsed());
+        }
+        let mut sorted = samples[5..].to_vec();
+        sorted.sort_unstable();
+        let median = sorted[iters / 2];
+        let pixels = img.data.len() / 4;
+        eprintln!(
+            "{}: first {:?}, median {:?}, p95 {:?}, {:.2} Mpx/s",
+            img.name,
+            samples[0],
+            median,
+            sorted[(iters * 95).div_ceil(100) - 1],
+            pixels as f64 / median.as_secs_f64() / 1e6
+        );
+        for (i, sample) in samples.iter().enumerate() {
+            inverted.clear();
+            let start = Instant::now();
+            decode(rgba, &mut p);
+            let ctx = Context::new(&settings);
+            let decoded = Instant::now();
+            lab_planes(&p, &mut lab);
+            let mapped = Instant::now();
+            let region = page_region_fixed(rgba, &p, &lab, &MaskOptions::default());
+            let detected = Instant::now();
+            let cache = Cache {
+                img: rgba,
+                lab: &lab,
+                region: Some(&region),
+                inverted: &inverted,
+            };
+            let result = run(Transform::TextInvert, &p, &ctx, Some(cache));
+            let transformed = Instant::now();
+            encode(&result.planes, &mut encoded);
+            let end = Instant::now();
+            assert!(encoded == out, "stage mismatch: {}", img.name);
+            println!(
+                "{},{pixels},{i},{},{},{},{},{},{},{}",
+                img.name,
+                sample.as_nanos(),
+                (decoded - start).as_nanos(),
+                (mapped - decoded).as_nanos(),
+                (detected - mapped).as_nanos(),
+                (transformed - detected).as_nanos(),
+                (end - transformed).as_nanos(),
+                i < 5
+            );
+        }
+    }
 }
 
 fn report(lang: &str, images: usize, pixels: usize, iters: usize, runs: &[[Duration; 5]]) {

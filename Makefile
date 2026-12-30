@@ -100,7 +100,7 @@ serve: wasm ## Build wasm and serve the bench at http://127.0.0.1:PORT/bench/ (u
 	node scripts/serve.mjs --port $(PORT)
 
 .PHONY: bench
-bench: | $(PAM_DIR) ## Time the v0.0.4 pixel stages in Rust (uses ITERS)
+bench: | $(PAM_DIR) ## Time textInvert and its stages in Rust (uses ITERS)
 	cargo bench -p midnight-dimsum --bench kernel -- --iters $(ITERS) $(CURDIR)/$(PAM_DIR)
 
 .PHONY: check

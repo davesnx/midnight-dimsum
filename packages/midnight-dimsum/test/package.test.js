@@ -46,6 +46,15 @@ test("a text screenshot turns dark with light text", () => {
   assert.equal(ok(Dimsum.pixels(data, { width, height })).data[ink], r.data[ink]);
 });
 
+test("one blue step crosses the paper chroma threshold", () => {
+  for (const [blue, textZone] of [[216, undefined], [217, 1]]) {
+    const { data, width, height } = image(64, 64, (x, y) =>
+      x >= 24 && x < 40 && y >= 24 && y < 40 ? [0, 0, 0] : [255, 255, blue],
+    );
+    assert.equal(ok(Dimsum.pixels(data, { width, height })).info.textZone, textZone);
+  }
+});
+
 test("inPlace, Buffer input", () => {
   const img = image(64, 64, () => [240, 240, 240]);
   const data = Buffer.from(img.data.buffer);

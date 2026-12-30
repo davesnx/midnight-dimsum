@@ -116,7 +116,7 @@ pub struct Lab {
 }
 
 impl Lab {
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
     pub fn chroma(&self, i: usize) -> f64 {
         (self.a[i] as f64).hypot(self.b[i] as f64)
     }
@@ -403,7 +403,18 @@ fn colour_spread(edge: &[u8], paperish: &[u8], lab: &Lab) -> f64 {
 }
 
 fn is_light(lab: &Lab, o: &MaskOptions, i: usize) -> bool {
-    lab.l[i] as f64 >= o.light_min && lab.chroma(i) <= o.chroma_max
+    if lab.l[i] as f64 >= o.light_min {
+        if cfg!(target_arch = "wasm32") {
+            let a = f64::from(lab.a[i]);
+            let b = f64::from(lab.b[i]);
+            let c = (a * a + b * b).sqrt();
+            if (c - o.chroma_max).abs() > c * (4.0 * f64::EPSILON) {
+                return c <= o.chroma_max;
+            }
+        }
+        return lab.chroma(i) <= o.chroma_max;
+    }
+    false
 }
 
 fn seam_band(closed: &[u8], w: usize, h: usize) -> Vec<u8> {
@@ -1195,46 +1206,100 @@ pub fn erode(m: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
 
 /// Two box blurs of radius r: a soft matte from a binary mask.
 pub fn feather(mask: &[u8], w: usize, h: usize, r: usize) -> Vec<f32> {
-    let a: Vec<f32> = mask.iter().map(|&v| v as f32).collect();
-    let a = box_blur(&a, w, h, r);
-    box_blur(&a, w, h, r)
+    let mut out: Vec<f32> = mask.iter().map(|&v| v as f32).collect();
+    if cfg!(target_arch = "wasm32") {
+        return box_blur(&box_blur(&out, w, h, r), w, h, r);
+    }
+    out.truncate(w * h);
+    let mut tmp = vec![0f32; w * h];
+    for _ in 0..2 {
+        blur_rows(&out, &mut tmp, w, h, r);
+        blur_columns(&tmp, &mut out, w, h, r);
+    }
+    out
 }
 
 pub(crate) fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
-    let (wi, hi, r) = (w as isize, h as isize, r as isize);
     let mut tmp = vec![0f32; w * h];
     let mut out = vec![0f32; w * h];
+    blur_rows(src, &mut tmp, w, h, r);
+    blur_columns(&tmp, &mut out, w, h, r);
+    out
+}
+
+#[inline]
+fn blur_rows(src: &[f32], tmp: &mut [f32], w: usize, h: usize, r: usize) {
+    let (wi, r) = (w as isize, r as isize);
     for y in 0..h {
         let (mut acc, mut cnt) = (0f64, 0i64);
-        for x in -r..wi + r {
-            if x + r < wi && x + r >= 0 {
+        for x in -r..wi {
+            if x + r < wi {
                 acc += src[y * w + (x + r) as usize] as f64;
                 cnt += 1;
             }
-            if x - r > 0 && x - r - 1 < wi {
+            if x > r {
                 acc -= src[y * w + (x - r - 1) as usize] as f64;
                 cnt -= 1;
             }
-            if x >= 0 && x < wi {
+            if x >= 0 {
                 tmp[y * w + x as usize] = (acc / cnt as f64) as f32;
             }
         }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+fn blur_columns(tmp: &[f32], out: &mut [f32], w: usize, h: usize, r: usize) {
+    let (hi, r) = (h as isize, r as isize);
     for x in 0..w {
         let (mut acc, mut cnt) = (0f64, 0i64);
-        for y in -r..hi + r {
-            if y + r < hi && y + r >= 0 {
+        for y in -r..hi {
+            if y + r < hi {
                 acc += tmp[(y + r) as usize * w + x] as f64;
                 cnt += 1;
             }
-            if y - r > 0 && y - r - 1 < hi {
+            if y > r {
                 acc -= tmp[(y - r - 1) as usize * w + x] as f64;
                 cnt -= 1;
             }
-            if y >= 0 && y < hi {
+            if y >= 0 {
                 out[y as usize * w + x] = (acc / cnt as f64) as f32;
             }
         }
     }
-    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn blur_columns(tmp: &[f32], out: &mut [f32], w: usize, h: usize, r: usize) {
+    let (hi, r) = (h as isize, r as isize);
+    const COLUMNS: usize = 128;
+    for x in (0..w).step_by(COLUMNS) {
+        let mut sums = [0.0f64; COLUMNS];
+        let width = (w - x).min(COLUMNS);
+        let sums = &mut sums[..width];
+        let mut count = 0.0;
+        for y in -r..hi {
+            if y + r < hi {
+                let start = (y + r) as usize * w + x;
+                for (sum, &v) in sums.iter_mut().zip(&tmp[start..start + width]) {
+                    *sum += f64::from(v);
+                }
+                count += 1.0;
+            }
+            if y > r {
+                let start = (y - r - 1) as usize * w + x;
+                for (sum, &v) in sums.iter_mut().zip(&tmp[start..start + width]) {
+                    *sum -= f64::from(v);
+                }
+                count -= 1.0;
+            }
+            if y >= 0 {
+                let start = y as usize * w + x;
+                for (dest, sum) in out[start..start + width].iter_mut().zip(sums.iter()) {
+                    *dest = (*sum / count) as f32;
+                }
+            }
+        }
+    }
 }
