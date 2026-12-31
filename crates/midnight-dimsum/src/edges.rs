@@ -11,7 +11,8 @@ use crate::context::Context;
 use crate::elevation::Rules;
 use crate::image::{Planes, Rgba};
 use crate::mask::{Lab, dilate, neighbours};
-use crate::smart::{INK_STEP, Layer, SMOOTH, colour, dist, smart_with};
+use crate::pieces::treat;
+use crate::smart::{INK_STEP, SMOOTH, colour, dist};
 use crate::transforms::{Cache, Output};
 
 const NONE: u32 = u32::MAX;
@@ -28,12 +29,11 @@ const NOISE: f64 = 0.01;
 
 /// The `v0012` transform.
 pub fn v0012(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    let c = crate::pieces::layer_one(p, cache.img, true);
     let rules = Rules {
         two_sided: true,
         ..Rules::OFF
     };
-    smart_with(p, ctx, cache, Layer::Oklab, rules, &c)
+    treat(p, ctx, cache, rules, true)
 }
 
 /// White level of an image that is (almost) all light under `v0013`, as a
@@ -45,7 +45,6 @@ const WHITE_MOSTLY: f64 = 0.3;
 /// dimmed whole (`Rules::joint`), and light images are dimmed further
 /// ([`WHITE_MOSTLY`]).
 pub fn v0013(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    let c = crate::pieces::layer_one(p, cache.img, true);
     let rules = Rules {
         two_sided: true,
         joint: true,
@@ -54,7 +53,7 @@ pub fn v0013(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
     let mut ctx = *ctx;
     ctx.settings.white_mostly = WHITE_MOSTLY;
     ctx.max_mean = ctx.max_mean.min(srgb_to_linear(WHITE_MOSTLY));
-    smart_with(p, &ctx, cache, Layer::Oklab, rules, &c)
+    treat(p, &ctx, cache, rules, true)
 }
 
 fn same(lab: &Lab, i: usize, j: usize) -> bool {

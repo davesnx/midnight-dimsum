@@ -2,6 +2,9 @@
 //! API.
 
 use midnight_dimsum::color::{DECODE, luminance};
+use midnight_dimsum::image::{Planes, decode};
+use midnight_dimsum::pieces::confidence;
+use midnight_dimsum::smart::Kind;
 use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
 
 struct Img {
@@ -767,4 +770,52 @@ fn a_dark_part_of_a_dimmed_figure_is_dimmed_with_it() {
     };
     assert!(lighter(Transform::V0012), "v0012 already dims the hair");
     assert!(!lighter(Transform::V0013), "hair lighter than it was");
+}
+
+#[test]
+fn a_caption_on_uneven_paper_is_dimmed_with_it() {
+    let words = [
+        ("NO", 20, 40),
+        ("TRACK", 56, 40),
+        ("NO", 138, 40),
+        ("CAKE", 174, 40),
+    ];
+    let clean = outlined(320, 200, &words, 2.6);
+    let mut next = noise(7);
+    let grain: Vec<u8> = clean.pixels().map(|_| next() % 2).collect();
+    let img = Img::new(320, 200, |x, y| match clean.at(x, y) {
+        [250, 247, 250] => [110 + grain[(y * 320 + x) as usize]; 3],
+        c => c,
+    });
+    let rgba = Rgba::new(img.w, img.h, &img.data).expect("valid image");
+    let run = |t| {
+        let mut scratch = Scratch::new();
+        let mut out = vec![0u8; img.data.len()];
+        let mut job = Job::new(rgba, &Settings::default(), &mut scratch);
+        let outcome = job.dim(t, &mut out).expect("dim");
+        (out, outcome)
+    };
+    let (dimmed, plain) = run(Transform::TextInvert);
+    let photo = |t| {
+        let (out, outcome) = run(t);
+        assert!(out == dimmed, "{t:?} is not the plain dim");
+        assert_eq!((outcome.cap, outcome.gain), (plain.cap, plain.gain));
+        match outcome.note {
+            Some(Note::Smart {
+                surfaces: 0, photo, ..
+            }) => photo,
+            note => panic!("{t:?} note {note:?}"),
+        }
+    };
+    let mut planes = Planes::default();
+    decode(rgba, &mut planes);
+    let kind = confidence(&planes, rgba).kind;
+    let pictures = kind.iter().filter(|&&k| k == Kind::Photo).count();
+    assert!(pictures > 0, "no letter is a picture");
+    assert_eq!(photo(Transform::V0010), pictures as f64 / kind.len() as f64);
+    assert_eq!(
+        photo(Transform::V0011),
+        0.0,
+        "letters on a line as pictures"
+    );
 }

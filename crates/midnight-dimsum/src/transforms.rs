@@ -1075,7 +1075,7 @@ pub struct DimScratch {
     whole: Vec<f64>,
 }
 
-fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
+pub(crate) fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
     let mut out = Planes::default();
     let r = dim(p, ctx, opt, &mut DimScratch::default(), &mut out);
     Output {

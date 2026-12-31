@@ -31,7 +31,7 @@ use crate::pieces::{
 use crate::surfaces::nearest;
 use crate::transforms::{
     Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE, dim,
-    keep_weight, text_invert_context, white_level,
+    dim_output, keep_weight, text_invert_context, white_level,
 };
 
 /// Largest OKLab step (central difference) and second difference between
@@ -218,36 +218,78 @@ pub struct Confidence {
 /// size and at [`SCALE`] of it; a pixel's confidence is its surface's, or 0
 /// where the two sizes disagree on inverting it.
 pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confidence {
-    let size = mask_size(p.width, p.height);
-    let small = over_white(p, img, size);
-    let (w, h) = (small.width as usize, small.height as usize);
-    let mut lab = Lab::default();
-    lab_planes(&small, &mut lab);
-    let full = classify(&lab, w, h, params.thin, params, None, false);
-    let scaled = |v: usize| ((v as f64 * params.scale).round() as u32).max(1);
-    let second = over_white(p, img, Some((scaled(w), scaled(h))));
-    let (hw, hh) = (second.width as usize, second.height as usize);
-    let mut second_lab = Lab::default();
-    lab_planes(&second, &mut second_lab);
-    let thin = ((params.thin as f64 * params.scale).round() as usize).max(1);
-    let other = classify(&second_lab, hw, hh, thin, params, None, false);
-    let at = |c: &Classes, k: usize| match c.owner[k] {
-        NONE => 0.0,
-        s => c.conf[s as usize],
-    };
-    let conf = (0..w * h)
-        .map(|i| {
-            let (x, y) = (i % w, i / w);
-            let j = (y * hh / h).min(hh - 1) * hw + (x * hw / w).min(hw - 1);
-            let (a, b) = (at(&full, i), at(&other, j));
-            if (a > INVERT) == (b > INVERT) {
-                a as f32
-            } else {
-                0.0
-            }
+    let g = Ground::of(p, img, params);
+    let c = classify(&g, params, None, false);
+    let conf = confidences(
+        &c.kind,
+        &c.owner,
+        &c.surfs,
+        g.w,
+        params,
+        f64::NEG_INFINITY,
+        |j| c.ink[j],
+    );
+    let sure = sure_smaller(p, img, &g, params);
+    let conf = c
+        .owner
+        .iter()
+        .zip(sure)
+        .map(|(&s, sure)| {
+            let a = if s == NONE { 0.0 } else { conf[s as usize] };
+            if (a > INVERT) == sure { a as f32 } else { 0.0 }
         })
         .collect();
-    full.with_conf(w, h, conf)
+    c.with_conf(g.w, g.h, conf)
+}
+
+/// Per pixel of `g`, whether its surface is sure at [`SCALE`] of that size.
+fn sure_smaller(p: &Planes, img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Vec<bool> {
+    let scaled = |v: usize| ((v as f64 * params.scale).round() as u32).max(1);
+    let thin = ((params.thin as f64 * params.scale).round() as usize).max(1);
+    let small = over_white(p, img, Some((scaled(g.w), scaled(g.h))));
+    let small = Ground::new(&small, thin, params);
+    if !small.hopeful() {
+        return vec![false; g.w * g.h];
+    }
+    let (owner, conf) = judge(&small, params);
+    let sure: Vec<bool> = owner
+        .iter()
+        .map(|&s| s != NONE && conf[s as usize] > INVERT)
+        .collect();
+    nearest(&sure, small.w, small.h, g.w, g.h)
+}
+
+/// What layers 1 and 3 of `v006` invert.
+pub(crate) struct Sure {
+    /// See [`Confidence::owner`].
+    pub(crate) owner: Vec<u32>,
+    /// Per surface.
+    pub(crate) inverted: Vec<bool>,
+}
+
+/// [`decide`] on [`confidence`], without what only later stages need. The
+/// smaller size is left out when no surface of `g` is sure: it makes none
+/// sure.
+pub(crate) fn sure(p: &Planes, img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Sure {
+    let (owner, conf) = judge(g, params);
+    let mut count = vec![(0usize, 0usize); conf.len()];
+    if conf.iter().any(|&a| a > INVERT) {
+        for (&s, sure) in owner.iter().zip(sure_smaller(p, img, g, params)) {
+            if s != NONE {
+                let (all, agreed) = &mut count[s as usize];
+                *all += 1;
+                *agreed += usize::from(sure);
+            }
+        }
+    }
+    let inverted = conf
+        .iter()
+        .zip(count)
+        .map(|(&a, (all, agreed))| {
+            a > INVERT && agreed as f64 * f64::from(a as f32) / all as f64 > INVERT
+        })
+        .collect();
+    Sure { owner, inverted }
 }
 
 /// Layer 3: per surface, whether it is inverted (mean confidence of its
@@ -268,8 +310,7 @@ pub fn decide(c: &Confidence, p: &DecideParams) -> Vec<bool> {
 pub(crate) struct Classes {
     pub(crate) kind: Vec<Kind>,
     pub(crate) owner: Vec<u32>,
-    /// Per surface, 0..1.
-    pub(crate) conf: Vec<f64>,
+    surfs: Vec<Surf>,
     paper: [Vec<f32>; 3],
     ink: Vec<bool>,
     adjacent: Vec<Vec<u32>>,
@@ -280,6 +321,10 @@ pub(crate) struct Classes {
 }
 
 impl Classes {
+    pub(crate) fn surfaces(&self) -> usize {
+        self.surfs.len()
+    }
+
     /// The result of layer 1 with `conf` per pixel.
     pub(crate) fn with_conf(self, width: usize, height: usize, conf: Vec<f32>) -> Confidence {
         Confidence {
@@ -287,7 +332,7 @@ impl Classes {
             height,
             kind: self.kind,
             owner: self.owner,
-            surfaces: self.conf.len(),
+            surfaces: self.surfs.len(),
             conf,
             paper: self.paper,
             ink: self.ink,
@@ -396,76 +441,149 @@ fn all_roughness(lab: &Lab, w: usize, h: usize) -> Vec<f64> {
         .collect()
 }
 
-/// One size of layer 1. Surfaces are smooth components with a core; the
-/// other pixels form pieces, each on the surface it touches most. The paper
-/// of a piece's pixel is the colour of the surfaces near it; with none in
-/// reach of the blur, the colour of the nearest pixel (through the piece) of
-/// a surface it touches within half of `ink_step` of its host's colour. A
-/// piece whose marks (pixels off the local surface colour) are mostly thick is
-/// photo, any other is content; surfaces of one colour that a content
-/// piece touches are one surface (table cells, the inside of a letter).
-/// With `before`, the result of this layer for the same image and size, the
-/// stages of `crate::pieces` refine it: paper is followed, pictures in content
-/// are photo, and what is one surface there is not split. With `lines` too,
-/// the bodies of content pieces form text lines, and a picture on a line of
-/// one paper is lettering, not photo (`crate::pieces::text_lines`).
-pub(crate) fn classify(
-    lab: &Lab,
-    w: usize,
-    h: usize,
+/// One size of the image as layer 1 starts from it: its surfaces (smooth
+/// components with a core) and their colour near every pixel.
+pub(crate) struct Ground {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    lab: Lab,
     thin: usize,
-    p: &ConfidenceParams,
-    before: Option<&Confidence>,
-    lines: bool,
-) -> Classes {
-    let n = w * h;
-    let rough = all_roughness(lab, w, h);
-    let smooth: Vec<u8> = rough.iter().map(|&r| u8::from(r <= p.smooth)).collect();
-    let core = erode(&smooth, w, h, (thin / 2).max(1));
+    /// The surface of a smooth pixel (`u32::MAX` for any other).
+    owner: Vec<u32>,
+    surfs: Vec<Surf>,
+    means: Vec<[f64; 3]>,
+    /// Per pixel, the share of surface pixels around it, ..
+    weight: Vec<f32>,
+    /// .. and their mean colour times that share.
+    blurred: [Vec<f32>; 3],
+}
 
-    let mut owner = vec![NONE; n];
-    let mut kind = vec![Kind::Photo; n];
-    let mut surfs: Vec<Surf> = Vec::new();
-    for c in crate::surfaces::components(w, h, |i| smooth[i] != 0, |_, _| true) {
-        if !c.iter().any(|&i| core[i as usize] != 0) {
-            continue;
-        }
-        let id = surfs.len() as u32;
-        let mut s = Surf::default();
-        for &i in &c {
-            let i = i as usize;
-            owner[i] = id;
-            kind[i] = Kind::Surface;
-            s.area += 1;
-            s.texture += 1.0 - rough[i] / p.smooth;
-            let v = colour(lab, i);
-            (0..3).for_each(|k| s.lab[k] += v[k]);
-        }
-        surfs.push(s);
+impl Ground {
+    /// The image (`p`, from `img`) over white at the mask size.
+    pub(crate) fn of(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Ground {
+        let small = over_white(p, img, mask_size(p.width, p.height));
+        Ground::new(&small, params.thin, params)
     }
-    let means: Vec<[f64; 3]> = surfs.iter().map(Surf::mean).collect();
 
-    let on: Vec<f32> = owner.iter().map(|&o| f32::from(o != NONE)).collect();
-    let radius = 3 * thin;
-    let weight = box_blur(&on, w, h, radius);
-    let blurred = [&lab.l, &lab.a, &lab.b].map(|v| {
-        let m: Vec<f32> = v.iter().zip(&on).map(|(&c, &m)| c * m).collect();
-        box_blur(&m, w, h, radius)
-    });
-    let followed = match before {
-        Some(_) => follow_paper(lab, &owner, w, 2.0 * p.smooth),
-        None => Followed::default(),
+    fn new(p: &Planes, thin: usize, params: &ConfidenceParams) -> Ground {
+        let (w, h) = (p.width as usize, p.height as usize);
+        let mut lab = Lab::default();
+        lab_planes(p, &mut lab);
+        let rough = all_roughness(&lab, w, h);
+        let smooth: Vec<u8> = rough
+            .iter()
+            .map(|&r| u8::from(r <= params.smooth))
+            .collect();
+        let core = erode(&smooth, w, h, (thin / 2).max(1));
+        let mut owner = vec![NONE; w * h];
+        let mut surfs: Vec<Surf> = Vec::new();
+        for c in crate::surfaces::components(w, h, |i| smooth[i] != 0, |_, _| true) {
+            if !c.iter().any(|&i| core[i as usize] != 0) {
+                continue;
+            }
+            let id = surfs.len() as u32;
+            let mut s = Surf::default();
+            for &i in &c {
+                let i = i as usize;
+                owner[i] = id;
+                s.area += 1;
+                s.texture += 1.0 - rough[i] / params.smooth;
+                let v = colour(&lab, i);
+                (0..3).for_each(|k| s.lab[k] += v[k]);
+            }
+            surfs.push(s);
+        }
+        let on: Vec<f32> = owner.iter().map(|&o| f32::from(o != NONE)).collect();
+        let radius = 3 * thin;
+        let weight = box_blur(&on, w, h, radius);
+        let blurred = [&lab.l, &lab.a, &lab.b].map(|v| {
+            let m: Vec<f32> = v.iter().zip(&on).map(|(&c, &m)| c * m).collect();
+            box_blur(&m, w, h, radius)
+        });
+        Ground {
+            w,
+            h,
+            lab,
+            thin,
+            owner,
+            means: surfs.iter().map(Surf::mean).collect(),
+            surfs,
+            weight,
+            blurred,
+        }
+    }
+
+    /// Whether a surface can be sure. None is surer than it is smooth, and
+    /// joined ones are no smoother than the smoothest of them. With a `smooth`
+    /// of 0 their smoothness is NaN and does not limit them.
+    pub(crate) fn hopeful(&self) -> bool {
+        self.surfs
+            .iter()
+            .any(|s| s.texture.is_nan() || s.texture > INVERT * s.area as f64)
+    }
+}
+
+/// What the pixels off the surfaces of a [`Ground`] are.
+struct Pieces {
+    kind: Vec<Kind>,
+    /// The surface of a surface pixel, or the host of a content pixel.
+    owner: Vec<u32>,
+    /// Colour of the surfaces near a pixel of a piece.
+    paper: [Vec<f32>; 3],
+    /// How far a pixel is off its paper: 0 on it, 2 beyond half of
+    /// `ink_step`, else 1.
+    marks: Vec<u8>,
+    /// Per piece, its host.
+    hosts: Vec<u32>,
+    /// Which surfaces are one (see [`find`]).
+    parent: Vec<u32>,
+    /// Surfaces of two colours that share content.
+    pairs: Vec<(u32, u32)>,
+    /// The text line of a pixel, and per line its pieces.
+    line: Vec<u32>,
+    line_pieces: Vec<Vec<usize>>,
+}
+
+/// The pixels off the surfaces form pieces, each on the surface it touches
+/// most. The paper of a piece's pixel is the colour of the surfaces near it;
+/// with none in reach of the blur, the colour of the nearest pixel (through
+/// the piece) of a surface it touches within half of `ink_step` of its
+/// host's colour. A piece whose marks (pixels off the local surface colour)
+/// are mostly thick is photo, any other is content; surfaces of one colour
+/// that a content piece touches are one surface (table cells, the inside of
+/// a letter). With `refine` the stages of `crate::pieces` refine it: paper is
+/// followed, and pictures in content are photo. With `lines` too, the bodies
+/// of content pieces form text lines, and a picture on a line of one paper
+/// is lettering, not photo (`crate::pieces::text_lines`).
+fn pieces(g: &Ground, p: &ConfidenceParams, refine: bool, lines: bool) -> Pieces {
+    let (lab, w, h, thin) = (&g.lab, g.w, g.h, g.thin);
+    let (means, weight, blurred) = (&g.means, &g.weight, &g.blurred);
+    let n = w * h;
+    let mut owner = g.owner.clone();
+    let followed = if refine {
+        follow_paper(lab, &owner, w, 2.0 * p.smooth)
+    } else {
+        Followed::default()
     };
     for &(i, s) in &followed.pixels {
         owner[i] = s;
-        kind[i] = Kind::Surface;
     }
+    let mut kind: Vec<Kind> = owner
+        .iter()
+        .map(|&o| {
+            if o == NONE {
+                Kind::Photo
+            } else {
+                Kind::Surface
+            }
+        })
+        .collect();
     let mut paper = [lab.l.clone(), lab.a.clone(), lab.b.clone()];
     let mut nearest = vec![NONE; n];
 
     let mut marks = vec![0u8; n];
     let mut pieces: Vec<(Vec<usize>, u32)> = Vec::new();
-    let mut votes = vec![0usize; surfs.len()];
+    let mut votes = vec![0usize; means.len()];
     crate::transforms::components(
         w,
         n,
@@ -536,7 +654,7 @@ pub(crate) fn classify(
         },
     );
     let thick = erode(&marks, w, h, thin);
-    let mut parent: Vec<u32> = (0..surfs.len() as u32).collect();
+    let mut parent: Vec<u32> = (0..means.len() as u32).collect();
     for &(a, b) in &followed.met {
         if dist(means[a as usize], means[b as usize]) <= p.ink_step / 2.0 {
             let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
@@ -560,13 +678,13 @@ pub(crate) fn classify(
         .iter()
         .zip(&content)
         .map(|((piece, _), &c)| {
-            (c && before.is_some() && piece.iter().any(|&i| marks[i] == 2)).then(|| {
+            (c && refine && piece.iter().any(|&i| marks[i] == 2)).then(|| {
                 let dark = 2.0 * p.ink_step;
                 bodies(lab, &paper, piece, &marked(piece), w, dark, lines)
             })
         })
         .collect();
-    let (line, line_host) = if lines {
+    let (line, line_pieces) = if lines {
         let mut photo = vec![false; n];
         let mut one_paper = vec![NONE; pieces.len()];
         for (k, (piece, host)) in pieces.iter().enumerate() {
@@ -637,25 +755,162 @@ pub(crate) fn classify(
     for &(i, _) in &followed.pixels {
         kind[i] = Kind::Content;
     }
-    if let Some(b) = before {
-        for (a, c) in kept_joins(&kind, &owner, &b.owner, w) {
-            let (ra, rc) = (find(&mut parent, a), find(&mut parent, c));
-            parent[rc as usize] = ra;
+    Pieces {
+        kind,
+        owner,
+        paper,
+        marks,
+        hosts: pieces.iter().map(|&(_, host)| host).collect(),
+        parent,
+        pairs,
+        line,
+        line_pieces,
+    }
+}
+
+impl Pieces {
+    /// Gives each content pixel to the surface around it ([`surrounding`])
+    /// and makes one of the surfaces that are one. Returns those, and the
+    /// new id of each surface of `g`. `near` takes a pixel's colour there.
+    fn join(
+        &mut self,
+        g: &Ground,
+        p: &ConfidenceParams,
+        mut near: impl FnMut(usize, [f32; 3]),
+    ) -> (Vec<Surf>, Vec<u32>) {
+        let mut surfs = g.surfs.clone();
+        let (kind, reach) = (&self.kind, 3 * g.thin);
+        for (i, o, local) in surrounding(&g.lab, kind, &self.owner, g.w, g.h, p.smooth, reach) {
+            self.owner[i] = o;
+            if let Some(local) = local {
+                near(i, local);
+            }
+            surfs[o as usize].content += 1;
+            surfs[o as usize].marks += usize::from(self.marks[i] == 2);
+        }
+        let mut id = vec![NONE; surfs.len()];
+        let mut joined: Vec<Surf> = Vec::new();
+        for s in 0..surfs.len() as u32 {
+            let r = find(&mut self.parent, s) as usize;
+            if id[r] == NONE {
+                id[r] = joined.len() as u32;
+                joined.push(Surf::default());
+            }
+            id[s as usize] = id[r];
+            joined[id[r] as usize].add(&surfs[s as usize]);
+        }
+        for o in self.owner.iter_mut().filter(|o| **o != NONE) {
+            *o = id[*o as usize];
+        }
+        (joined, id)
+    }
+
+    /// Whether the surface pixels around `i` all have the colour of its
+    /// paper.
+    fn on_one_paper(&self, g: &Ground, p: &ConfidenceParams, i: usize) -> bool {
+        let (x, y) = (i % g.w, i / g.w);
+        let paper = [0, 1, 2].map(|q| self.paper[q][i] as f64);
+        let fits = |j: usize| {
+            self.kind[j] != Kind::Surface || dist(colour(&g.lab, j), paper) <= p.ink_step / 2.0
+        };
+        (y.saturating_sub(g.thin)..=(y + g.thin).min(g.h - 1)).all(|y| {
+            (x.saturating_sub(g.thin)..=(x + g.thin).min(g.w - 1)).all(|x| fits(y * g.w + x))
+        })
+    }
+}
+
+/// Per surface, how sure it is to carry content (0..1): as sure as it is
+/// open, smooth, marked and enclosed by its own `ink`. One that cannot be as
+/// sure as `least` has 0.
+fn confidences(
+    kind: &[Kind],
+    owner: &[u32],
+    surfs: &[Surf],
+    w: usize,
+    p: &ConfidenceParams,
+    least: f64,
+    ink: impl Fn(usize) -> bool,
+) -> Vec<f64> {
+    let n = kind.len();
+    let most: Vec<f64> = surfs
+        .iter()
+        .map(|s| {
+            let whole = (s.area + s.content) as f64;
+            let open = (s.area as f64 / whole / p.open).min(1.0);
+            let texture = open.min(s.texture / s.area as f64);
+            let share = s.marks as f64 / whole;
+            texture.min(smoothstep(share / p.content_min))
+        })
+        .collect();
+    let mut contacts = vec![(0usize, 0usize); surfs.len()];
+    for i in (0..n).filter(|&i| kind[i] == Kind::Surface) {
+        let s = owner[i];
+        if most[s as usize] < least {
+            continue;
+        }
+        for (inside, j) in neighbours(i, w, n) {
+            if inside && kind[j] != Kind::Surface {
+                let (all, inked) = &mut contacts[s as usize];
+                *all += 1;
+                *inked += usize::from(owner[j] == s && ink(j));
+            }
         }
     }
-    let mut own_paper = paper.clone();
-    for (i, o, local) in surrounding(lab, &kind, &owner, w, h, p.smooth, radius) {
-        owner[i] = o;
-        if let Some(local) = local {
-            (0..3).for_each(|k| own_paper[k][i] = local[k]);
+    most.iter()
+        .zip(contacts)
+        .map(|(&most, (all, inked))| match all {
+            _ if most < least => 0.0,
+            0 => most.min(1.0),
+            _ => most.min(inked as f64 / all as f64),
+        })
+        .collect()
+}
+
+/// The surface of each pixel as [`classify`] finds it without `before`, and
+/// per surface its confidence, 0 where that is certain to be below
+/// [`INVERT`].
+fn judge(g: &Ground, p: &ConfidenceParams) -> (Vec<u32>, Vec<f64>) {
+    let mut s = pieces(g, p, false, false);
+    let (surfs, _) = s.join(g, p, |_, _| {});
+    let ink = |j: usize| s.kind[j] == Kind::Content && s.on_one_paper(g, p, j);
+    let conf = confidences(&s.kind, &s.owner, &surfs, g.w, p, INVERT, ink);
+    (s.owner, conf)
+}
+
+/// Share of the image that is photo to [`classify`] with `before`.
+pub(crate) fn photo_share(g: &Ground, p: &ConfidenceParams, lines: bool) -> f64 {
+    let kind = pieces(g, p, true, lines).kind;
+    let photo = kind.iter().filter(|&&k| k == Kind::Photo).count();
+    photo as f64 / kind.len() as f64
+}
+
+/// Layer 1 at the size of `g`: its pieces ([`pieces`]) and the strokes in
+/// them. With `before`, the surface of each pixel as this layer finds it
+/// without, the pieces are refined, and what is one surface there is not
+/// split.
+pub(crate) fn classify(
+    g: &Ground,
+    p: &ConfidenceParams,
+    before: Option<&[u32]>,
+    lines: bool,
+) -> Classes {
+    let (lab, w, h) = (&g.lab, g.w, g.h);
+    let n = w * h;
+    let mut s = pieces(g, p, before.is_some(), lines);
+    if let Some(before) = before {
+        for (a, c) in kept_joins(&s.kind, &s.owner, before, w) {
+            let (ra, rc) = (find(&mut s.parent, a), find(&mut s.parent, c));
+            s.parent[rc as usize] = ra;
         }
-        surfs[o as usize].content += 1;
-        surfs[o as usize].marks += usize::from(marks[i] == 2);
     }
+    let mut own_paper = s.paper.clone();
+    let (surfs, id) = s.join(g, p, |i, local| {
+        (0..3).for_each(|k| own_paper[k][i] = local[k]);
+    });
     let stroke: Vec<bool> = (0..n)
         .map(|i| {
             let local = [0, 1, 2].map(|q| own_paper[q][i] as f64);
-            kind[i] == Kind::Content && dist(colour(lab, i), local) > 2.0 * p.smooth
+            s.kind[i] == Kind::Content && dist(colour(lab, i), local) > 2.0 * p.smooth
         })
         .collect();
     let mut piece_of = vec![NONE; n];
@@ -669,33 +924,21 @@ pub(crate) fn classify(
             for &i in piece {
                 piece_of[i] = touches.len() as u32;
                 for (inside, j) in neighbours(i, w, n) {
-                    if inside && !stroke[j] && owner[j] != NONE && !touched.contains(&owner[j]) {
-                        touched.push(owner[j]);
+                    let o = s.owner[if inside { j } else { i }];
+                    if inside && !stroke[j] && o != NONE && !touched.contains(&o) {
+                        touched.push(o);
                     }
                 }
             }
+            touched.sort_unstable();
             touches.push(touched);
         },
     );
-    let mut id = vec![NONE; surfs.len()];
-    let mut merged: Vec<Surf> = Vec::new();
-    for s in 0..surfs.len() as u32 {
-        let r = find(&mut parent, s) as usize;
-        if id[r] == NONE {
-            id[r] = merged.len() as u32;
-            merged.push(Surf::default());
-        }
-        id[s as usize] = id[r];
-        merged[id[r] as usize].add(&surfs[s as usize]);
-    }
-    let surfs = merged;
-    for o in owner.iter_mut().filter(|o| **o != NONE) {
-        *o = id[*o as usize];
-    }
-    let line_host = line_host
+    let line_host = s
+        .line_pieces
         .iter()
         .map(|of| {
-            let host = |k: &usize| match pieces[*k].1 {
+            let host = |k: &usize| match s.hosts[*k] {
                 NONE => NONE,
                 s => id[s as usize],
             };
@@ -707,78 +950,33 @@ pub(crate) fn classify(
             }
         })
         .collect();
-    for t in &mut touches {
-        let mut merged: Vec<u32> = t.iter().map(|&s| id[s as usize]).collect();
-        merged.sort_unstable();
-        merged.dedup();
-        *t = merged;
-    }
     let mut adjacent: Vec<Vec<u32>> = vec![Vec::new(); surfs.len()];
-    for (a, b) in pairs {
+    for &(a, b) in &s.pairs {
         let (a, b) = (id[a as usize], id[b as usize]);
         if a != b && !adjacent[a as usize].contains(&b) {
             adjacent[a as usize].push(b);
             adjacent[b as usize].push(a);
         }
     }
-
-    let surface: Vec<u8> = kind.iter().map(|&k| u8::from(k == Kind::Surface)).collect();
-    let beside = dilate(&surface, w, h, thin);
-    let ink: Vec<bool> = (0..n)
-        .map(|i| {
-            let (x, y) = (i % w, i / w);
-            let local = [0, 1, 2].map(|q| paper[q][i] as f64);
-            let fits =
-                |j: usize| surface[j] == 0 || dist(colour(lab, j), local) <= p.ink_step / 2.0;
-            kind[i] == Kind::Content
-                && (beside[i] == 0
-                    || (y.saturating_sub(thin)..=(y + thin).min(h - 1)).all(|y| {
-                        (x.saturating_sub(thin)..=(x + thin).min(w - 1)).all(|x| fits(y * w + x))
-                    }))
-        })
-        .collect();
-
-    let (mut inked, mut other) = (vec![0usize; surfs.len()], vec![0usize; surfs.len()]);
-    for i in (0..n).filter(|&i| kind[i] == Kind::Surface) {
-        let s = owner[i] as usize;
-        for (inside, j) in neighbours(i, w, n) {
-            if inside && kind[j] != Kind::Surface {
-                if ink[j] && owner[j] as usize == s {
-                    inked[s] += 1;
-                } else {
-                    other[s] += 1;
-                }
-            }
-        }
-    }
-    let conf = surfs
+    let surface: Vec<u8> = s
+        .kind
         .iter()
-        .enumerate()
-        .map(|(k, s)| {
-            let whole = (s.area + s.content) as f64;
-            let open = (s.area as f64 / whole / p.open).min(1.0);
-            let texture = open.min(s.texture / s.area as f64);
-            let share = s.marks as f64 / whole;
-            let content = smoothstep(share / p.content_min);
-            let contacts = inked[k] + other[k];
-            let enclosed = if contacts == 0 {
-                1.0
-            } else {
-                inked[k] as f64 / contacts as f64
-            };
-            texture.min(content).min(enclosed)
-        })
+        .map(|&k| u8::from(k == Kind::Surface))
+        .collect();
+    let beside = dilate(&surface, w, h, g.thin);
+    let ink = (0..n)
+        .map(|i| s.kind[i] == Kind::Content && (beside[i] == 0 || s.on_one_paper(g, p, i)))
         .collect();
     Classes {
-        kind,
-        owner,
-        conf,
+        kind: s.kind,
+        owner: s.owner,
+        surfs,
         paper: own_paper,
         ink,
         adjacent,
         piece: piece_of,
         touches,
-        line,
+        line: s.line,
         line_host,
     }
 }
@@ -990,6 +1188,29 @@ fn surface_out(
 pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: Rules) -> Output {
     let c = confidence(p, cache.img, &ConfidenceParams::default());
     smart_with(p, ctx, cache, layer, rules, &c)
+}
+
+/// The output when no surface is inverted; `photo` is the share of the image
+/// that is photo.
+pub(crate) fn dim_whole(p: &Planes, ctx: &Context, photo: f64) -> Output {
+    let (light_share, level) = white_level(p, ctx, None);
+    let white_y = srgb_to_linear(level);
+    let opt = DimOpts {
+        weight: None,
+        fixed_sum: None,
+        white_y,
+        channel_cap: true,
+        whole_highlight: true,
+    };
+    let mut out = dim_output(p, &text_invert_context(ctx, white_y), opt);
+    out.note = Some(Note::Smart {
+        surfaces: 0,
+        inverted: 0.0,
+        photo,
+        light_share,
+        level,
+    });
+    out
 }
 
 /// [`smart`] on the confidence map `c` of the image.
