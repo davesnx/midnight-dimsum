@@ -209,7 +209,7 @@ fn candidates(img: Rgba<'_>, label: &[u32]) -> Vec<u8> {
 /// sRGB). Where the colour of the pixel goes on to one side, that neighbour is
 /// the side: the pale fill under a line is also a mix of the line and white.
 /// Any other side is [`flat`].
-pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32]) -> Planes {
+pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32], joint: bool) -> Planes {
     let (w, n) = (out.width as usize, label.len());
     let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
     let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.data()[4 * i + q] as usize]);
@@ -235,6 +235,9 @@ pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32]) -> Pl
                 continue;
             }
             let f = (0..3).map(|q| (v[q] - va[q]) * step[q]).sum::<f64>() / wide;
+            if joint && !(f <= 0.5 && label[a] == label[i] || f >= 0.5 && label[b] == label[i]) {
+                continue;
+            }
             let fits = (0..3)
                 .all(|q| (v[q] - va[q] - f * step[q]).abs() <= NOISE + TOLERANCE * wide.sqrt());
             if !(0.0..=1.0).contains(&f) || !fits {
