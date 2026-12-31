@@ -290,8 +290,9 @@ pub(crate) fn sure(
 
 /// Whether inverting the `possible` surfaces of `c`, all or some of them,
 /// makes each pixel that takes part in the comparison with the dim brighter
-/// than any dim leaves it. Then the first round of [`invert_surfaces`] drops
-/// them all, and nothing is inverted.
+/// than any dim leaves it. The smooth core of a surface always takes part,
+/// so the first round of [`invert_surfaces`] then drops them all, and
+/// nothing is inverted.
 pub(crate) fn only_brightens(
     img: Rgba<'_>,
     ctx: &Context,
@@ -2382,4 +2383,58 @@ fn over_white(mut p: Planes) -> Planes {
         p.a[i] = 1.0;
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The surface that `surrounding` gives the pixel `(x, y)` of `rows`, and
+    /// the pixels it is met through. Letters are surfaces, dots content on
+    /// `c`.
+    fn around(rows: &[&str], (x, y): (usize, usize), reach: usize) -> (char, Vec<u32>) {
+        let (w, cells) = (rows[0].len(), rows.concat().into_bytes());
+        let each = |c: &u8| match c {
+            b'.' => (Kind::Content, 2, 0.2),
+            _ => (
+                Kind::Surface,
+                u32::from(c - b'a'),
+                0.9 - 0.1 * f32::from(c - b'a'),
+            ),
+        };
+        let kind: Vec<Kind> = cells.iter().map(|c| each(c).0).collect();
+        let mut owner: Vec<u32> = cells.iter().map(|c| each(c).1).collect();
+        let grey = vec![0.0; cells.len()];
+        let lab = Lab {
+            l: cells.iter().map(|c| each(c).2).collect(),
+            a: grey.clone(),
+            b: grey,
+        };
+        let mut met = Vec::new();
+        surrounding(
+            &lab,
+            &kind,
+            &mut owner,
+            w,
+            SMOOTH,
+            reach,
+            |i, _, through| {
+                if i == y * w + x {
+                    met = through.to_vec();
+                }
+            },
+        );
+        (char::from(b'a' + owner[y * w + x] as u8), met)
+    }
+
+    #[test]
+    fn content_is_on_the_surface_met_most_often_within_reach() {
+        assert_eq!(around(&["a..."], (3, 0), 3), ('a', vec![0]));
+        assert_eq!(around(&["a..."], (3, 0), 2), ('c', vec![]));
+        assert_eq!(
+            around(&["b..a", "....", ".a.."], (1, 0), 2),
+            ('a', vec![3, 9])
+        );
+        assert_eq!(around(&["b.", ".a"], (0, 1), 2), ('a', vec![3]));
+    }
 }

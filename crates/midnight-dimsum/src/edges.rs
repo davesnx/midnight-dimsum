@@ -494,4 +494,24 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn sides_far_apart_are_found_across_small_steps_and_words() {
+        let ramp = [0, 0, 6, 12, 18, 23, 23];
+        let edge = [0, 0, 0, 0, 5, 28, 28];
+        let w = 130;
+        for (row, s, t) in [(ramp, 2, 2), (edge, 1, 2)] {
+            for x in [3, 63, 64] {
+                let grey: Vec<u8> = (0..w).map(|i| row[(i + 3).max(x).min(x + 6) - x]).collect();
+                let data: Vec<u8> = grey.iter().flat_map(|&v| [v, v, v, 255]).collect();
+                let img = Rgba::new(w as u32, 1, &data).expect("rgba");
+                let mut near = Bits::new(w, 1);
+                near.fill(0, x, x + 1);
+                let steps = Steps::new(img, &near, |i, j| grey[i] == grey[j]);
+                let ends = &steps.ends(x / 64, 0, near.row(0)[x / 64])[0];
+                let both = ends.before[s - 1] & ends.after[t - 1];
+                assert!(both >> (x % 64) & 1 == 1, "{row:?} at {x}");
+            }
+        }
+    }
 }

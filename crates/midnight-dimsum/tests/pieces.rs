@@ -2,9 +2,14 @@
 //! API.
 
 use midnight_dimsum::color::{DECODE, luminance};
-use midnight_dimsum::image::{Planes, decode};
-use midnight_dimsum::pieces::confidence;
-use midnight_dimsum::smart::Kind;
+use midnight_dimsum::context::Context;
+use midnight_dimsum::elevation::Rules;
+use midnight_dimsum::image::{Planes, decode, encode};
+use midnight_dimsum::mask::{Lab, lab_planes};
+use midnight_dimsum::metrics::metrics;
+use midnight_dimsum::pieces::{confidence, v0010};
+use midnight_dimsum::smart::{Kind, Layer, smart_with};
+use midnight_dimsum::transforms::{Cache, Inverted, run};
 use midnight_dimsum::{Job, Note, Rgba, Scratch, Settings, Transform};
 
 struct Img {
@@ -818,4 +823,106 @@ fn a_caption_on_uneven_paper_is_dimmed_with_it() {
         0.0,
         "letters on a line as pictures"
     );
+}
+
+/// What `f` makes of the planes of `input`.
+fn on_planes<T>(input: &Img, f: impl FnOnce(&Planes, Cache<'_>) -> T) -> T {
+    let img = Rgba::new(input.w, input.h, &input.data).expect("rgba");
+    let (mut p, mut lab) = (Planes::default(), Lab::default());
+    decode(img, &mut p);
+    lab_planes(&p, &mut lab);
+    let cache = Cache {
+        img,
+        lab: &lab,
+        region: None,
+        inverted: &Inverted::default(),
+    };
+    f(&p, cache)
+}
+
+#[test]
+fn a_page_dimmed_from_its_bytes_equals_one_dimmed_on_planes() {
+    let input = Img::new(64, 48, |x, y| {
+        if x % 7 < 2 && y % 12 < 6 {
+            [30; 3]
+        } else {
+            [250; 3]
+        }
+    });
+    let img = Rgba::new(input.w, input.h, &input.data).expect("rgba");
+    let settings = Settings::default();
+    let ctx = Context::new(&settings);
+    for t in [
+        Transform::V0010,
+        Transform::V0011,
+        Transform::V0012,
+        Transform::V0013,
+    ] {
+        let (want, scores) = on_planes(&input, |p, cache| {
+            let o = run(t, p, &ctx, Some(cache));
+            let scores = metrics(&o.planes, cache.lab, &ctx, 0.5);
+            (o, scores)
+        });
+        let mut bytes = vec![0; input.data.len()];
+        encode(&want.planes, &mut bytes);
+        let (mut scratch, mut out) = (Scratch::new(), vec![0; input.data.len()]);
+        let mut job = Job::new(img, &settings, &mut scratch);
+        let got = job.dim(t, &mut out).expect("dim");
+        assert!(
+            matches!(got.note, Some(Note::Smart { surfaces: 0, .. })),
+            "{t:?}"
+        );
+        assert!(out == bytes, "{t:?}");
+        assert_eq!(
+            (got.cap, got.gain, got.note),
+            (want.cap, want.gain, want.note),
+            "{t:?}"
+        );
+        assert_eq!(job.metrics(0.5), scores, "{t:?}");
+    }
+}
+
+#[test]
+fn a_surface_skipped_for_its_colours_is_one_that_stays_dimmed() {
+    let picture = photo(40, 80, 5);
+    let settings = Settings::default();
+    let faint = Settings {
+        dark_max: 0.01,
+        k: 0.0,
+        ..settings
+    };
+    let unknown = Settings {
+        dark_max: f64::NAN,
+        ..settings
+    };
+    for (settings, dots, paper, ink) in [
+        (settings, 0, 200, 0),
+        (settings, 0, 60, 0),
+        (unknown, 0, 130, 0),
+        (faint, 220, 220, 0),
+    ] {
+        let input = Img::new(960, 80, |x, y| {
+            if x < 40 {
+                picture[(y * 40 + x) as usize]
+            } else if (120..840).contains(&x) && x % 24 < 4 && (40..56).contains(&y) {
+                [ink; 3]
+            } else if x % 2 == 0 && y % 2 == 0 {
+                [dots; 3]
+            } else {
+                [paper; 3]
+            }
+        });
+        let ctx = Context::new(&settings);
+        let (got, want) = on_planes(&input, |p, cache| {
+            let c = confidence(p, cache.img);
+            let want = smart_with(p, &ctx, cache, Layer::Oklab, Rules::OFF, &c);
+            (v0010(p, &ctx, cache), want)
+        });
+        let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(got.note, want.note, "{dots} {paper} {ink}");
+        assert!(
+            bits(&got.planes.r) == bits(&want.planes.r),
+            "{dots} {paper} {ink}"
+        );
+    }
 }
