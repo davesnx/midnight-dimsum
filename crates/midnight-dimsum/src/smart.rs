@@ -834,23 +834,29 @@ fn pieces(g: &Ground, p: &ConfidenceParams, refine: bool, lines: bool) -> Pieces
 impl Pieces {
     /// Gives each content pixel to the surface around it ([`surrounding`])
     /// and makes one of the surfaces that are one. Returns those, and the
-    /// new id of each surface of `g`. `near` takes a pixel's colour there.
+    /// new id of each surface of `g`. `near` takes each content pixel and the
+    /// surface pixels whose mean is its surface's colour there.
     fn join(
         &mut self,
         g: &Ground,
         p: &ConfidenceParams,
-        mut near: impl FnMut(usize, [f32; 3]),
+        mut near: impl FnMut(usize, &[u32]),
     ) -> (Vec<Surf>, Vec<u32>) {
         let mut surfs = g.surfs.clone();
         let (kind, reach) = (&self.kind, 3 * g.thin);
-        for (i, o, local) in surrounding(&g.lab, kind, &self.owner, g.w, g.h, p.smooth, reach) {
-            self.owner[i] = o;
-            if let Some(local) = local {
-                near(i, local);
-            }
-            surfs[o as usize].content += 1;
-            surfs[o as usize].marks += usize::from(self.marks[i] == 2);
-        }
+        surrounding(
+            &g.lab,
+            kind,
+            &mut self.owner,
+            g.w,
+            p.smooth,
+            reach,
+            |i, o, through| {
+                near(i, through);
+                surfs[o as usize].content += 1;
+                surfs[o as usize].marks += usize::from(self.marks[i] == 2);
+            },
+        );
         let mut id = vec![NONE; surfs.len()];
         let mut joined: Vec<Surf> = Vec::new();
         for s in 0..surfs.len() as u32 {
@@ -970,8 +976,13 @@ pub(crate) fn classify(
         }
     }
     let mut own_paper = s.paper.clone();
-    let (surfs, id) = s.join(g, p, |i, local| {
-        (0..3).for_each(|k| own_paper[k][i] = local[k]);
+    let (surfs, id) = s.join(g, p, |i, near| {
+        for (own, lab) in own_paper.iter_mut().zip([&lab.l, &lab.a, &lab.b]) {
+            if !near.is_empty() {
+                let sum: f64 = near.iter().map(|&j| lab[j as usize] as f64).sum();
+                own[i] = (sum / near.len() as f64) as f32;
+            }
+        }
     });
     let stroke: Vec<bool> = (0..n)
         .map(|i| {
@@ -1047,98 +1058,70 @@ pub(crate) fn classify(
     }
 }
 
-/// Per content pixel (whose `owner` is its piece's host), the surface that
-/// surrounds it and that surface's colour there. Each surface first takes
-/// the content pixels of its own colour (within `2 * smooth` of the surface
-/// pixel they grow from): the fill around a label inside a bar. Any other
-/// content pixel belongs to the surface met most often looking left, right,
-/// up and down within `reach` (the nearest on a tie; its host when none is
-/// met).
+/// Gives each content pixel (whose `owner` is its piece's host) to the
+/// surface that surrounds it. Each surface first takes the content pixels of
+/// its own colour (within `2 * smooth` of the surface pixel they grow from):
+/// the fill around a label inside a bar. Any other content pixel belongs to
+/// the surface met most often looking left, right, up and down within `reach`
+/// (the nearest on a tie; its host when none is met). `found` takes each
+/// content pixel, its surface and the pixels of that surface it was met
+/// through, whose mean is the surface's colour there.
 fn surrounding(
     lab: &Lab,
     kind: &[Kind],
-    owner: &[u32],
+    owner: &mut [u32],
     w: usize,
-    h: usize,
     smooth: f64,
     reach: usize,
-) -> Vec<(usize, u32, Option<[f32; 3]>)> {
-    let n = w * h;
-    let mut grown = vec![NONE; n];
+    mut found: impl FnMut(usize, u32, &[u32]),
+) {
+    let n = owner.len();
     let mut seed = vec![NONE; n];
     let mut queue = std::collections::VecDeque::new();
     for i in (0..n).filter(|&i| kind[i] == Kind::Surface) {
-        grown[i] = owner[i];
         seed[i] = i as u32;
         let mut beside = neighbours(i, w, n).into_iter();
         if beside.any(|(inside, j)| inside && kind[j] == Kind::Content) {
             queue.push_back(i);
         }
     }
-    let of_seed = |seed: &[u32], i: usize| colour(lab, seed[i] as usize);
     while let Some(i) = queue.pop_front() {
+        let from = colour(lab, seed[i] as usize);
         for (inside, j) in neighbours(i, w, n) {
             if inside
                 && kind[j] == Kind::Content
-                && grown[j] == NONE
-                && dist(colour(lab, j), of_seed(&seed, i)) <= 2.0 * smooth
+                && seed[j] == NONE
+                && dist(colour(lab, j), from) <= 2.0 * smooth
             {
-                grown[j] = grown[i];
                 seed[j] = seed[i];
                 queue.push_back(j);
             }
         }
     }
-    let mut near = vec![[NONE; 4]; n];
-    let mut see = |i: usize, side: usize, last: &mut u32| {
-        near[i][side] = *last;
-        if grown[i] != NONE {
-            *last = i as u32;
+    for i in (0..n).filter(|&i| kind[i] == Kind::Content) {
+        if seed[i] != NONE {
+            owner[i] = owner[seed[i] as usize];
+            found(i, owner[i], &[seed[i]]);
+            continue;
         }
-    };
-    let (mut above, mut below) = (vec![NONE; w], vec![NONE; w]);
-    for y in 0..h {
-        let row = y * w..(y + 1) * w;
-        let (mut left, mut right) = (NONE, NONE);
-        row.clone().for_each(|i| see(i, 0, &mut left));
-        row.clone().rev().for_each(|i| see(i, 1, &mut right));
-        row.zip(&mut above).for_each(|(i, last)| see(i, 2, last));
-    }
-    for y in (0..h).rev() {
-        let row = y * w..(y + 1) * w;
-        row.zip(&mut below).for_each(|(i, last)| see(i, 3, last));
-    }
-    let grown = &grown;
-    let span = |i: usize, j: usize| {
-        if i.abs_diff(j) < w {
-            i.abs_diff(j)
-        } else {
-            i.abs_diff(j) / w
+        let (x, y, step) = (i % w, i / w, w as isize);
+        let rays = [(x, -1), (w - 1 - x, 1), (y, -step), ((n - 1 - i) / w, step)];
+        let met = rays.map(|(room, step)| {
+            let at = |far: usize| i.wrapping_add_signed(step * far as isize);
+            let far = (1..=room.min(reach)).find(|&far| seed[at(far)] != NONE)?;
+            Some((owner[seed[at(far)] as usize], far, at(far)))
+        });
+        let hits = || met.iter().flatten();
+        let same = |o: u32| hits().filter(move |hit| hit.0 == o);
+        let best = hits().max_by_key(|&&(o, far, j)| (same(o).count(), std::cmp::Reverse(far), j));
+        let mut through = [NONE; 4];
+        if let Some(&(o, ..)) = best {
+            owner[i] = o;
+            (through.iter_mut().zip(same(o))).for_each(|(to, hit)| *to = seed[hit.2]);
         }
-    };
-    (0..n)
-        .filter(|&i| kind[i] == Kind::Content)
-        .map(|i| {
-            if grown[i] != NONE {
-                return (i, grown[i], Some(of_seed(&seed, i).map(|v| v as f32)));
-            }
-            let hits = || {
-                let met = near[i].into_iter().filter(|&j| j != NONE);
-                met.map(|j| j as usize).filter(|&j| span(i, j) <= reach)
-            };
-            let same = |o: u32| hits().filter(move |&k| grown[k] == o);
-            let best = hits()
-                .map(|j| (same(grown[j]).count(), std::cmp::Reverse(span(i, j)), j))
-                .max();
-            let Some((count, _, j)) = best else {
-                return (i, owner[i], None);
-            };
-            let o = grown[j];
-            let local = [0, 1, 2]
-                .map(|q| same(o).map(|k| of_seed(&seed, k)[q]).sum::<f64>() / count as f64);
-            (i, o, Some(local.map(|v| v as f32)))
-        })
-        .collect()
+        let count = through.iter().filter(|&&j| j != NONE).count();
+        found(i, owner[i], &through[..count]);
+    }
 }
 
 /// Layer 2: one pixel (toe OKLab) of an inverted surface, as linear RGB.
@@ -2097,14 +2080,18 @@ fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) ->
     let off = |i: usize, k: usize| dist(colour(lab, i), paper_at(c, k));
     let mut from = cell.to_vec();
     let mut run = vec![usize::MAX; n];
-    let mut queue = std::collections::VecDeque::new();
     for i in 0..n {
         let k = cell[i];
         if label[i] != NONE && c.kind[k] == Kind::Surface && off(i, k) <= 2.0 * SMOOTH {
             run[i] = 0;
-            queue.push_back((i, k, 0));
         }
     }
+    let open = |(inside, j): (bool, usize)| inside && label[j] != NONE && run[j] != 0;
+    let mut queue: std::collections::VecDeque<_> = (0..n)
+        .filter(|&i| run[i] == 0 && neighbours(i, w, n).into_iter().any(open))
+        .map(|i| (i, cell[i], 0))
+        .collect();
+    let mut claimed = Vec::new();
     while let Some((i, k, steps)) = queue.pop_front() {
         if steps > run[i] {
             continue;
@@ -2122,22 +2109,29 @@ fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) ->
             queue.push_back((j, k, steps));
             let own = off(j, cell[j]);
             if own > INK_STEP / 2.0 || steps == 0 && own > 2.0 * SMOOTH {
+                if from[j] == cell[j] {
+                    claimed.push(j);
+                }
                 from[j] = k;
             }
         }
     }
-    let claimed = from.clone();
+    if claimed.is_empty() {
+        return from;
+    }
+    claimed.sort_unstable();
     let thick = thickness(c, w);
     let mut of = vec![NONE; n];
     let mut sizes: Vec<usize> = Vec::new();
     let mut seen = vec![false; n];
-    for i in 0..n {
-        if seen[i] || claimed[i] == cell[i] {
+    let mut returned = Vec::new();
+    for i in claimed {
+        if seen[i] {
             continue;
         }
-        let k = claimed[i];
+        let k = from[i];
         let part = |j: usize| {
-            claimed[j] != cell[j] && dist(paper_at(c, claimed[j]), paper_at(c, k)) <= INK_STEP / 2.0
+            from[j] != cell[j] && dist(paper_at(c, from[j]), paper_at(c, k)) <= INK_STEP / 2.0
         };
         let mut piece = vec![i];
         seen[i] = true;
@@ -2193,9 +2187,10 @@ fn papers(c: &Confidence, label: &[u32], cell: &[usize], lab: &Lab, w: usize) ->
         }
         let between = sides.iter().any(|&s| s != sides[0]);
         if !between || 2 * sides.len() <= outline - contact {
-            piece.into_iter().for_each(|j| from[j] = cell[j]);
+            returned.extend(piece);
         }
     }
+    returned.into_iter().for_each(|j| from[j] = cell[j]);
     from
 }
 
