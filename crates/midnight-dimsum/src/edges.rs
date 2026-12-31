@@ -12,7 +12,7 @@ use crate::context::Context;
 use crate::elevation::Rules;
 use crate::image::{Planes, Rgba};
 use crate::mask::{Lab, neighbours};
-use crate::pieces::treat;
+use crate::pieces::{Treatment, treat};
 use crate::smart::{INK_STEP, SMOOTH, colour, dist};
 use crate::transforms::{Cache, Output};
 
@@ -36,11 +36,7 @@ const NOISE: f64 = 0.01;
 
 /// The `v0012` transform.
 pub fn v0012(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    let rules = Rules {
-        two_sided: true,
-        ..Rules::OFF
-    };
-    treat(p, ctx, cache, rules, true)
+    treat(p, cache, &Treatment::v0012(ctx))
 }
 
 /// White level of an image that is (almost) all light under `v0013`, as a
@@ -52,15 +48,27 @@ const WHITE_MOSTLY: f64 = 0.3;
 /// dimmed whole (`Rules::joint`), and light images are dimmed further
 /// ([`WHITE_MOSTLY`]).
 pub fn v0013(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    let rules = Rules {
-        two_sided: true,
-        joint: true,
-        ..Rules::OFF
-    };
-    let mut ctx = *ctx;
-    ctx.settings.white_mostly = WHITE_MOSTLY;
-    ctx.max_mean = ctx.max_mean.min(srgb_to_linear(WHITE_MOSTLY));
-    treat(p, &ctx, cache, rules, true)
+    treat(p, cache, &Treatment::v0013(ctx))
+}
+
+impl Treatment {
+    pub(crate) fn v0012(ctx: &Context) -> Treatment {
+        Treatment {
+            rules: Rules {
+                two_sided: true,
+                ..Rules::OFF
+            },
+            ..Treatment::v0011(ctx)
+        }
+    }
+
+    pub(crate) fn v0013(ctx: &Context) -> Treatment {
+        let mut t = Treatment::v0012(ctx);
+        t.rules.joint = true;
+        t.ctx.settings.white_mostly = WHITE_MOSTLY;
+        t.ctx.max_mean = t.ctx.max_mean.min(srgb_to_linear(WHITE_MOSTLY));
+        t
+    }
 }
 
 fn same(lab: &Lab, i: usize, j: usize) -> bool {

@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use crate::elevation::Rules;
 use crate::mask::{Lab, Region, RegionStats};
+use crate::pieces::Treatment;
 use crate::smart::{Layer, smart};
 use crate::soft_white::{SoftWhiteParams, soft_white};
 
@@ -176,6 +177,17 @@ impl Transform {
                 | Transform::Rolloff
                 | Transform::Grey
         )
+    }
+
+    /// How `v0010` to `v0013` treat an image.
+    pub(crate) fn treatment(self, ctx: &Context) -> Option<Treatment> {
+        match self {
+            Transform::V0010 => Some(Treatment::v0010(ctx)),
+            Transform::V0011 => Some(Treatment::v0011(ctx)),
+            Transform::V0012 => Some(Treatment::v0012(ctx)),
+            Transform::V0013 => Some(Treatment::v0013(ctx)),
+            _ => None,
+        }
     }
 }
 

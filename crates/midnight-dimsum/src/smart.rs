@@ -219,7 +219,7 @@ pub struct Confidence {
 /// size and at [`SCALE`] of it; a pixel's confidence is its surface's, or 0
 /// where the two sizes disagree on inverting it.
 pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confidence {
-    let g = Ground::of(p, img, params);
+    let g = Ground::of(img, || p.clone(), params);
     let c = classify(&g, params, None, false);
     let conf = confidences(
         &c.kind,
@@ -230,7 +230,7 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
         f64::NEG_INFINITY,
         |j| c.ink[j],
     );
-    let sure = sure_smaller(p, img, &g, params);
+    let sure = sure_smaller(img, &g, params);
     let conf = c
         .owner
         .iter()
@@ -244,10 +244,10 @@ pub fn confidence(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Confi
 }
 
 /// Per pixel of `g`, whether its surface is sure at [`SCALE`] of that size.
-fn sure_smaller(p: &Planes, img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Vec<bool> {
+fn sure_smaller(img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Vec<bool> {
     let scaled = |v: usize| ((v as f64 * params.scale).round() as u32).max(1);
     let thin = ((params.thin as f64 * params.scale).round() as usize).max(1);
-    let small = over_white(p, img, Some((scaled(g.w), scaled(g.h))));
+    let small = shrunk(img, scaled(g.w), scaled(g.h));
     let small = Ground::new(&small, thin, params);
     if !small.hopeful() {
         return vec![false; g.w * g.h];
@@ -271,11 +271,11 @@ pub(crate) struct Sure {
 /// [`decide`] on [`confidence`], without what only later stages need. The
 /// smaller size is left out when no surface of `g` is sure: it makes none
 /// sure.
-pub(crate) fn sure(p: &Planes, img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Sure {
+pub(crate) fn sure(img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Sure {
     let (owner, conf) = judge(g, params);
     let mut count = vec![(0usize, 0usize); conf.len()];
     if conf.iter().any(|&a| a > INVERT) {
-        for (&s, sure) in owner.iter().zip(sure_smaller(p, img, g, params)) {
+        for (&s, sure) in owner.iter().zip(sure_smaller(img, g, params)) {
             if s != NONE {
                 let (all, agreed) = &mut count[s as usize];
                 *all += 1;
@@ -460,9 +460,17 @@ pub(crate) struct Ground {
 }
 
 impl Ground {
-    /// The image (`p`, from `img`) over white at the mask size.
-    pub(crate) fn of(p: &Planes, img: Rgba<'_>, params: &ConfidenceParams) -> Ground {
-        let small = over_white(p, img, mask_size(p.width, p.height));
+    /// The image over white at the mask size. Only an image that is no larger
+    /// than that needs its `planes`.
+    pub(crate) fn of(
+        img: Rgba<'_>,
+        planes: impl FnOnce() -> Planes,
+        params: &ConfidenceParams,
+    ) -> Ground {
+        let small = match mask_size(img.width(), img.height()) {
+            Some((w, h)) => shrunk(img, w, h),
+            None => over_white(planes()),
+        };
         Ground::new(&small, params.thin, params)
     }
 
@@ -878,11 +886,14 @@ fn judge(g: &Ground, p: &ConfidenceParams) -> (Vec<u32>, Vec<f64>) {
     (s.owner, conf)
 }
 
-/// Share of the image that is photo to [`classify`] with `before`.
-pub(crate) fn photo_share(g: &Ground, p: &ConfidenceParams, lines: bool) -> f64 {
-    let kind = pieces(g, p, true, lines).kind;
-    let photo = kind.iter().filter(|&&k| k == Kind::Photo).count();
-    photo as f64 / kind.len() as f64
+/// The share of the image that is photo.
+pub(crate) fn photo_share(kind: &[Kind]) -> f64 {
+    kind.iter().filter(|&&k| k == Kind::Photo).count() as f64 / kind.len() as f64
+}
+
+/// The kinds that [`classify`] gives with `before`. They do not depend on it.
+pub(crate) fn kinds(g: &Ground, p: &ConfidenceParams, lines: bool) -> Vec<Kind> {
+    pieces(g, p, true, lines).kind
 }
 
 /// Layer 1 at the size of `g`: its pieces ([`pieces`]) and the strokes in
@@ -1191,14 +1202,10 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     smart_with(p, ctx, cache, layer, rules, &c)
 }
 
-/// The output when no surface is inverted, from the result of [`white_level`]
-/// and the share of the image that is photo.
-pub(crate) fn dim_whole(
-    p: &Planes,
-    ctx: &Context,
-    (light_share, level): (f64, f64),
-    photo: f64,
-) -> Output {
+/// The output when no surface is inverted; `photo` is the share of the image
+/// that is photo.
+pub(crate) fn dim_whole(p: &Planes, ctx: &Context, photo: f64) -> Output {
+    let (light_share, level) = white_level(p, ctx, None);
     let white_y = srgb_to_linear(level);
     let opt = DimOpts {
         weight: None,
@@ -1227,6 +1234,19 @@ pub fn smart_with(
     rules: Rules,
     c: &Confidence,
 ) -> Output {
+    invert_surfaces(p, ctx, cache, layer, rules, c)
+        .unwrap_or_else(|| dim_whole(p, ctx, photo_share(&c.kind)))
+}
+
+/// [`smart_with`], or `None` when no surface is inverted in the end.
+pub(crate) fn invert_surfaces(
+    p: &Planes,
+    ctx: &Context,
+    cache: Cache<'_>,
+    layer: Layer,
+    rules: Rules,
+    c: &Confidence,
+) -> Option<Output> {
     let (light_share, level) = white_level(p, ctx, None);
     let white_y = srgb_to_linear(level);
     let ctx3 = text_invert_context(ctx, white_y);
@@ -1266,10 +1286,9 @@ pub fn smart_with(
     let mut host = vec![NONE; c.surfaces];
     let mut absorbed = None;
     let mut rim = None;
-    let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count() as f64 / (sw * sh) as f64;
     loop {
         if !invert.contains(&true) {
-            return dim_whole(p, ctx, (light_share, level), photo);
+            return None;
         }
         let eff = absorbed.as_ref().unwrap_or(c);
         let (mut label, mut ink) = labels(eff, &invert, &fill, &cell, lab, w, h, rules);
@@ -1471,7 +1490,7 @@ pub fn smart_with(
         if rules.two_sided {
             blend(cache.img, lab, &mut out, &label, rules.joint);
         }
-        return Output {
+        return Some(Output {
             planes: out,
             cap: Some(white_y),
             gain: Some(r.gain),
@@ -1479,11 +1498,11 @@ pub fn smart_with(
             note: Some(Note::Smart {
                 surfaces: invert.iter().filter(|&&v| v).count(),
                 inverted: share / n as f64,
-                photo,
+                photo: photo_share(&c.kind),
                 light_share,
                 level,
             }),
-        };
+        });
     }
 }
 
@@ -2297,23 +2316,21 @@ fn plain(shape: &[usize], w: usize, thick: usize) -> bool {
     solid && widest >= thick && rest == shape.len()
 }
 
-/// `p` at `size` (its own size when `None`), composited over white (the
-/// page it was made for).
-pub(crate) fn over_white(p: &Planes, img: Rgba<'_>, size: Option<(u32, u32)>) -> Planes {
-    let mut small = match size {
-        Some((sw, sh)) => {
-            let mut s = Planes::default();
-            shrink(img, sw, sh, &mut s);
-            s
-        }
-        None => p.clone(),
-    };
-    for i in 0..small.len() {
-        let a = small.a[i];
-        small.r[i] = a * small.r[i] + 1.0 - a;
-        small.g[i] = a * small.g[i] + 1.0 - a;
-        small.b[i] = a * small.b[i] + 1.0 - a;
-        small.a[i] = 1.0;
+/// The image at `w` x `h`, [`over_white`].
+fn shrunk(img: Rgba<'_>, w: u32, h: u32) -> Planes {
+    let mut small = Planes::default();
+    shrink(img, w, h, &mut small);
+    over_white(small)
+}
+
+/// `p` composited over white (the page it was made for).
+fn over_white(mut p: Planes) -> Planes {
+    for i in 0..p.len() {
+        let a = p.a[i];
+        p.r[i] = a * p.r[i] + 1.0 - a;
+        p.g[i] = a * p.g[i] + 1.0 - a;
+        p.b[i] = a * p.b[i] + 1.0 - a;
+        p.a[i] = 1.0;
     }
-    small
+    p
 }

@@ -6,9 +6,9 @@ use crate::image::{Planes, Rgba};
 use crate::mask::{Lab, dilate, erode, neighbours};
 use crate::smart::{
     Confidence, ConfidenceParams, Ground, INK_STEP, INVERT, Kind, Layer, SMOOTH, Sure, classify,
-    colour, dim_whole, dist, photo_share, smart_with, sure,
+    colour, dim_whole, dist, invert_surfaces, kinds, photo_share, sure,
 };
-use crate::transforms::{Cache, Output, white_level};
+use crate::transforms::{Cache, Output};
 
 const NONE: u32 = u32::MAX;
 
@@ -401,8 +401,8 @@ fn near_two_colours(v: &[[f64; 3]]) -> usize {
 /// page and its pictures; they never make a new surface sure.
 pub fn confidence(p: &Planes, img: Rgba<'_>) -> Confidence {
     let params = ConfidenceParams::default();
-    let g = Ground::of(p, img, &params);
-    refined(&g, &params, &sure(p, img, &g, &params), false)
+    let g = Ground::of(img, || p.clone(), &params);
+    refined(&g, &params, &sure(img, &g, &params), false)
 }
 
 /// [`confidence`] from what `v006` inverts, with text lines (see
@@ -427,43 +427,74 @@ fn refined(g: &Ground, params: &ConfidenceParams, sure: &Sure, lines: bool) -> C
     c.with_conf(g.w, g.h, conf)
 }
 
-/// Treats the image by [`confidence`], with text lines when `lines`. An
-/// image without a sure surface is dimmed whole, and what is photo in it is
-/// all that layer 1 still has to say.
-pub(crate) fn treat(
-    p: &Planes,
-    ctx: &Context,
-    cache: Cache<'_>,
-    rules: Rules,
-    lines: bool,
-) -> Output {
-    let params = ConfidenceParams::default();
-    let g = Ground::of(p, cache.img, &params);
-    let sure = g.hopeful().then(|| sure(p, cache.img, &g, &params));
-    match sure.filter(|sure| sure.inverted.contains(&true)) {
-        Some(sure) => {
-            let c = refined(&g, &params, &sure, lines);
-            smart_with(p, ctx, cache, Layer::Oklab, rules, &c)
+/// What tells `v0010` to `v0013` apart.
+pub(crate) struct Treatment {
+    pub(crate) ctx: Context,
+    pub(crate) rules: Rules,
+    /// Whether layer 1 forms text lines ([`text_lines`]).
+    pub(crate) lines: bool,
+}
+
+impl Treatment {
+    pub(crate) fn v0010(ctx: &Context) -> Treatment {
+        Treatment {
+            ctx: *ctx,
+            rules: Rules::OFF,
+            lines: false,
         }
-        None => dim_whole(
-            p,
-            ctx,
-            white_level(p, ctx, None),
-            photo_share(&g, &params, lines),
-        ),
     }
+
+    pub(crate) fn v0011(ctx: &Context) -> Treatment {
+        Treatment {
+            lines: true,
+            ..Treatment::v0010(ctx)
+        }
+    }
+
+    /// Layer 1 of the image, or `None` when it has no sure surface, and the
+    /// share of the image that is photo. `planes` as in [`Ground::of`].
+    pub(crate) fn layer_one(
+        &self,
+        img: Rgba<'_>,
+        planes: impl FnOnce() -> Planes,
+    ) -> (Option<Confidence>, f64) {
+        let params = ConfidenceParams::default();
+        let g = Ground::of(img, planes, &params);
+        let sure = g.hopeful().then(|| sure(img, &g, &params));
+        match sure.filter(|sure| sure.inverted.contains(&true)) {
+            Some(sure) => {
+                let c = refined(&g, &params, &sure, self.lines);
+                let photo = photo_share(&c.kind);
+                (Some(c), photo)
+            }
+            None => (None, photo_share(&kinds(&g, &params, self.lines))),
+        }
+    }
+
+    /// The output by layer 1, or `None` when no surface is inverted in the
+    /// end. Without one the image is dimmed whole.
+    pub(crate) fn invert(&self, p: &Planes, cache: Cache<'_>, c: &Confidence) -> Option<Output> {
+        invert_surfaces(p, &self.ctx, cache, Layer::Oklab, self.rules, c)
+    }
+}
+
+/// Treats the image (`p`, from `cache.img`) as `t` says.
+pub(crate) fn treat(p: &Planes, cache: Cache<'_>, t: &Treatment) -> Output {
+    let (c, photo) = t.layer_one(cache.img, || p.clone());
+    c.and_then(|c| t.invert(p, cache, &c))
+        .unwrap_or_else(|| dim_whole(p, &t.ctx, photo))
 }
 
 /// The `v0010` transform: `v006` with the layer 1 of this module.
 pub fn v0010(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    treat(p, ctx, cache, Rules::OFF, false)
+    treat(p, cache, &Treatment::v0010(ctx))
 }
 
 /// The `v0011` transform: `v0010` with text lines. A picture on a line is
 /// lettering, and a line that is partly dimmed takes the label of the
 /// inverted surface that hosts its pieces ([`one_treatment`]).
 pub fn v0011(p: &Planes, ctx: &Context, cache: Cache<'_>) -> Output {
-    treat(p, ctx, cache, Rules::OFF, true)
+    treat(p, cache, &Treatment::v0011(ctx))
 }
 
 /// Gives each text line of `c` (at full size through `cell`) one treatment.
