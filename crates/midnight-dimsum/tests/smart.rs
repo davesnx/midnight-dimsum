@@ -1444,6 +1444,67 @@ fn light_borders_between_regions_of_a_map_stay_light() {
     }
 }
 
+#[test]
+fn neighbours_of_one_colour_look_alike_around_an_outline() {
+    let boxes = [
+        ([60, 90, 200], (34, 54), (43, 42), 2, false),
+        ([60, 90, 200], (33, 60), (46, 46), 3, false),
+        ([30, 150, 60], (39, 55), (73, 52), 1, true),
+    ];
+    for (fill, (x0, y0), (w, h), line, striped) in boxes {
+        let img = Img::new(200, 140, |x, y| {
+            let (dx, dy) = (x.wrapping_sub(x0), y.wrapping_sub(y0));
+            if is_text(x, y, 0, 200, 0, 48) {
+                INK
+            } else if dx >= w || dy >= h {
+                PAPER
+            } else if dx < line || dy < line || dx + line >= w || dy + line >= h {
+                INK
+            } else if striped && (dx + dy) % 15 < 5 {
+                PAPER
+            } else {
+                fill
+            }
+        });
+        let (out, _) = img.run_as(Transform::V0013);
+        for (x, y) in (1..140).flat_map(|y| (1..200).map(move |x| (x, y))) {
+            for (a, b) in [(x - 1, y), (x, y - 1)] {
+                let (got, beside) = (out.at(x, y), out.at(a, b));
+                assert!(
+                    img.at(x, y) != img.at(a, b) || apart(got, beside) <= 32,
+                    "outline of {line} px: {got:?} at {x}, {y} beside {beside:?} at {a}, {b}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_soft_edge_of_a_bar_is_no_bright_line() {
+    let (page, bar) = ([250, 240, 225], [215, 205, 190]);
+    let bars = [(40, 134), (66, 81), (92, 134)];
+    let img = Img::new(200, 140, |x, y| {
+        let here = |&&(top, len): &&(u32, u32)| y >= top && y < top + 15 && x >= 30 && x < 30 + len;
+        match bars.iter().find(here) {
+            Some(&(top, _)) if y == top => mix(bar, page, 0.6),
+            Some(_) => bar,
+            None if is_text(x, y, 0, 200, 0, 38) => INK,
+            None => page,
+        }
+    });
+    let (out, _) = img.run_as(Transform::V0013);
+    for (x, y) in bars
+        .iter()
+        .flat_map(|&(top, len)| (30..30 + len).map(move |x| (x, top)))
+    {
+        let [above, edge, below] = [y - 1, y, y + 1].map(|y| out.at(x, y));
+        assert!(
+            grey(edge) <= grey(above).max(grey(below)) + 10.0,
+            "{edge:?} between {above:?} and {below:?} at {x}, {y}"
+        );
+    }
+}
+
 fn grey_page() -> Context {
     Context::new(&Settings {
         background: Rgb8([18, 18, 18]),
