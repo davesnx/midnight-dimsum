@@ -5,8 +5,8 @@ use crate::elevation::Rules;
 use crate::image::{Planes, Rgba};
 use crate::mask::{Lab, dilate, erode, neighbours};
 use crate::smart::{
-    Confidence, ConfidenceParams, Ground, INK_STEP, INVERT, Kind, Layer, SMOOTH, Sure, classify,
-    colour, dim_whole, dist, invert_surfaces, kinds, photo_share, sure,
+    Classes, Confidence, ConfidenceParams, Ground, INK_STEP, INVERT, Kind, Layer, SMOOTH, classify,
+    colour, dim_whole, dist, invert_surfaces, judge, kinds, only_brightens, photo_share, sure,
 };
 use crate::transforms::{Cache, Output};
 
@@ -402,27 +402,39 @@ fn near_two_colours(v: &[[f64; 3]]) -> usize {
 pub fn confidence(p: &Planes, img: Rgba<'_>) -> Confidence {
     let params = ConfidenceParams::default();
     let g = Ground::of(img, || p.clone(), &params);
-    refined(&g, &params, &sure(img, &g, &params), false)
+    let (owner, conf) = judge(&g, &params);
+    let inverted = sure(img, &g, &params, &owner, &conf);
+    refined(
+        classify(&g, &params, Some(&owner), false),
+        &g,
+        &owner,
+        &inverted,
+    )
 }
 
-/// [`confidence`] from what `v006` inverts, with text lines (see
-/// [`text_lines`]) when `lines`.
-fn refined(g: &Ground, params: &ConfidenceParams, sure: &Sure, lines: bool) -> Confidence {
-    let c = classify(g, params, Some(&sure.owner), lines);
+/// Per surface of `c`, whether more than [`INVERT`] of it lies on the
+/// `inverted` surfaces of `owner`.
+fn mostly(c: &Classes, owner: &[u32], inverted: &[bool]) -> Vec<bool> {
     let mut count = vec![(0usize, 0usize); c.surfaces()];
-    for i in (0..g.w * g.h).filter(|&i| c.kind[i] == Kind::Surface) {
+    for i in (0..owner.len()).filter(|&i| c.kind[i] == Kind::Surface) {
         let (all, inv) = &mut count[c.owner[i] as usize];
         *all += 1;
-        *inv += usize::from(sure.owner[i] != NONE && sure.inverted[sure.owner[i] as usize]);
+        *inv += usize::from(owner[i] != NONE && inverted[owner[i] as usize]);
     }
+    count
+        .iter()
+        .map(|&(all, inv)| inv as f64 > INVERT * all as f64)
+        .collect()
+}
+
+/// [`confidence`] from its pieces and the surfaces (`owner`) that `v006`
+/// inverts.
+fn refined(c: Classes, g: &Ground, owner: &[u32], inverted: &[bool]) -> Confidence {
+    let sure = mostly(&c, owner, inverted);
     let conf = c
         .owner
         .iter()
-        .map(|&s| match s {
-            NONE => 0.0,
-            s if count[s as usize].1 as f64 <= INVERT * count[s as usize].0 as f64 => 0.0,
-            _ => 1.0,
-        })
+        .map(|&s| f32::from(s != NONE && sure[s as usize]))
         .collect();
     c.with_conf(g.w, g.h, conf)
 }
@@ -451,8 +463,9 @@ impl Treatment {
         }
     }
 
-    /// Layer 1 of the image, or `None` when it has no sure surface, and the
-    /// share of the image that is photo. `planes` as in [`Ground::of`].
+    /// Layer 1 of the image, or `None` when no surface is sure or inverting
+    /// them only brightens the image, and the share of the image that is
+    /// photo. `planes` as in [`Ground::of`].
     pub(crate) fn layer_one(
         &self,
         img: Rgba<'_>,
@@ -460,15 +473,25 @@ impl Treatment {
     ) -> (Option<Confidence>, f64) {
         let params = ConfidenceParams::default();
         let g = Ground::of(img, planes, &params);
-        let sure = g.hopeful().then(|| sure(img, &g, &params));
-        match sure.filter(|sure| sure.inverted.contains(&true)) {
-            Some(sure) => {
-                let c = refined(&g, &params, &sure, self.lines);
-                let photo = photo_share(&c.kind);
-                (Some(c), photo)
-            }
-            None => (None, photo_share(&kinds(&g, &params, self.lines))),
+        let (owner, conf) = if g.hopeful() {
+            judge(&g, &params)
+        } else {
+            Default::default()
+        };
+        let alone: Vec<bool> = conf.iter().map(|&a| a > INVERT).collect();
+        if !alone.contains(&true) {
+            return (None, photo_share(&kinds(&g, &params, self.lines)));
         }
+        let c = classify(&g, &params, Some(&owner), self.lines);
+        let photo = photo_share(&c.kind);
+        if only_brightens(img, &self.ctx, &g, &c, &mostly(&c, &owner, &alone)) {
+            return (None, photo);
+        }
+        let inverted = sure(img, &g, &params, &owner, &conf);
+        let layer = inverted
+            .contains(&true)
+            .then(|| refined(c, &g, &owner, &inverted));
+        (layer, photo)
     }
 
     /// The output by layer 1, or `None` when no surface is inverted in the

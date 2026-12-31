@@ -17,8 +17,8 @@ use std::cell::Cell;
 
 use crate::bits::Bits;
 use crate::color::{
-    ENCODED, Gamut, Memo, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped,
-    smoothstep, srgb_to_linear, toe_inv,
+    DECODE, ENCODED, Gamut, Memo, clamp01, linear_to_lab, linear_to_srgb, oklab_to_linear,
+    oklab_to_linear_clipped, smoothstep, srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
 use crate::contrast_invert::Inverter;
@@ -31,8 +31,8 @@ use crate::pieces::{
 };
 use crate::surfaces::nearest;
 use crate::transforms::{
-    Cache, DimOpts, DimScratch, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE, dim,
-    dim_output, keep_weight, text_invert_context, white_level,
+    Cache, DimOpts, DimScratch, Exposure, NEUTRAL, Note, Output, UNMIX_RADIUS, UNMIX_TOLERANCE,
+    dim, dim_output, keep_weight, text_invert_context, white_level,
 };
 
 /// Largest OKLab step (central difference) and second difference between
@@ -260,19 +260,16 @@ fn sure_smaller(img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Vec<boo
     nearest(&sure, small.w, small.h, g.w, g.h)
 }
 
-/// What layers 1 and 3 of `v006` invert.
-pub(crate) struct Sure {
-    /// See [`Confidence::owner`].
-    pub(crate) owner: Vec<u32>,
-    /// Per surface.
-    pub(crate) inverted: Vec<bool>,
-}
-
-/// [`decide`] on [`confidence`], without what only later stages need. The
-/// smaller size is left out when no surface of `g` is sure: it makes none
-/// sure.
-pub(crate) fn sure(img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Sure {
-    let (owner, conf) = judge(g, params);
+/// Per surface of [`judge`] (`owner`, `conf`), whether layers 1 and 3 of
+/// `v006` invert it: [`decide`] on [`confidence`]. The smaller size is left
+/// out when no surface of `g` is sure: it makes none sure.
+pub(crate) fn sure(
+    img: Rgba<'_>,
+    g: &Ground,
+    params: &ConfidenceParams,
+    owner: &[u32],
+    conf: &[f64],
+) -> Vec<bool> {
     let mut count = vec![(0usize, 0usize); conf.len()];
     if conf.iter().any(|&a| a > INVERT) {
         for (&s, sure) in owner.iter().zip(sure_smaller(img, g, params)) {
@@ -283,14 +280,71 @@ pub(crate) fn sure(img: Rgba<'_>, g: &Ground, params: &ConfidenceParams) -> Sure
             }
         }
     }
-    let inverted = conf
-        .iter()
+    conf.iter()
         .zip(count)
         .map(|(&a, (all, agreed))| {
             a > INVERT && agreed as f64 * f64::from(a as f32) / all as f64 > INVERT
         })
+        .collect()
+}
+
+/// Whether inverting the `possible` surfaces of `c`, all or some of them,
+/// makes each pixel that takes part in the comparison with the dim brighter
+/// than any dim leaves it. Then the first round of [`invert_surfaces`] drops
+/// them all, and nothing is inverted.
+pub(crate) fn only_brightens(
+    img: Rgba<'_>,
+    ctx: &Context,
+    g: &Ground,
+    c: &Classes,
+    possible: &[bool],
+) -> bool {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let most = Exposure::most(ctx) * (1.0 + 1e-6);
+    let ctx3 = text_invert_context(ctx, ctx.white_y);
+    let ip = InvertParams::default();
+    let inverse = Inverse::new(&ctx3, &ip);
+    let lit: Vec<u8> = c
+        .owner
+        .iter()
+        .map(|&s| u8::from(s != NONE && possible[s as usize]))
         .collect();
-    Sure { owner, inverted }
+    let near = dilate(&lit, g.w, g.h, 1);
+    let span =
+        |k: usize, from: usize, to: usize| (k * to).div_ceil(from)..((k + 1) * to).div_ceil(from);
+    let mut known = vec![0u32; 1 << 12];
+    (0..g.w * g.h)
+        .filter(|&k| near[k] != 0 && c.kind[k] == Kind::Surface)
+        .all(|k| {
+            let (x, y) = (k % g.w, k / g.w);
+            let edge = (y.saturating_sub(1)..=(y + 1).min(g.h - 1)).any(|y| {
+                let row = &c.owner[y * g.w..][x.saturating_sub(1)..=(x + 1).min(g.w - 1)];
+                row.iter().any(|&s| s != c.owner[k])
+            });
+            let paper = edge.then(|| [0, 1, 2].map(|q| f64::from(c.paper[q][k])));
+            let mut certain = |i: usize| {
+                let [r, g, b, _] = img.px(i);
+                let key = u32::from_le_bytes([r, g, b, 1]);
+                let slot = &mut known[(key.wrapping_mul(0x9e37_79b1) >> 20) as usize];
+                if *slot == key && paper.is_none() {
+                    return true;
+                }
+                let [r, g, b] = [r, g, b].map(|v| f64::from(DECODE[v as usize]));
+                let lab = linear_to_lab(r, g, b).map(f64::from);
+                let least = most * ctx3.lum(r, g, b);
+                let brighter = |paper: [f64; 3], ink: bool| {
+                    let [r, g, b] = inverse.of(lab, paper, ink).map(|v| f64::from(v as f32));
+                    ctx3.lum(r, g, b) > least
+                };
+                let certain =
+                    brighter(lab, false) && paper.is_none_or(|paper| brighter(paper, true));
+                if certain {
+                    *slot = key;
+                }
+                certain
+            };
+            span(y, g.h, h).all(|y| span(x, g.w, w).all(|x| certain(y * w + x)))
+        })
 }
 
 /// Layer 3: per surface, whether it is inverted (mean confidence of its
@@ -878,7 +932,7 @@ fn confidences(
 /// The surface of each pixel as [`classify`] finds it without `before`, and
 /// per surface its confidence, 0 where that is certain to be below
 /// [`INVERT`].
-fn judge(g: &Ground, p: &ConfidenceParams) -> (Vec<u32>, Vec<f64>) {
+pub(crate) fn judge(g: &Ground, p: &ConfidenceParams) -> (Vec<u32>, Vec<f64>) {
     let mut s = pieces(g, p, false, false);
     let (surfs, _) = s.join(g, p, |_, _| {});
     let ink = |j: usize| s.kind[j] == Kind::Content && s.on_one_paper(g, p, j);
