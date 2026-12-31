@@ -151,6 +151,14 @@ impl Bits {
         })
     }
 
+    /// The indices of the set pixels, row by row.
+    pub(crate) fn each(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.h).flat_map(move |y| {
+            let words = self.row(y).iter().enumerate();
+            words.flat_map(move |(k, &word)| ones(word).map(move |x| y * self.w + 64 * k + x))
+        })
+    }
+
     /// The bits of row `y` within `r` of `x`, that of `x - r` lowest; the
     /// outside is not set.
     #[inline]

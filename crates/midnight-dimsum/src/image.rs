@@ -46,6 +46,11 @@ impl<'a> Rgba<'a> {
     pub fn pixels(&self) -> usize {
         self.width as usize * self.height as usize
     }
+
+    pub(crate) fn px(&self, i: usize) -> [u8; 4] {
+        let px = &self.data[4 * i..][..4];
+        [px[0], px[1], px[2], px[3]]
+    }
 }
 
 pub(crate) fn byte_len(width: u32, height: u32) -> Result<usize> {

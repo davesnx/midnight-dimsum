@@ -15,13 +15,14 @@
 
 use std::cell::Cell;
 
+use crate::bits::Bits;
 use crate::color::{
-    DECODE, Gamut, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
-    srgb_to_linear, toe_inv,
+    ENCODED, Gamut, Memo, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped,
+    smoothstep, srgb_to_linear, toe_inv,
 };
 use crate::context::Context;
 use crate::contrast_invert::Inverter;
-use crate::edges::{blend, is_line, settle};
+use crate::edges::{blend, candidates, is_line, settle};
 use crate::elevation::{Rules, adjust, panels, pixels};
 use crate::image::{Planes, Rgba, shrink};
 use crate::mask::{Lab, box_blur, dilate, erode, lab_planes, mask_size, neighbours};
@@ -1190,10 +1191,14 @@ pub fn smart(p: &Planes, ctx: &Context, cache: Cache<'_>, layer: Layer, rules: R
     smart_with(p, ctx, cache, layer, rules, &c)
 }
 
-/// The output when no surface is inverted; `photo` is the share of the image
-/// that is photo.
-pub(crate) fn dim_whole(p: &Planes, ctx: &Context, photo: f64) -> Output {
-    let (light_share, level) = white_level(p, ctx, None);
+/// The output when no surface is inverted, from the result of [`white_level`]
+/// and the share of the image that is photo.
+pub(crate) fn dim_whole(
+    p: &Planes,
+    ctx: &Context,
+    (light_share, level): (f64, f64),
+    photo: f64,
+) -> Output {
     let white_y = srgb_to_linear(level);
     let opt = DimOpts {
         weight: None,
@@ -1258,7 +1263,11 @@ pub fn smart_with(
     let mut host = vec![NONE; c.surfaces];
     let mut eff = c.clone();
     let mut rim = None;
+    let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count() as f64 / (sw * sh) as f64;
     loop {
+        if !invert.contains(&true) {
+            return dim_whole(p, ctx, (light_share, level), photo);
+        }
         let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h, rules);
         let mut inv = Planes::default();
         inv.reset_like(p);
@@ -1422,7 +1431,7 @@ pub fn smart_with(
             }
             share += 1.0;
         }
-        let out = if rules.on() {
+        if rules.on() {
             let pan = panels(&eff, &invert);
             let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
             let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
@@ -1442,17 +1451,14 @@ pub fn smart_with(
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
             let paper_out = |i: usize| fit(surface_out(paper_of(i)), i, Some(paper_of(i)));
-            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
+            unmix(cache.img, &mut out, &label, &eff, &cell, &papers, paper_out);
         } else {
             let paper_out = |i: usize| surface_out(paper_of(i));
-            unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
-        };
-        let out = if rules.two_sided {
-            blend(cache.img, lab, &out, &label, rules.joint)
-        } else {
-            out
-        };
-        let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count();
+            unmix(cache.img, &mut out, &label, &eff, &cell, &papers, paper_out);
+        }
+        if rules.two_sided {
+            blend(cache.img, lab, &mut out, &label, rules.joint);
+        }
         return Output {
             planes: out,
             cap: Some(white_y),
@@ -1461,7 +1467,7 @@ pub fn smart_with(
             note: Some(Note::Smart {
                 surfaces: invert.iter().filter(|&&v| v).count(),
                 inverted: share / n as f64,
-                photo: photo as f64 / (sw * sh) as f64,
+                photo,
                 light_share,
                 level,
             }),
@@ -1480,20 +1486,21 @@ pub fn smart_with(
 /// (linear RGB).
 fn unmix(
     img: Rgba<'_>,
-    out: &Planes,
+    out: &mut Planes,
     label: &[u32],
     c: &Confidence,
     cell: &[usize],
     papers: &[usize],
     paper_out: impl Fn(usize) -> [f64; 3],
-) -> Planes {
+) {
     let (w, h) = (out.width as usize, out.height as usize);
-    let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
-    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.data()[4 * i + q] as usize]);
+    let encoded = &*ENCODED;
+    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.px(i)[q] as usize]);
+    let (encode, decode) = (Memo::new(linear_to_srgb), Memo::new(srgb_to_linear));
     let surface = |j: usize| label[j] != NONE && c.kind[cell[j]] == Kind::Surface;
-    let mut res = out.clone();
+    let mut mixes: Vec<(usize, [f32; 3])> = Vec::new();
     let (mut last, mut paper_in) = (usize::MAX, [0f64; 3]);
-    for i in 0..w * h {
+    for i in candidates(img, label, UNMIX_RADIUS, 1).each() {
         if surface(i) {
             continue;
         }
@@ -1523,7 +1530,7 @@ fn unmix(
         let mut best: Option<(usize, f64)> = None;
         let mut reach = norm(di);
         for j in near() {
-            if img.data()[4 * j + 3] < 128 {
+            if img.px(j)[3] < 128 || img.px(j) == img.px(i) {
                 continue;
             }
             let sj = srgb(j);
@@ -1540,14 +1547,16 @@ fn unmix(
             }
         }
         if let Some((j, f)) = best {
-            let paper_out = paper_out(from).map(linear_to_srgb);
-            let ink = [out.r[j], out.g[j], out.b[j]].map(|v| linear_to_srgb(v as f64));
-            let v = [0, 1, 2]
-                .map(|q| srgb_to_linear(paper_out[q] + f * (ink[q] - paper_out[q])) as f32);
-            (res.r[i], res.g[i], res.b[i]) = (v[0], v[1], v[2]);
+            let paper_out = paper_out(from).map(|v| encode.of(v));
+            let ink = [out.r[j], out.g[j], out.b[j]].map(|v| encode.of(v as f64));
+            let mix =
+                [0, 1, 2].map(|q| decode.of(paper_out[q] + f * (ink[q] - paper_out[q])) as f32);
+            mixes.push((i, mix));
         }
     }
-    res
+    for (i, [r, g, b]) in mixes {
+        (out.r[i], out.g[i], out.b[i]) = (r, g, b);
+    }
 }
 
 /// A surface's area and colour, for [`COLLAPSE`] and [`FILL_CONTRAST`].
@@ -1859,53 +1868,55 @@ fn labels(
     } else {
         Vec::new()
     };
-    let near = |k: usize| {
+    let lit: Vec<u8> = inv_cell.iter().map(|&o| u8::from(o != NONE)).collect();
+    let lit = Bits::of_bytes(&lit, sw, sh);
+    let band = lit.grow(1).zip(&lit.not().grow(1), |a, b| a & b);
+    let mut across = vec![NONE; sw * sh];
+    for k in band.each() {
         let (x, y) = (k % sw, k / sw);
-        let mut other = None;
         for yy in y.saturating_sub(1)..=(y + 1).min(sh - 1) {
             for xx in x.saturating_sub(1)..=(x + 1).min(sw - 1) {
                 let j = yy * sw + xx;
                 if (inv_cell[j] == NONE) != (inv_cell[k] == NONE) {
-                    other = Some(j);
+                    across[k] = j as u32;
                 }
             }
         }
-        other
-    };
-    let band: Vec<Option<usize>> = (0..sw * sh).map(near).collect();
+    }
     let sibling = |i: usize, k: usize| {
         let v = colour(lab, i);
-        keep_weight(lab.chroma(i)) > 0.0
-            && c.piece[k] != NONE
-            && c.touches[c.piece[k] as usize].iter().any(|&s| {
-                let t = &fill[s as usize];
-                !invert[s as usize] && t.flat && t.colour > 0.0 && dist(v, t.mean) <= INK_STEP / 2.0
-            })
+        let alike = |s: u32| {
+            let t = &fill[s as usize];
+            !invert[s as usize] && t.flat && t.colour > 0.0 && dist(v, t.mean) <= INK_STEP / 2.0
+        };
+        c.piece[k] != NONE
+            && c.touches[c.piece[k] as usize].iter().any(|&s| alike(s))
+            && keep_weight(lab.chroma(i)) > 0.0
     };
+    let off = |i: usize, k: usize| dist(colour(lab, i), paper_at(c, k)) > INK_STEP / 2.0;
     let mut label = vec![NONE; w * h];
     let mut ink = vec![false; w * h];
     let mut moved = Vec::new();
-    for i in 0..w * h {
-        let k = cell[i];
-        label[i] = inv_cell[k];
-        let off = |i: usize| dist(colour(lab, i), paper_at(c, k)) > INK_STEP / 2.0;
-        let dimmed = sibling(i, k) || !joined.is_empty() && joined[k] && off(i);
-        if label[i] != NONE && c.kind[k] == Kind::Content && dimmed {
-            label[i] = NONE;
+    for (i, &k) in cell.iter().enumerate() {
+        let (own, beside) = (inv_cell[k], across[k]);
+        if own == NONE && beside == NONE {
             continue;
         }
-        let Some(j) = band[k] else {
-            ink[i] = label[i] != NONE && c.ink[k];
+        let part = || sibling(i, k) || !joined.is_empty() && joined[k] && off(i, k);
+        if own != NONE && c.kind[k] == Kind::Content && part() {
             continue;
-        };
-        let (from, to) = if label[i] == NONE {
-            (j, inv_cell[j])
+        }
+        label[i] = own;
+        if beside == NONE {
+            ink[i] = c.ink[k];
+            continue;
+        }
+        let (from, to) = if own == NONE {
+            (beside as usize, inv_cell[beside as usize])
         } else {
             (k, NONE)
         };
-        let paper = [0, 1, 2].map(|q| c.paper[q][from] as f64);
-        let d = dist(colour(lab, i), paper);
-        if (label[i] == NONE) == (d <= INK_STEP / 2.0) {
+        if (own == NONE) != off(i, from) {
             label[i] = to;
             moved.push(i);
         }
@@ -1929,7 +1940,7 @@ fn labels(
 /// (within half of [`INK_STEP`]) that near: no hatching, nor digits on a
 /// bar. Of an object that is at least [`WHOLE`] dimmed, the shapes are
 /// dimmed too, and the cells within twice [`THIN`] of them: their edges and
-/// their thin ends.
+/// their thin ends. Empty when there is no shape.
 fn whole(c: &Confidence, inv_cell: &[u32], cell: &[usize], lab: &Lab) -> Vec<bool> {
     let (w, h) = (c.width, c.height);
     let mut at = vec![0usize; w * h];
@@ -1950,6 +1961,9 @@ fn whole(c: &Confidence, inv_cell: &[u32], cell: &[usize], lab: &Lab) -> Vec<boo
     let mut core = vec![0u8; w * h];
     for k in (0..w * h).filter(|&k| mark[k]) {
         core[k] = u8::from(around(k).count() > 0 && around(k).all(|j| alike(k, j)));
+    }
+    if !core.contains(&1) {
+        return Vec::new();
     }
     let shape = dilate(&core, w, h, THIN);
     let shape = |k: usize| shape[k] != 0 && mark[k];

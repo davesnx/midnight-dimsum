@@ -8,7 +8,7 @@ use crate::smart::{
     Confidence, ConfidenceParams, Ground, INK_STEP, INVERT, Kind, Layer, SMOOTH, Sure, classify,
     colour, dim_whole, dist, photo_share, smart_with, sure,
 };
-use crate::transforms::{Cache, Output};
+use crate::transforms::{Cache, Output, white_level};
 
 const NONE: u32 = u32::MAX;
 
@@ -445,7 +445,12 @@ pub(crate) fn treat(
             let c = refined(&g, &params, &sure, lines);
             smart_with(p, ctx, cache, Layer::Oklab, rules, &c)
         }
-        None => dim_whole(p, ctx, photo_share(&g, &params, lines)),
+        None => dim_whole(
+            p,
+            ctx,
+            white_level(p, ctx, None),
+            photo_share(&g, &params, lines),
+        ),
     }
 }
 

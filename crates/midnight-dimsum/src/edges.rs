@@ -6,20 +6,27 @@
 //! them and gets the same mix of their outputs; a pixel that is no mix is
 //! part of a shape or a line and is treated as that.
 
-use crate::color::{DECODE, linear_to_srgb, srgb_to_linear};
+use crate::bits::Bits;
+use crate::color::{ENCODED, Memo, linear_to_srgb, srgb_to_linear};
 use crate::context::Context;
 use crate::elevation::Rules;
 use crate::image::{Planes, Rgba};
-use crate::mask::{Lab, dilate, neighbours};
+use crate::mask::{Lab, neighbours};
 use crate::pieces::treat;
 use crate::smart::{INK_STEP, SMOOTH, colour, dist};
 use crate::transforms::{Cache, Output};
 
 const NONE: u32 = u32::MAX;
 /// Pixels from an edge pixel to a side of its edge, at most.
-const REACH: isize = 2;
+const REACH: usize = 2;
 /// Least sRGB distance between the two sides of an edge.
 const STEP: f64 = 0.15;
+/// Least squared distance between the two sides of an edge in 8-bit sRGB.
+const LEAST: i32 = (STEP * STEP * 255.0 * 255.0) as i32 + 1;
+/// Two sides differ by 23 or more in a channel. They are at most
+/// `4 * REACH` steps to the right or down apart, so one of these steps is as
+/// large as this.
+const CHANGE: u8 = 3;
 /// Most an edge pixel may stray (per channel) from the mix of its sides, as a
 /// share of the distance between them. Resampling overshoots next to a thin
 /// line; a pale line between two pale colours is no mix.
@@ -60,33 +67,42 @@ fn same(lab: &Lab, i: usize, j: usize) -> bool {
     dist(colour(lab, i), colour(lab, j)) <= 2.0 * SMOOTH
 }
 
-/// Whether the colour of `a`, a side of `i`, goes on for one more pixel away
-/// from `i`: a drawn shape, not the soft edge of something in a photo.
-fn flat(lab: &Lab, w: usize, i: usize, a: usize) -> bool {
-    let step = |p: usize, q: usize| (q as isize - p as isize).signum();
-    let x = (a % w) as isize + step(i % w, a % w);
-    let y = (a / w) as isize + step(i / w, a / w);
-    let inside = x >= 0 && y >= 0 && x < w as isize && y < (lab.l.len() / w) as isize;
-    !inside || same(lab, a, y as usize * w + x as usize)
+/// A line of pixels through one of them: the step of the index along it, and
+/// how many pixels it has before and after that one.
+#[derive(Clone, Copy)]
+struct Line {
+    step: isize,
+    before: usize,
+    after: usize,
 }
 
-/// The pairs of pixels on opposite sides of `i`, within [`REACH`], each
-/// after its distances from `i`; the nearest pair of a direction is first.
-fn sides(i: usize, w: usize, n: usize) -> impl Iterator<Item = (isize, isize, usize, usize)> {
-    let (x, y) = ((i % w) as isize, (i / w) as isize);
-    let at = move |dx: isize, dy: isize| {
-        let (x, y) = (x + dx, y + dy);
-        (x >= 0 && y >= 0 && x < w as isize && y < (n / w) as isize)
-            .then(|| y as usize * w + x as usize)
+/// The lines through `i` in the four directions.
+fn lines(i: usize, w: usize, n: usize) -> [Line; 4] {
+    let (left, up) = (i % w, i / w);
+    let (right, down) = (w - 1 - left, n / w - 1 - up);
+    let line = |step, before, after| Line {
+        step,
+        before,
+        after,
     };
-    [(1, 0), (0, 1), (1, 1), (1, -1)]
-        .into_iter()
-        .flat_map(move |(dx, dy)| {
-            (1..=REACH).flat_map(move |s| {
-                (1..=REACH)
-                    .filter_map(move |t| Some((s, t, at(-dx * s, -dy * s)?, at(dx * t, dy * t)?)))
-            })
+    let w = w as isize;
+    [
+        line(1, left, right),
+        line(w, up, down),
+        line(w + 1, left.min(up), right.min(down)),
+        line(1 - w, left.min(down), right.min(up)),
+    ]
+}
+
+impl Line {
+    /// The pairs of pixels on opposite sides of `i`, within [`REACH`], each
+    /// after its distances from `i`; the nearest pair is first.
+    fn sides(self, i: usize) -> impl Iterator<Item = (usize, usize, usize, usize)> {
+        let at = move |k: isize| i.wrapping_add_signed(k * self.step);
+        (1..=self.before.min(REACH)).flat_map(move |s| {
+            (1..=self.after.min(REACH)).map(move |t| (s, t, at(-(s as isize)), at(t as isize)))
         })
+    }
 }
 
 /// The pixels of one colour connected to `start` through pixels that `part`
@@ -171,7 +187,8 @@ pub(crate) fn is_line(lab: &Lab, w: usize, i: usize, label: &[u32]) -> bool {
     let n = label.len();
     let between = |i: usize| {
         let v = colour(lab, i);
-        sides(i, w, n).any(|(_, _, a, b)| {
+        let mut pairs = lines(i, w, n).into_iter().flat_map(|line| line.sides(i));
+        pairs.any(|(_, _, a, b)| {
             if label[a] == NONE || label[b] == NONE {
                 return false;
             }
@@ -186,83 +203,105 @@ pub(crate) fn is_line(lab: &Lab, w: usize, i: usize, label: &[u32]) -> bool {
             .any(|(inside, j)| inside && same(lab, i, j) && between(j))
 }
 
-/// The pixels with both an inverted one (`label`) and a change of colour
-/// within [`REACH`]; [`blend`] leaves all others as they are.
-fn candidates(img: Rgba<'_>, label: &[u32]) -> Vec<u8> {
+/// The pixels with both an inverted one (`label`) and a step from one pixel
+/// to the next, of `least` or more in a colour channel, within `r` px.
+pub(crate) fn candidates(img: Rgba<'_>, label: &[u32], r: usize, least: u8) -> Bits {
     let (w, h) = (img.width() as usize, img.height() as usize);
-    let bytes = img.data().chunks_exact(4);
-    let px: Vec<u32> = bytes
-        .map(|v| u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
-        .collect();
+    let row = |y: usize| img.data()[4 * w * y..][..4 * w].chunks_exact(4);
+    let step = |a: &[u8], b: &[u8]| {
+        u8::from((0..3).fold(false, |far, q| far | (a[q].abs_diff(b[q]) >= least)))
+    };
+    let mut steps = vec![0u8; w * h];
+    for (y, steps) in steps.chunks_exact_mut(w).enumerate() {
+        for ((s, left), px) in steps[1..].iter_mut().zip(row(y)).zip(row(y).skip(1)) {
+            *s = step(px, left);
+        }
+        if y > 0 {
+            for ((s, above), px) in steps.iter_mut().zip(row(y - 1)).zip(row(y)) {
+                *s |= step(px, above);
+            }
+        }
+    }
     let inverted: Vec<u8> = label.iter().map(|&l| u8::from(l != NONE)).collect();
-    let change = |i: usize| (i % w > 0 && px[i] != px[i - 1]) || (i >= w && px[i] != px[i - w]);
-    let changes: Vec<u8> = (0..w * h).map(|i| u8::from(change(i))).collect();
-    let reach = REACH as usize;
-    let near = dilate(&inverted, w, h, reach);
-    let mixed = dilate(&changes, w, h, reach);
-    near.iter().zip(&mixed).map(|(n, m)| n & m).collect()
+    let near = |m: &[u8]| Bits::of_bytes(m, w, h).grow(r);
+    near(&inverted).zip(&near(&steps), |a, b| a & b)
 }
 
-/// `out` with each edge pixel next to an inverted one (`label`) as the mix
-/// of the outputs of its two sides that its input is of their inputs (in
-/// sRGB). Where the colour of the pixel goes on to one side, that neighbour is
-/// the side: the pale fill under a line is also a mix of the line and white.
-/// Any other side is [`flat`]. With `joint`, a pixel does not take after a side
-/// of its own colour on an inverted surface that it is not part of.
-pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32], joint: bool) -> Planes {
+/// Turns each edge pixel next to an inverted one (`label`) into the mix of
+/// the outputs of its two sides that its input is of their inputs (in sRGB).
+/// Where the colour of the pixel goes on to one side, that neighbour is the
+/// side: the pale fill under a line is also a mix of the line and white. The
+/// colour of any other side goes on for one more pixel: a drawn shape, not
+/// the soft edge of something in a photo. With `joint`, a pixel does not take
+/// after a side of its own colour on an inverted surface that it is not part
+/// of.
+pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &mut Planes, label: &[u32], joint: bool) {
     let (w, n) = (out.width as usize, label.len());
-    let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
-    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.data()[4 * i + q] as usize]);
-    let shown = |i: usize| [out.r[i], out.g[i], out.b[i]].map(|v| linear_to_srgb(v as f64));
-    let mut res = out.clone();
-    let near = candidates(img, label);
-    for i in (0..n).filter(|&i| near[i] != 0) {
+    let encoded = &*ENCODED;
+    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.px(i)[q] as usize]);
+    let same = |i: usize, j: usize| img.px(i) == img.px(j) || same(lab, i, j);
+    let (encode, decode) = (Memo::new(linear_to_srgb), Memo::new(srgb_to_linear));
+    let mut mixes: Vec<(usize, [f32; 3])> = Vec::new();
+    for i in candidates(img, label, REACH, CHANGE).each() {
         let v = srgb(i);
         let mut best: Option<(usize, usize, f64)> = None;
-        let mut widest = STEP * STEP;
-        let mut next = (i, i);
-        for (s, t, a, b) in sides(i, w, n) {
-            if (s, t) == (1, 1) {
-                next = (a, b);
-            }
-            let (va, vb) = (srgb(a), srgb(b));
-            let step = [0, 1, 2].map(|q| vb[q] - va[q]);
-            let wide: f64 = step.iter().map(|s| s * s).sum();
-            if wide <= widest
-                || [i, a, b].iter().all(|&j| label[j] == NONE)
-                || [a, b].iter().any(|&j| img.data()[4 * j + 3] < 128)
-            {
-                continue;
-            }
-            let f = (0..3).map(|q| (v[q] - va[q]) * step[q]).sum::<f64>() / wide;
-            let strays =
-                |side: usize| label[side] != NONE && label[side] != label[i] && same(lab, i, side);
-            if joint && (strays(a) || strays(b)) {
-                continue;
-            }
-            let fits = (0..3)
-                .all(|q| (v[q] - va[q] - f * step[q]).abs() <= NOISE + TOLERANCE * wide.sqrt());
-            if !(0.0..=1.0).contains(&f) || !fits {
-                continue;
-            }
-            let is_side = |distance: isize, next: usize, side: usize| {
-                if same(lab, i, next) {
-                    distance == 1
-                } else {
-                    flat(lab, w, i, side)
+        let (mut widest, mut least) = (STEP * STEP, LEAST);
+        for line in lines(i, w, n) {
+            let mut next = (i, i);
+            for (s, t, a, b) in line.sides(i) {
+                if (s, t) == (1, 1) {
+                    next = (a, b);
                 }
-            };
-            if is_side(s, next.0, a) && is_side(t, next.1, b) {
-                (best, widest) = (Some((a, b, f)), wide);
+                let [own, pa, pb] = [i, a, b].map(|j| img.px(j).map(i32::from));
+                let apart: i32 = (0..3).map(|q| (pb[q] - pa[q]) * (pb[q] - pa[q])).sum();
+                let along: i32 = (0..3).map(|q| (own[q] - pa[q]) * (pb[q] - pa[q])).sum();
+                if apart < least
+                    || !(0..=apart).contains(&along)
+                    || [i, a, b].iter().all(|&j| label[j] == NONE)
+                    || pa[3].min(pb[3]) < 128
+                {
+                    continue;
+                }
+                let (va, vb) = (srgb(a), srgb(b));
+                let step = [0, 1, 2].map(|q| vb[q] - va[q]);
+                let wide: f64 = step.iter().map(|s| s * s).sum();
+                let f = (0..3).map(|q| (v[q] - va[q]) * step[q]).sum::<f64>() / wide;
+                let strays =
+                    |side: usize| label[side] != NONE && label[side] != label[i] && same(i, side);
+                if wide <= widest || joint && (strays(a) || strays(b)) {
+                    continue;
+                }
+                let fits = (0..3)
+                    .all(|q| (v[q] - va[q] - f * step[q]).abs() <= NOISE + TOLERANCE * wide.sqrt());
+                if !(0.0..=1.0).contains(&f) || !fits {
+                    continue;
+                }
+                let goes_on = |side: usize, step: isize| same(side, side.wrapping_add_signed(step));
+                let before = if same(i, next.0) {
+                    s == 1
+                } else {
+                    s == line.before || goes_on(a, -line.step)
+                };
+                let after = if same(i, next.1) {
+                    t == 1
+                } else {
+                    t == line.after || goes_on(b, line.step)
+                };
+                if before && after {
+                    (best, widest, least) = (Some((a, b, f)), wide, apart);
+                }
             }
         }
         if let Some((a, b, f)) = best {
+            let shown = |j: usize| [out.r[j], out.g[j], out.b[j]].map(|v| encode.of(v as f64));
             let (oa, ob) = (shown(a), shown(b));
-            let mix = [0, 1, 2].map(|q| srgb_to_linear(oa[q] + f * (ob[q] - oa[q])) as f32);
-            (res.r[i], res.g[i], res.b[i]) = (mix[0], mix[1], mix[2]);
+            let mix = [0, 1, 2].map(|q| decode.of(oa[q] + f * (ob[q] - oa[q])) as f32);
+            mixes.push((i, mix));
         }
     }
-    res
+    for (i, [r, g, b]) in mixes {
+        (out.r[i], out.g[i], out.b[i]) = (r, g, b);
+    }
 }
 
 #[cfg(test)]
@@ -270,24 +309,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn candidates_have_every_pair_of_two_colours_at_an_inverted_pixel() {
+    fn candidates_have_every_edge_at_an_inverted_pixel() {
         let mut seed = 1u32;
         let mut one_in = |n: u32| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (seed >> 16) % n == 0
         };
-        for (w, h) in [(9, 7), (12, 1), (1, 12)].repeat(200) {
+        for (k, (w, h)) in [(9, 7), (12, 1), (1, 12)]
+            .repeat(400)
+            .into_iter()
+            .enumerate()
+        {
             let n = w * h;
-            let grey: Vec<u8> = (0..n).map(|_| if one_in(12) { 0 } else { 255 }).collect();
+            let paper = |i: usize| {
+                if k % 2 == 0 {
+                    255
+                } else {
+                    3 * (i % w + i / w) as u8
+                }
+            };
+            let grey: Vec<u8> = (0..n)
+                .map(|i| if one_in(12) { 0 } else { paper(i) })
+                .collect();
             let label: Vec<u32> = (0..n).map(|_| if one_in(12) { 0 } else { NONE }).collect();
             let data: Vec<u8> = grey.iter().flat_map(|&v| [v, v, v, 255]).collect();
             let img = Rgba::new(w as u32, h as u32, &data).unwrap();
-            let found = candidates(img, &label);
+            let found = candidates(img, &label, REACH, CHANGE);
+            let far = |a: usize, b: usize| {
+                f64::from(grey[a].abs_diff(grey[b])) / 255.0 * 3f64.sqrt() > STEP
+            };
             for i in 0..n {
-                let mixed = sides(i, w, n).any(|(_, _, a, b)| {
-                    grey[a] != grey[b] && [i, a, b].iter().any(|&j| label[j] != NONE)
-                });
-                assert!(!mixed || found[i] != 0, "pixel {i} of {w}x{h}");
+                let mut pairs = lines(i, w, n).into_iter().flat_map(|line| line.sides(i));
+                let edge = pairs
+                    .any(|(_, _, a, b)| far(a, b) && [i, a, b].iter().any(|&j| label[j] != NONE));
+                assert!(!edge || found.get(i % w, i / w), "pixel {i} of {w}x{h}");
             }
         }
     }
