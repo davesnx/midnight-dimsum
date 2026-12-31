@@ -162,6 +162,18 @@ extension: ## Build the browser extension into extension/src/ (load it unpacked)
 	cargo build -p midnight-dimsum-js --no-default-features --target wasm32-unknown-unknown --profile wasm --target-dir target/extension
 	wasm-bindgen --target no-modules --no-typescript --out-dir $(EXT)/wasm $(WASM_JS:target/%=target/extension/%)
 
+.PHONY: extension-firefox
+extension-firefox: extension ## Build the Firefox add-on into target/firefox/
+	mkdir -p target/firefox/wasm
+	cp $(EXT)/background.js $(EXT)/content.js $(EXT)/content.css $(EXT)/settings.html $(EXT)/settings.js target/firefox/
+	cp $(EXT)/wasm/midnight_dimsum_js.js $(EXT)/wasm/midnight_dimsum_js_bg.wasm target/firefox/wasm/
+	node -e 'const m = require("./$(EXT)/manifest.json"); \
+	  delete m.minimum_chrome_version; \
+	  m.background = {scripts: ["wasm/midnight_dimsum_js.js", "background.js"]}; \
+	  m.options_ui = {page: m.options_page, open_in_tab: true}; delete m.options_page; \
+	  m.browser_specific_settings = {gecko: {id: "midnight-dimsum@davesnx", data_collection_permissions: {required: ["none"]}}}; \
+	  console.log(JSON.stringify(m, null, 2))' > target/firefox/manifest.json
+
 .PHONY: extension-check
-extension-check: extension ## Run the extension's Playwright tests in Chromium
+extension-check: extension pkg ## Run the extension's Playwright tests in Chromium
 	cd extension && npm ci --no-audit --no-fund && npm test

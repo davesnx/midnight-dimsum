@@ -1,6 +1,8 @@
 (() => {
-  const api = chrome;
+  const api = globalThis.browser ?? chrome;
   const MIN_SIDE = 64;
+  const SMALL_SIDE = 96;
+  const AVATAR = /avatar|profile[-_ ]?(?:photo|pic(?:ture)?|image)/i;
   const DARK = 0.35;
   const CONTRAST = 0.25;
   const LOAD_TIMEOUT = 5000;
@@ -16,20 +18,31 @@
   const fetched = new Set();
   const waiting = new Map();
   let cached = 0;
-  let red = false;
+  let devMode = false;
+  let strength;
   let blocked = false;
   let io;
 
   api.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg?.type === "host") reply(location.hostname);
+    if (msg?.type !== "status") return;
+    let dimmed = 0;
+    let unchanged = 0;
+    for (const el of document.querySelectorAll("[data-md]")) {
+      const record = records.get(el);
+      if (!record) continue;
+      if (record.applied && !record.original) dimmed++;
+      else unchanged++;
+    }
+    reply({ host: location.hostname, dimmed, unchanged });
   });
 
   if (!(document instanceof HTMLDocument)) off();
   else
-    api.storage.local.get({ disabled: [], redFilter: false }).then(
+    api.storage.local.get({ enabled: true, selectedOnly: false, selected: [], disabled: [], devMode: false, strength: "balanced" }).then(
       (s) => {
-        if (s.disabled.includes(location.hostname)) return off();
-        red = s.redFilter;
+        if (!s.enabled || (s.selectedOnly ? !s.selected.includes(location.hostname) : s.disabled.includes(location.hostname))) return off();
+        strength = s.strength;
+        devMode = s.devMode === true;
         try {
           start();
         } catch {
@@ -114,20 +127,54 @@
         if (m.type === "childList") {
           for (const n of m.addedNodes) if (n.nodeType === 1) scan(n);
         } else if (m.attributeName === "data-md") restored(m.target);
-        else if (m.target.localName === "source") {
+        else if (m.attributeName === "class" || m.attributeName.startsWith("data-")) {
+          if (m.attributeName !== "class" || isPageRoot(m.target)) themeChanged();
+        } else if (m.target.localName === "source") {
           const img = m.target.parentElement?.querySelector("img");
           if (img) changed(img, "srcset");
-        } else changed(m.target, m.attributeName);
+        } else {
+          if (m.attributeName === "style" && isPageRoot(m.target)) themeChanged();
+          changed(m.target, m.attributeName);
+        }
       }
     }).observe(document, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["src", "srcset", "style", "data-md"],
+      attributeFilter: ["src", "srcset", "style", "data-md", "class", "data-theme", "data-color-mode", "data-color-scheme"],
+    });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
+    document.addEventListener("transitionend", (e) => {
+      if (isPageRoot(e.target) && ["color", "background-color"].includes(e.propertyName)) themeChanged();
     });
     addEventListener("resize", resize);
     debug();
     scan(document.documentElement);
+  }
+
+  function isPageRoot(el) {
+    return el === document.body || el === document.documentElement;
+  }
+
+  let themeTimer;
+  function themeChanged() {
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(() => {
+      if (blocked) return;
+      for (const el of document.querySelectorAll(SELECTOR)) {
+        const r = records.get(el);
+        if (!r || r.given || r.page === null || r.original) continue;
+        const page = pageOf(el);
+        if (pageKey(page) === r.page) continue;
+        if (page) redo(el, r, false);
+        else {
+          r.gen++;
+          r.page = pageKey(null);
+          if (r.applied) unapply(el, r);
+          mark(el, "skip");
+        }
+      }
+    }, 150);
   }
 
   let resizeFrame = 0;
@@ -266,6 +313,7 @@
   }
 
   function unapply(el, r) {
+    r.file = null;
     const applied = r.applied;
     r.applied = null;
     r.css = null;
@@ -282,12 +330,42 @@
     const r = records.get(el);
     if (!r?.applied || el.getAttribute("data-md") !== "done") return;
     r.original = !r.original;
+    if (!r.original && pageKey(pageOf(el)) !== r.page) return redo(el, r, false);
     paint(el, r);
+  }
+
+  async function originalPng(file) {
+    const bitmap = await createImageBitmap(file);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return canvas.convertToBlob({ type: "image/png" });
+  }
+
+  async function report(el, button) {
+    const file = records.get(el)?.file;
+    if (!devMode || !file || button.disabled) return;
+    button.disabled = true;
+    try {
+      if ((await api.storage.local.get("devMode")).devMode !== true) {
+        button.style.display = "none";
+        devMode = false;
+        return;
+      }
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": originalPng(file) })]);
+      const opened = await api.runtime.sendMessage({ type: "report" }).catch(() => false);
+      button.textContent = opened ? "Paste in GitHub" : "Draft failed";
+    } catch {
+      button.textContent = "Copy failed";
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function debug() {
     let host = null;
     let button = null;
+    let reportButton = null;
     let target = null;
     let x = -1;
     let y = -1;
@@ -295,6 +373,7 @@
     const place = () => {
       if (!target) {
         if (button) button.style.display = "none";
+        if (reportButton) reportButton.style.display = "none";
         return;
       }
       if (!host) {
@@ -308,15 +387,27 @@
         root.adoptedStyleSheets = [sheet];
         button = document.createElement("button");
         root.append(button);
+        if (devMode) {
+          reportButton = document.createElement("button");
+          reportButton.title = "Copy the original image and open a GitHub issue draft";
+          root.append(reportButton);
+        }
       }
       if (!host.isConnected) document.documentElement.append(host);
       const original = records.get(target).original;
       const b = target.getBoundingClientRect();
       button.textContent = original ? "original" : "dimmed";
       button.title = original ? "Show the dimmed image" : "Show the original image";
+      if (devMode) button.title += `\n${records.get(target).diagnostics}`;
       button.style.left = `${b.right - 6}px`;
       button.style.top = `${b.top + 6}px`;
       button.style.display = "block";
+      if (reportButton && devMode) {
+        reportButton.textContent = "Report";
+        reportButton.style.left = button.style.left;
+        reportButton.style.top = `${b.top + 32}px`;
+        reportButton.style.display = records.get(target).file ? "block" : "none";
+      }
     };
     const hover = () => {
       if (frame) return;
@@ -349,11 +440,27 @@
           e.preventDefault();
           e.stopImmediatePropagation();
           if (type !== "click" || !target) return;
+          if (reportButton && reportButton.getRootNode().elementFromPoint(e.clientX, e.clientY) === reportButton) {
+            if (e.isTrusted) report(target, reportButton);
+            return;
+          }
           toggle(target);
           place();
         },
         true,
       );
+  }
+
+  function smallOrAvatar(el) {
+    const { width, height } = el.getBoundingClientRect();
+    if (Math.min(width, height) <= SMALL_SIDE) return true;
+    for (const node of [el, el.parentElement]) {
+      if (!node) continue;
+      for (const attr of ["class", "id", "data-testid", "aria-label", "alt"]) {
+        if (AVATAR.test(node.getAttribute(attr) ?? "")) return true;
+      }
+    }
+    return false;
   }
 
   async function handle(el, gen) {
@@ -374,11 +481,12 @@
         layer = background(el);
         if (layer && r.applied !== null && layer.url === r.applied) layer = { token: r.token, url: r.src };
         src = layer?.url;
-        if (src && !(await pageFetched(el, src))) return;
       }
       if (r.gen !== gen) return;
       r.src = src ?? null;
       if (!src || !/^https?:/.test(src)) return;
+      if (smallOrAvatar(el)) return;
+      if (!isImg && (!(await pageFetched(el, src)) || r.gen !== gen)) return;
       if (isImg && Math.min(el.naturalWidth, el.naturalHeight) < MIN_SIDE) return;
       if (isImg && el.parentElement?.localName === "picture" && el.parentElement.querySelector("source[media]")) return;
       const page = pageOf(el);
@@ -394,6 +502,8 @@
       if (r.gen !== gen || blocked) return;
       if (pageKey(pageOf(el)) !== r.page) return redo(el, r, false);
       r.applied = res.url;
+      r.file = res.file;
+      if (devMode) r.diagnostics = `Background ${page.bg} · Text ${page.text} · ${res.ms.toFixed(1)} ms`;
       if (isImg) r.width = res.width;
       else r.token = layer.token;
       paint(el, r);
@@ -503,9 +613,8 @@
   const hex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 
   function pageOf(el) {
-    const isImg = el.localName === "img";
     const layers = [];
-    for (let e = isImg ? el.parentElement : el; e; e = e.parentElement) {
+    for (let e = el; e; e = e.parentElement) {
       const c = rgba(getComputedStyle(e).backgroundColor);
       if (c[3] === 0) continue;
       layers.push(c);
@@ -515,9 +624,14 @@
     let bg = layers.at(-1)[3] === 255 ? [...layers.pop()].slice(0, 3) : [255, 255, 255];
     for (const c of layers.reverse()) bg = over(c, bg);
     bg = bg.map(Math.round);
-    const text = over(rgba(getComputedStyle(isImg ? (el.parentElement ?? el) : el).color), bg).map(Math.round);
-    if (luma(bg) > DARK || luma(text) - luma(bg) < CONTRAST) return null;
-    return { bg: hex(bg), text: hex(text) };
+    const brightness = luma(bg);
+    if (brightness > DARK) return null;
+    const link = el.closest("a[href]");
+    for (let e = link?.parentElement ?? el; e; e = e.parentElement) {
+      const text = over(rgba(getComputedStyle(e).color), bg).map(Math.round);
+      if (luma(text) - brightness >= CONTRAST) return { bg: hex(bg), text: hex(text) };
+    }
+    return null;
   }
 
   function pageKey(page) {
@@ -525,7 +639,7 @@
   }
 
   function result(src, page, size) {
-    const key = `${src}|${page.bg}|${page.text}|${red}|${size ? `${size.width}x${size.height}` : ""}`;
+    const key = `${src}|${pageKey(page)}|${size ? `${size.width}x${size.height}` : ""}`;
     const hit = results.get(key);
     if (hit) {
       results.delete(key);
@@ -540,7 +654,7 @@
     entry.promise.then((res) => {
       if (!res) return drop();
       if (results.get(key) !== entry) return;
-      entry.chars = res.url.length;
+      entry.chars = res.url.length + (res.file?.size ?? 0);
       cached += entry.chars;
       for (const [k, e] of results) {
         if (cached <= CACHE_CHARS || e === entry) break;
@@ -587,12 +701,13 @@
     if (!bytes) return null;
     let timer;
     const r = await Promise.race([
-      api.runtime.sendMessage({ type: "dim", file: bytes.toBase64(), mime: res.headers.get("content-type") ?? "", bg: page.bg, text: page.text, red, size }),
+      api.runtime.sendMessage({ type: "dim", file: bytes.toBase64(), mime: res.headers.get("content-type") ?? "", bg: page.bg, text: page.text, size, strength }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("no reply")), REPLY_TIMEOUT);
       }),
     ]).finally(() => clearTimeout(timer));
     if (!r?.dataUrl) return null;
-    return { url: r.dataUrl, width: r.width, scaled: r.scaled };
+    const file = devMode ? new Blob([bytes], { type: res.headers.get("content-type") ?? "" }) : null;
+    return { url: r.dataUrl, width: r.width, scaled: r.scaled, file, ms: r.ms };
   }
 })();

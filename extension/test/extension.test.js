@@ -98,11 +98,10 @@ for (const [name, launch] of [
 
     const ORIGINAL_IMG = { state: "skip", painted: "normal", opacity: "1" };
 
-    function expectDimmed(got, image, page, redFilter = false) {
+    function expectDimmed(got, image, page) {
       const { width, height, data } = IMAGES[image];
       const want = new Uint8Array(data);
       engine.setPage(page.bg, page.text);
-      engine.setRedFilter(redFilter);
       engine.dim(width, height, want, "latest").free();
       assert.equal(got.state, "done", image);
       assert.match(got.url, /^data:/, image);
@@ -114,12 +113,14 @@ for (const [name, launch] of [
       assert.notDeepEqual(bytes, IMAGES[image].data, `${image} is unchanged`);
     }
 
-    async function debugButton(tab) {
+    async function debugButton(tab, label) {
       const cdp = await browser.context.newCDPSession(tab);
       try {
         const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
         const find = (n) =>
-          n.nodeName === "BUTTON" ? n : [...(n.children ?? []), ...(n.shadowRoots ?? [])].reduce((f, c) => f ?? find(c), null);
+          n.nodeName === "BUTTON" && (!label || n.children?.[0]?.nodeValue === label)
+            ? n
+            : [...(n.children ?? []), ...(n.shadowRoots ?? [])].reduce((f, c) => f ?? find(c), null);
         const html = root.children.find((n) => n.localName === "html");
         const host = html.children?.find((n) => n.localName === "midnight-dimsum");
         const node = host && find(host);
@@ -133,9 +134,9 @@ for (const [name, launch] of [
       }
     }
 
-    async function waitButton(tab, ready) {
+    async function waitButton(tab, ready, label) {
       for (let i = 0; i < 50; i++) {
-        const got = await debugButton(tab);
+        const got = await debugButton(tab, label);
         if (got && ready(got)) return got;
         await tab.waitForTimeout(100);
       }
@@ -173,8 +174,9 @@ for (const [name, launch] of [
       expectDimmed(await shown(tab, "#typed"), "photo.png", BLACK);
       expectDimmed(await shown(tab, "img[loading=lazy]"), "photo.png", BLACK);
       assert.equal(await tab.$eval("#bad-url", (el) => [el.getAttribute("data-md"), getComputedStyle(el).opacity].join()), "skip,1");
-      for (const selector of ['img[data-expect="skip"]', "#art"])
+      for (const selector of ['img[data-expect="skip"]', "#art", 'img[width="96"]', ".avatar img"])
         assert.deepEqual(await original(tab, selector), ORIGINAL_IMG, selector);
+      assert.equal(await state(tab, "#badge"), "skip");
       const sources = await tab.$$eval("img", (els) => els.map((el) => el.src).filter((s) => s && !s.startsWith("http")));
       assert.deepEqual(sources, [], "the page's src attributes are untouched");
       const sizes = await tab.$$eval("[data-w]", (els) =>
@@ -183,6 +185,21 @@ for (const [name, launch] of [
       for (const [want, got] of sizes) assert.equal(got, want);
       assert.deepEqual(await tab.evaluate(() => window.__flashes), []);
       assert.deepEqual(browser.errors, []);
+      await bounded(tab.close(), "closing the tab");
+    });
+
+    test("switching themes restores and reprocesses the same image without reloading", async () => {
+      await browser.storage({});
+      const tab = await open("light");
+      await settle(tab);
+      await tab.evaluate(() => {
+        document.body.style.cssText = "background:#15202b;color:#f7f9f9";
+      });
+      await tab.waitForFunction(() => document.querySelector("img").dataset.md === "done", null, { timeout: 20000 });
+      expectDimmed(await shown(tab, "img"), "screenshot.png", DIM);
+      await tab.evaluate(() => document.body.removeAttribute("style"));
+      await tab.waitForFunction(() => document.querySelector("img").dataset.md === "skip", null, { timeout: 20000 });
+      assert.deepEqual(await original(tab, "img"), ORIGINAL_IMG);
       await bounded(tab.close(), "closing the tab");
     });
 
@@ -262,6 +279,46 @@ for (const [name, launch] of [
       await bounded(tab.close(), "closing the tab");
     });
 
+    test("settings tab manages the originating site, global dimming and developer settings", async () => {
+      await browser.storage({});
+      const tab = await open("colours");
+      await settle(tab);
+      await tab.bringToFront();
+      const pending = browser.context.waitForEvent("page");
+      await browser.context.serviceWorkers()[0].evaluate(async () => {
+        const [source] = await chrome.tabs.query({ active: true, currentWindow: true });
+        await openSettings(source);
+      });
+      const settings = await pending;
+      await settings.waitForSelector("#host:not(:empty)");
+      assert.equal(await settings.textContent("#host"), "127.0.0.1");
+      assert.match(await settings.textContent("#counts"), /^[1-9]\d* dimmed/);
+      await settings.selectOption("#selectedOnly", "selected");
+      await settings.waitForSelector("#site:not(:checked)");
+      await settings.check("#site");
+      await settings.getByRole("radio", { name: "Strong" }).check();
+      await settings.check("#devMode");
+      await Promise.all([tab.waitForEvent("load"), settings.click("#reload")]);
+      await settle(tab);
+      assert.equal(await state(tab, "#body"), "done");
+      await settings.uncheck("#enabled");
+      await settings.waitForSelector("#site:disabled");
+      await tab.reload();
+      await tab.waitForSelector("html[data-md-off]");
+      await settings.reload();
+      await settings.waitForSelector("#host:not(:empty)");
+      assert.equal(await settings.getByRole("radio", { name: "Strong" }).isChecked(), true);
+      assert.equal(await settings.isChecked("#devMode"), true);
+      await settings.check("#enabled");
+      await settings.click("#sites button");
+      await settings.waitForSelector("#site:not(:checked)");
+      await tab.reload();
+      await tab.waitForSelector("html[data-md-off]");
+      await tab.close();
+      await settings.waitForSelector("#site:disabled");
+      await settings.close();
+    });
+
     test("site switched off: originals, nothing hidden", { timeout: 120000 }, async () => {
       await browser.storage({ disabled: ["127.0.0.1"] });
       const tab = await open("feed");
@@ -271,11 +328,14 @@ for (const [name, launch] of [
       await bounded(tab.close(), "closing the tab");
     });
 
-    test("red filter: the core runs with red-channel glare", { timeout: 120000 }, async () => {
+    test("one image uses local backgrounds and text colours even inside links", { timeout: 120000 }, async () => {
       await browser.storage({ redFilter: true });
-      const tab = await open("reuse");
+      const tab = await open("colours");
       await settle(tab);
-      expectDimmed(await shown(tab, "#slot"), "screenshot.png", BLACK, true);
+      assert.deepEqual(await original(tab, "#light"), ORIGINAL_IMG);
+      expectDimmed(await shown(tab, "#body"), "text.png", BLACK);
+      expectDimmed(await shown(tab, "#linked"), "text.png", { bg: "#333333", text: "#c0d8ff" });
+      expectDimmed(await shown(tab, "#local"), "text.png", { bg: "#000000", text: "#c0d8ff" });
       await bounded(tab.close(), "closing the tab");
     });
 
@@ -590,12 +650,55 @@ for (const [name, launch] of [
         await bounded(tab.close(), "closing the tab");
       });
 
+      test("developer reporting copies original pixels before opening a GitHub draft", async () => {
+        await browser.storage({ devMode: true });
+        const tab = await open("reuse");
+        await settle(tab);
+        await tab.hover("#slot");
+        const button = await waitButton(tab, () => true, "Report");
+        const cdp = await browser.context.newCDPSession(tab);
+        let contextId;
+        cdp.on("Runtime.executionContextCreated", ({ context }) => {
+          if (context.origin.startsWith("chrome-extension://")) contextId = context.id;
+        });
+        await cdp.send("Runtime.enable");
+        assert.ok(contextId);
+        const { exceptionDetails } = await cdp.send("Runtime.evaluate", {
+          contextId,
+          expression: `navigator.clipboard.write = async ([item]) => {
+            const bitmap = await createImageBitmap(await item.getType("image/png"));
+            const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+            ctx.drawImage(bitmap, 0, 0);
+            document.body.dataset.copied = ctx.getImageData(10, 10, 1, 1).data.join();
+          }`,
+        });
+        assert.equal(exceptionDetails, undefined);
+        const worker = browser.context.serviceWorkers()[0];
+        const create = await worker.evaluateHandle(() => chrome.tabs.create);
+        await worker.evaluate(() => {
+          chrome.tabs.create = async ({ url }) => chrome.storage.local.set({ draft: url });
+        });
+        try {
+          await tab.mouse.click(button.x, button.y);
+          await waitButton(tab, () => true, "Paste in GitHub");
+          assert.equal(await tab.evaluate(() => document.body.dataset.copied), "255,255,255,255");
+          const { draft } = await worker.evaluate(() => chrome.storage.local.get("draft"));
+          assert.equal(draft, "https://github.com/davesnx/midnight-dimsum/issues/new?title=Image+report");
+        } finally {
+          await worker.evaluate((fn) => { chrome.tabs.create = fn; }, create);
+          await create.dispose();
+          await cdp.detach();
+          await tab.close();
+        }
+      });
+
       test("debug button on an <img>: the original survives a resize, and toggles are not page changes", { timeout: 120000 }, async () => {
         await browser.storage({});
         const tab = await open("reuse");
         await settle(tab);
         await tab.hover("#slot");
         let button = await waitButton(tab, (b) => b.text === "dimmed");
+        assert.equal(await debugButton(tab, "Report"), null);
         await expectCorner(tab, button, "#slot");
         await tab.mouse.click(button.x, button.y);
         button = await waitButton(tab, (b) => b.text === "original");

@@ -71,7 +71,7 @@ function random(seed) {
   };
 }
 
-function screenshot(seed) {
+function screenshot(seed, height = 10) {
   const rnd = random(seed);
   const words = [];
   for (let line = 0; line < 14; line++) {
@@ -84,7 +84,7 @@ function screenshot(seed) {
   }
   return canvas(640, 400, (x, y) => {
     if (y > 360 && y < 384 && x > 32 && x < 160) return [29, 155, 240];
-    for (const [wx, wy, ww] of words) if (x >= wx && x < wx + ww && y >= wy && y < wy + 10) return [20, 23, 26];
+    for (const [wx, wy, ww] of words) if (x >= wx && x < wx + ww && y >= wy && y < wy + height) return [20, 23, 26];
     if (x < 2 || y < 2 || x > 637 || y > 397) return [207, 217, 222];
     return [255, 255, 255];
   });
@@ -131,6 +131,7 @@ function clamp(v) {
 export const IMAGES = {
   "screenshot.png": screenshot(1),
   "screenshot2.png": screenshot(2),
+  "text.png": screenshot(1, 3),
   "photo.png": photo(3),
   "chart.png": chart(),
   "icon.png": icon(),
@@ -167,6 +168,9 @@ export function pages(imageOrigin) {
   const feed = `${head("feed")}
     ${post(null, `<img src="${u("screenshot.png")}" data-expect="dim" data-w="640" alt="">`)}
     ${post(null, `<img src="${u("icon.png")}" data-expect="skip" alt="">`)}
+    ${post(null, `<img width="96" height="96" src="${u("photo.png", "?thumb")}" data-expect="skip" alt="">`)}
+    ${post(null, `<div class="avatar"><img width="160" height="160" src="${u("photo.png", "?avatar")}" data-expect="skip" alt=""></div>`)}
+    ${post(null, `<div id="badge" style="width:48px;height:48px;background-image:url('${u("photo.png", "?badge")}')" data-expect="skip"></div>`)}
     ${post(null, `<div class="bg" id="bad-url" data-expect="skip" style="background-image: url(&quot;http://[&quot;)"></div>`)}
     ${post(null, `<div class="bg" id="photo-bg" data-expect="dim" data-w="600" style="background-image: url(&quot;${u("photo.png")}&quot;)"></div>`)}
     ${post(null, `<img id="dense" srcset="${u("chart.png")} 2x" data-expect="dim" data-w="240" alt="">`)}
@@ -328,7 +332,14 @@ export function pages(imageOrigin) {
       ${post(null, `<img id="slow" src="${u("photo.png", "?delay=1500&away")}" data-expect="any" alt="">`)}
     </body></html>`,
   };
-  return { feed, light, reuse, retry, strict, animate, stall, animated, long, ...blockers };
+  const colours = `${head("colours")}
+    <img id="light" style="background: white" src="${u("text.png")}" data-expect="skip">
+    <img id="body" src="${u("text.png")}" data-expect="dim">
+    <div style="color: #c0d8ff"><a href="#" style="color: blue">
+      <img id="linked" style="background: #ffffff33" src="${u("text.png")}" data-expect="dim">
+    </a></div>
+    <img id="local" style="color: #c0d8ff" src="${u("text.png")}" data-expect="dim">`;
+  return { feed, light, colours, reuse, retry, strict, animate, stall, animated, long, ...blockers };
 }
 
 function listen(server) {

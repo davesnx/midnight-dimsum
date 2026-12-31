@@ -1,6 +1,6 @@
-importScripts("wasm/midnight_dimsum_js.js");
+if (typeof importScripts === "function") importScripts("wasm/midnight_dimsum_js.js");
 
-const api = chrome;
+const api = globalThis.browser ?? chrome;
 const MIN_SIDE = 64;
 const MAX_PIXELS = 4 * 1024 * 1024;
 const MAX_DECODE = 64 * 1024 * 1024;
@@ -8,11 +8,27 @@ const MAX_DECODE = 64 * 1024 * 1024;
 const ready = wasm_bindgen({ module_or_path: "wasm/midnight_dimsum_js_bg.wasm" });
 let engine;
 
+api.action.onClicked.addListener(openSettings);
+
+function openSettings(tab) {
+  return api.tabs.create({ url: "settings.html", windowId: tab.windowId, openerTabId: tab.id });
+}
+
 api.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type === "report") {
+    openIssue().then(reply, () => reply(false));
+    return true;
+  }
   if (msg?.type !== "dim") return false;
   dim(msg).then(reply, (e) => reply({ error: String(e) }));
   return true;
 });
+
+async function openIssue() {
+  if ((await api.storage.local.get("devMode")).devMode !== true) return false;
+  await api.tabs.create({ url: "https://github.com/davesnx/midnight-dimsum/issues/new?title=Image+report" });
+  return true;
+}
 
 function animated(b) {
   const text = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
@@ -40,7 +56,7 @@ function fits(width, height, size) {
   return Math.abs(width / height - ratio) <= ratio * (0.01 + 1 / Math.min(size.width, size.height));
 }
 
-async function dim({ file, mime, bg, text, red, size }) {
+async function dim({ file, mime, bg, text, size, strength }) {
   const bytes = Uint8Array.fromBase64(file);
   if (animated(bytes)) return { skip: "animated" };
   if (size?.exact && size.width * size.height > MAX_DECODE) return { skip: "too large" };
@@ -75,7 +91,8 @@ async function dim({ file, mime, bg, text, red, size }) {
   await ready;
   engine ??= new wasm_bindgen.Engine();
   engine.setPage(bg, text);
-  engine.setRedFilter(red);
+  engine.setBrightness(strength === "gentle" ? 0.75 : strength === "strong" ? 0.45 : 0.6);
+  engine.setDarkMax(strength === "gentle" ? 0.9 : strength === "strong" ? 0.7 : 0.8);
   const t0 = performance.now();
   engine.dim(width, height, new Uint8Array(image.data.buffer), "latest").free();
   const ms = performance.now() - t0;

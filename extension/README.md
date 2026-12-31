@@ -1,6 +1,6 @@
-# Midnight Dimsum extension
+# midnight dimsum experimental extension
 
-A Chromium extension to test the algorithm on real pages. It dims bright
+A Chromium and Firefox extension to test the algorithm on real pages. It dims bright
 images on dark pages, in the page, with the Midnight Dimsum
 core compiled to WebAssembly. Nothing leaves the browser. The extension
 only dims images the page could read itself: it downloads each image again
@@ -16,10 +16,31 @@ package and the apps can be behind it.
 make extension
 ```
 
-The output is `extension/src`. It needs Chrome 140 or newer.
+In Chromium or Brave, load `extension/src` as an unpacked extension. It needs Chrome 140 or newer.
 
-The toolbar button switches the current site off and on, and tells the
-algorithm that a red screen filter is on.
+For Firefox, run `make extension-firefox`. Open `about:debugging#/runtime/this-firefox`,
+click **Load Temporary Add-on**, and select `target/firefox/manifest.json`.
+Firefox removes the temporary add-on on restart. After rebuilding, click
+**Reload** on the add-on and refresh the pages you want to test.
+
+Click the toolbar icon to open Settings in a new tab. It shows image
+counts and controls dimming globally or for the site you opened it from.
+You can also open Settings from the browser's extension manager.
+Automatic mode excludes sites you switch off.
+Selected sites only keeps a separate list of sites you switch on. Expand
+the active list to remove entries. Choose Gentle, Balanced (default) or
+Strong, then reload open tabs to apply changes.
+
+For each image, the extension combines its CSS background colour with the
+backgrounds behind it. On a dark background it looks for readable text
+colour on the image or its ancestors, starting outside any enclosing link.
+The algorithm uses these colours to invert text and its background
+where appropriate and dim photographic regions. Images on light backgrounds
+or without a contrasting text colour stay as they are.
+
+The extension skips images whose shorter displayed side is 96 CSS pixels
+or less. It also skips larger images when the image or its immediate parent
+is labelled as an avatar or profile picture.
 
 To compare the output with the original, move the pointer over a dimmed
 image: a small button at its top-right corner shows which one is on screen,
@@ -28,6 +49,19 @@ page, so links and page handlers do not run. The choice stays until the
 image changes.
 
 `make extension-check` runs the Playwright tests in Chromium.
+
+## Developer reporting
+
+Reporting is off by default. Enable **Advanced settings → Developer mode**
+in Settings and reload the site. Hover over the comparison button to
+see the background and text colours and processing time.
+Hover over a dimmed image on a secure page and click **Report**. This
+copies the original pixels as a PNG and opens a GitHub issue draft. Paste
+the image into the description, review it and submit it yourself. The
+extension sends no image or source URL to GitHub.
+
+Uncheck Developer mode and reload to turn it off. Developer mode retains
+the original image files in memory while their dimmed copies are in use.
 
 ## Known limits
 
@@ -42,11 +76,11 @@ image changes.
   gives a dimmed copy of that picture.
 - Pages whose Content Security Policy blocks `data:` images are
   not dimmed.
-- A page is dark when an element behind the image has a dark background
-  colour. Pages dark only through `color-scheme`, a gradient, or a backdrop
-  that is not behind the image in the DOM are treated as light. The colours
-  are read when the image is processed; a later theme change is noticed on
-  reload only.
+- Pages dark only through `color-scheme`, a gradient, or a backdrop
+  that is not behind the image in the DOM are treated as light. Images
+  update when the system colour preference changes, when `html` or `body`
+  changes class or inline style, or when `data-theme`, `data-color-mode`
+  or `data-color-scheme` changes. Other theme switches may need a reload.
 - Images larger than 4 megapixels are processed at 4 megapixels; files over
   16 MB or 64 megapixels are left as they are.
 - A page that keeps undoing the extension's changes to an image gets the

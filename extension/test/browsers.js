@@ -29,7 +29,7 @@ export async function launchChromium() {
 
 async function chromiumStorage(context, worker, s) {
   const page = await context.newPage();
-  await page.goto(new URL("/popup.html", worker.url()).href);
+  await page.goto(new URL("/settings.html", worker.url()).href);
   await page.evaluate((s) => chrome.storage.local.clear().then(() => chrome.storage.local.set(s)), s);
   await page.close();
 }
