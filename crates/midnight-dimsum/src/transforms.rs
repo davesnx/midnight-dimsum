@@ -977,29 +977,37 @@ pub(crate) fn components(
     member: impl Fn(usize) -> bool,
     mut f: impl FnMut(&[usize]),
 ) {
-    let h = n / w;
-    let mut seen = vec![false; n];
+    let (h, stride) = (n / w, w + 2);
+    // In rows of `stride`: a border spares the test for the image's edge.
+    let mut left = vec![false; stride * (h + 2)];
+    for (y, row) in left.chunks_exact_mut(stride).skip(1).take(h).enumerate() {
+        for (x, left) in row[1..=w].iter_mut().enumerate() {
+            *left = member(y * w + x);
+        }
+    }
+    let s = stride as isize;
+    let around = [-s - 1, -s, 1 - s, -1, 1, s - 1, s, s + 1];
     let mut part = Vec::new();
-    for start in 0..n {
-        if seen[start] || !member(start) {
+    for start in 0..left.len() {
+        if !left[start] {
             continue;
         }
-        seen[start] = true;
+        left[start] = false;
         part.clear();
         part.push(start);
         let mut head = 0;
-        while head < part.len() {
-            let (x, y) = (part[head] % w, part[head] / w);
+        while let Some(&place) = part.get(head) {
             head += 1;
-            for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                    let j = yy * w + xx;
-                    if !seen[j] && member(j) {
-                        seen[j] = true;
-                        part.push(j);
-                    }
+            for step in around {
+                let next = place.wrapping_add_signed(step);
+                if left[next] {
+                    left[next] = false;
+                    part.push(next);
                 }
             }
+        }
+        for i in &mut part {
+            *i = (*i / stride - 1) * w + *i % stride - 1;
         }
         f(&part);
     }
@@ -1269,7 +1277,7 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context, region: Option<&Region>) ->
     let s = &ctx.settings;
     let page = region.filter(|r| r.stats.is_page);
     let (mut opaque, mut light) = (0.0, 0.0);
-    let (mut last, mut is_light) = (f64::NAN, false);
+    let edge = srgb_to_linear(0.7);
     for i in 0..p.len() {
         if (p.a[i] as f64) < 0.5 {
             continue;
@@ -1277,9 +1285,11 @@ pub(crate) fn white_level(p: &Planes, ctx: &Context, region: Option<&Region>) ->
         let weight = page.map_or(1.0, |r| 1.0 - r.soft[i] as f64);
         opaque += weight;
         let y = ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64);
-        if y != last {
-            (last, is_light) = (y, linear_to_srgb(y.max(0.0)) >= 0.7);
-        }
+        let is_light = if (y - edge).abs() < 1e-6 {
+            linear_to_srgb(y) >= 0.7
+        } else {
+            y > edge
+        };
         if is_light {
             light += weight;
         }
