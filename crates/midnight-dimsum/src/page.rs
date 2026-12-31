@@ -878,7 +878,7 @@ pub(crate) struct Page {
 
 impl Page {
     /// Large images are judged as in [`crate::mask::page_region_fixed`].
-    pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions) -> Option<Self> {
+    pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions, threads: usize) -> Option<Self> {
         let palette = Palette::of_image(img.pixels(), o);
         let Some((w, h)) = mask_size(img.width(), img.height()) else {
             let (w, h) = (img.width() as usize, img.height() as usize);
@@ -900,7 +900,7 @@ impl Page {
         if frame.light == 0 {
             return None;
         }
-        let found = find_page(&Scene::of_srgb(small.all(), w, h, o), frame, o)?;
+        let found = find_page(&Scene::of_srgb(small.all(threads), w, h, o), frame, o)?;
         let scene = Scene::of_image(img, palette);
         let found = found.scaled(&scene, o);
         Some(Page { scene, found })
@@ -1631,7 +1631,7 @@ mod tests {
         let frame = Frame::of_shrunk(&small, w, h, &o);
         assert_eq!((&frame.rows, &frame.cols), (&(2..316), &(6..472)));
 
-        let scene = Scene::of_srgb(small.all(), w, h, &o);
+        let scene = Scene::of_srgb(small.all(1), w, h, &o);
         let mut ring = Vec::new();
         for y in 2..316 {
             for x in 6..472 {

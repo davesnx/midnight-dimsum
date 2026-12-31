@@ -1,6 +1,7 @@
 //! RGBA8 views and planar linear images. Ported from `src/image.js` (commit 8b7a67b).
 
 use crate::color::{DECODE, decode_f32, encode8_f32};
+use crate::threads::{parallel, portion};
 use crate::{Error, Result};
 
 /// Borrowed RGBA8 image: rows top to bottom, no padding, straight alpha.
@@ -121,7 +122,7 @@ pub fn decode(img: Rgba<'_>, out: &mut Planes) {
 /// transparent pixels lend theirs to no neighbour.
 pub fn shrink(img: Rgba<'_>, width: u32, height: u32, out: &mut Planes) {
     out.reset(width, height);
-    let px = Shrunk::new(img, width, height).all();
+    let px = Shrunk::new(img, width, height).all(1);
     for (i, [r, g, b, a]) in px.into_iter().enumerate() {
         out.r[i] = decode_f32(r as f64);
         out.g[i] = decode_f32(g as f64);
@@ -133,6 +134,10 @@ pub fn shrink(img: Rgba<'_>, width: u32, height: u32, out: &mut Planes) {
 /// Source rows narrowed side by side: no sum waits for the one before it.
 /// Wasm has no registers for that many sums.
 const ROWS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 8 };
+
+/// Output rows to give a thread at once, at least: the source rows of about
+/// four of them are filtered twice.
+const LEAST_ROWS: usize = 16;
 
 /// The image `shrink` makes, in sRGB: red, green, blue and alpha in 0..=1.
 pub(crate) struct Shrunk<'a> {
@@ -164,15 +169,30 @@ impl<'a> Shrunk<'a> {
         }
     }
 
-    pub(crate) fn all(&self) -> Vec<[f32; 4]> {
+    pub(crate) fn all(&self, threads: usize) -> Vec<[f32; 4]> {
+        if threads < 2 {
+            return self.part(&self.rows);
+        }
+        let rows = portion(self.rows.len(), threads).max(LEAST_ROWS);
+        parallel(
+            threads,
+            self.rows.chunks(rows),
+            || (),
+            |_, rows| self.part(rows),
+        )
+        .concat()
+    }
+
+    /// The output rows behind `rows`, which follow each other.
+    fn part(&self, rows: &[Taps]) -> Vec<[f32; 4]> {
         let w = self.columns.len();
-        let most = self.rows.iter().map(|t| t.weights.len()).max();
+        let most = rows.iter().map(|t| t.weights.len()).max();
         let kept = (most.unwrap_or(0) + ROWS).next_multiple_of(ROWS);
         let mut wide = vec![[[0f32; 4]; ROWS]; self.img.width as usize];
         let mut narrow = vec![[0f32; 4]; kept * w];
-        let mut ready = 0;
-        let mut out = Vec::with_capacity(self.rows.len() * w);
-        for taps in &self.rows {
+        let mut ready = rows.first().map_or(0, |taps| taps.from / ROWS * ROWS);
+        let mut out = Vec::with_capacity(rows.len() * w);
+        for taps in rows {
             while ready < taps.from + taps.weights.len() {
                 let place = ready % kept * w;
                 self.narrow(ready, &mut wide, &mut narrow[place..][..ROWS * w]);
@@ -386,7 +406,8 @@ mod tests {
                 let want: Vec<[f32; 4]> = (small.rows.iter())
                     .flat_map(|rows| (small.columns.iter()).map(|c| shrunk_pixel(img, c, rows)))
                     .collect();
-                assert_eq!(small.all(), want);
+                assert_eq!(small.all(1), want);
+                assert_eq!(small.all(3), want);
                 let to_w = to_w as usize;
                 for (y, row) in want.chunks_exact(to_w).enumerate() {
                     assert_eq!(small.row(y), row);
