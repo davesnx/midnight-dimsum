@@ -1,6 +1,6 @@
 //! RGBA8 views and planar linear images. Ported from `src/image.js` (commit 8b7a67b).
 
-use crate::color::{DECODE, encode8_f32, srgb_to_linear};
+use crate::color::{DECODE, decode_f32, encode8_f32};
 use crate::{Error, Result};
 
 /// Borrowed RGBA8 image: rows top to bottom, no padding, straight alpha.
@@ -121,48 +121,171 @@ pub fn decode(img: Rgba<'_>, out: &mut Planes) {
 /// transparent pixels lend theirs to no neighbour.
 pub fn shrink(img: Rgba<'_>, width: u32, height: u32, out: &mut Planes) {
     out.reset(width, height);
-    let (sw, sh) = (img.width as usize, img.height as usize);
-    let (w, h) = (width as usize, height as usize);
-    let xs = taps(sw, w);
-    let mut rows = vec![[0f32; 5]; w * sh];
-    for y in 0..sh {
-        let src = &img.data[4 * y * sw..4 * (y + 1) * sw];
-        for (x, (start, weights)) in xs.iter().enumerate() {
-            let mut acc = [0f32; 5];
-            for (k, &wt) in weights.iter().enumerate() {
-                let j = 4 * (start + k);
-                let a = src[j + 3] as f32;
-                for c in 0..3 {
-                    acc[c] += wt * (src[j + c] as f32 * a / 255.0);
-                }
-                acc[3] += wt * a;
-                acc[4] += wt * 255.0;
-            }
-            rows[y * w + x] = acc;
-        }
-    }
-    for (y, (start, weights)) in taps(sh, h).iter().enumerate() {
-        for x in 0..w {
-            let mut acc = [0f32; 5];
-            for (k, &wt) in weights.iter().enumerate() {
-                let row = rows[(start + k) * w + x];
-                for c in 0..5 {
-                    acc[c] += wt * row[c];
-                }
-            }
-            let unweight = if acc[3] > 0.0 { acc[4] / acc[3] } else { 0.0 };
-            let [r, g, b] = [0, 1, 2].map(|c| (acc[c] * unweight / 255.0).clamp(0.0, 1.0) as f64);
-            let a = (acc[3] / 255.0).clamp(0.0, 1.0);
-            let i = y * w + x;
-            out.r[i] = srgb_to_linear(r) as f32;
-            out.g[i] = srgb_to_linear(g) as f32;
-            out.b[i] = srgb_to_linear(b) as f32;
-            out.a[i] = a;
-        }
+    let px = Shrunk::new(img, width, height).all();
+    for (i, [r, g, b, a]) in px.into_iter().enumerate() {
+        out.r[i] = decode_f32(r as f64);
+        out.g[i] = decode_f32(g as f64);
+        out.b[i] = decode_f32(b as f64);
+        out.a[i] = a;
     }
 }
 
-fn taps(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
+/// Source rows narrowed side by side: no sum waits for the one before it.
+/// Wasm has no registers for that many sums.
+const ROWS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 8 };
+
+/// The image `shrink` makes, in sRGB: red, green, blue and alpha in 0..=1.
+pub(crate) struct Shrunk<'a> {
+    img: Rgba<'a>,
+    columns: Vec<Taps>,
+    rows: Vec<Taps>,
+    /// What a source row of 255s comes to in each column.
+    full: Vec<f32>,
+}
+
+/// The source pixels behind an output pixel, along one axis.
+struct Taps {
+    from: usize,
+    weights: Vec<f32>,
+}
+
+impl<'a> Shrunk<'a> {
+    pub(crate) fn new(img: Rgba<'a>, width: u32, height: u32) -> Self {
+        let columns = taps(img.width as usize, width as usize);
+        let full = columns
+            .iter()
+            .map(|t| t.weights.iter().fold(0.0, |sum, wt| sum + wt * 255.0))
+            .collect();
+        Shrunk {
+            img,
+            columns,
+            rows: taps(img.height as usize, height as usize),
+            full,
+        }
+    }
+
+    pub(crate) fn all(&self) -> Vec<[f32; 4]> {
+        let w = self.columns.len();
+        let most = self.rows.iter().map(|t| t.weights.len()).max();
+        let kept = (most.unwrap_or(0) + ROWS).next_multiple_of(ROWS);
+        let mut wide = vec![[[0f32; 4]; ROWS]; self.img.width as usize];
+        let mut narrow = vec![[0f32; 4]; kept * w];
+        let mut ready = 0;
+        let mut out = Vec::with_capacity(self.rows.len() * w);
+        for taps in &self.rows {
+            while ready < taps.from + taps.weights.len() {
+                let place = ready % kept * w;
+                self.narrow(ready, &mut wide, &mut narrow[place..][..ROWS * w]);
+                ready += ROWS;
+            }
+            out.extend(self.sum(taps, |y| &narrow[y % kept * w..][..w]));
+        }
+        out
+    }
+
+    pub(crate) fn row(&self, y: usize) -> Vec<[f32; 4]> {
+        let (w, taps) = (self.columns.len(), &self.rows[y]);
+        let mut wide = vec![[[0f32; 4]; ROWS]; self.img.width as usize];
+        let mut narrow = vec![[0f32; 4]; taps.weights.len().next_multiple_of(ROWS) * w];
+        for (k, rows) in narrow.chunks_exact_mut(ROWS * w).enumerate() {
+            self.narrow(taps.from + k * ROWS, &mut wide, rows);
+        }
+        self.sum(taps, |y| &narrow[(y - taps.from) * w..][..w])
+    }
+
+    pub(crate) fn column(&self, x: usize) -> Vec<[f32; 4]> {
+        let taps = &self.columns[x];
+        let narrow: Vec<[f32; 4]> = (self.img.data)
+            .chunks_exact(4 * self.img.width as usize)
+            .map(|row| {
+                let px = row[4 * taps.from..].chunks_exact(4).map(weighted);
+                px.zip(&taps.weights)
+                    .fold([0.0; 4], |sum, (px, &wt)| add(sum, wt, &px))
+            })
+            .collect();
+        self.rows
+            .iter()
+            .map(|taps| {
+                let (mut sum, mut full) = ([0.0; 4], 0.0);
+                for (px, &wt) in narrow[taps.from..].iter().zip(&taps.weights) {
+                    sum = add(sum, wt, px);
+                    full += wt * self.full[x];
+                }
+                unweighted(sum, full)
+            })
+            .collect()
+    }
+
+    /// Filters `ROWS` source rows from `y` on along the row. `wide` is room
+    /// for their pixels.
+    fn narrow(&self, y: usize, wide: &mut [[[f32; 4]; ROWS]], out: &mut [[f32; 4]]) {
+        let rows = self.img.data.chunks_exact(4 * wide.len());
+        for (r, row) in rows.skip(y).take(ROWS).enumerate() {
+            for (wide, px) in wide.iter_mut().zip(row.chunks_exact(4)) {
+                wide[r] = weighted(px);
+            }
+        }
+        let w = self.columns.len();
+        for (x, taps) in self.columns.iter().enumerate() {
+            let mut sums = [[0f32; 4]; ROWS];
+            for (px, &wt) in wide[taps.from..].iter().zip(&taps.weights) {
+                for (sum, px) in sums.iter_mut().zip(px) {
+                    *sum = add(*sum, wt, px);
+                }
+            }
+            for (r, sum) in sums.into_iter().enumerate() {
+                out[r * w + x] = sum;
+            }
+        }
+    }
+
+    /// An output row from narrowed source rows.
+    fn sum<'n>(&self, taps: &Taps, narrow: impl Fn(usize) -> &'n [[f32; 4]]) -> Vec<[f32; 4]> {
+        let mut sums = vec![[0f32; 4]; self.columns.len()];
+        let mut full = vec![0f32; self.columns.len()];
+        for (y, &wt) in (taps.from..).zip(&taps.weights) {
+            for (sum, px) in sums.iter_mut().zip(narrow(y)) {
+                *sum = add(*sum, wt, px);
+            }
+            for (sum, full) in full.iter_mut().zip(&self.full) {
+                *sum += wt * full;
+            }
+        }
+        for (sum, full) in sums.iter_mut().zip(full) {
+            *sum = unweighted(*sum, full);
+        }
+        sums
+    }
+}
+
+/// The channels of a pixel times its alpha, and the alpha, in 0..=255.
+#[inline(always)]
+fn weighted(px: &[u8]) -> [f32; 4] {
+    let [r, g, b, a] = [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32];
+    if px[3] == 255 {
+        return [r, g, b, a];
+    }
+    [r * a / 255.0, g * a / 255.0, b * a / 255.0, a]
+}
+
+#[inline(always)]
+fn add([r, g, b, a]: [f32; 4], wt: f32, px: &[f32; 4]) -> [f32; 4] {
+    [
+        r + wt * px[0],
+        g + wt * px[1],
+        b + wt * px[2],
+        a + wt * px[3],
+    ]
+}
+
+/// Undoes `weighted` for a sum where an opaque pixel would have `full`.
+fn unweighted([r, g, b, a]: [f32; 4], full: f32) -> [f32; 4] {
+    let unweight = if a > 0.0 { full / a } else { 0.0 };
+    let c = |v: f32| (v * unweight / 255.0).clamp(0.0, 1.0);
+    [c(r), c(g), c(b), (a / 255.0).clamp(0.0, 1.0)]
+}
+
+fn taps(src: usize, dst: usize) -> Vec<Taps> {
     let scale = src as f64 / dst as f64;
     let cubic = |x: f64| {
         let x = x.abs();
@@ -184,7 +307,10 @@ fn taps(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
                 .collect();
             let sum: f64 = weights.iter().sum();
             weights.iter_mut().for_each(|v| *v /= sum);
-            (lo, weights.into_iter().map(|v| v as f32).collect())
+            Taps {
+                from: lo,
+                weights: weights.into_iter().map(|v| v as f32).collect(),
+            }
         })
         .collect()
 }
@@ -226,6 +352,51 @@ mod tests {
                 height: 2
             }
         );
+    }
+
+    /// The filter for one output pixel: along the source rows, then across.
+    fn shrunk_pixel(img: Rgba<'_>, columns: &Taps, rows: &Taps) -> [f32; 4] {
+        let (mut sum, mut full) = ([0.0; 4], 0.0);
+        for (y, &wt) in (rows.from..).zip(&rows.weights) {
+            let (mut row, mut full_row) = ([0.0; 4], 0.0);
+            for (x, &wt) in (columns.from..).zip(&columns.weights) {
+                let px = &img.data[4 * (y * img.width as usize + x)..][..4];
+                row = add(row, wt, &weighted(px));
+                full_row += wt * 255.0;
+            }
+            sum = add(sum, wt, &row);
+            full += wt * full_row;
+        }
+        unweighted(sum, full)
+    }
+
+    #[test]
+    fn shrunk_lines_match_its_pixels() {
+        let mut state = 7u32;
+        for (w, h, to_w, to_h) in [(97, 61, 31, 20), (40, 130, 13, 43), (9, 9, 8, 1)] {
+            for alpha in [255, 0] {
+                let data: Vec<u8> = (0..4 * w * h)
+                    .map(|i| {
+                        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        (state >> 24) as u8 | if i % 4 == 3 { alpha } else { 0 }
+                    })
+                    .collect();
+                let img = Rgba::new(w, h, &data).unwrap();
+                let small = Shrunk::new(img, to_w, to_h);
+                let want: Vec<[f32; 4]> = (small.rows.iter())
+                    .flat_map(|rows| (small.columns.iter()).map(|c| shrunk_pixel(img, c, rows)))
+                    .collect();
+                assert_eq!(small.all(), want);
+                let to_w = to_w as usize;
+                for (y, row) in want.chunks_exact(to_w).enumerate() {
+                    assert_eq!(small.row(y), row);
+                }
+                for x in 0..to_w {
+                    let column: Vec<_> = want[x..].iter().step_by(to_w).copied().collect();
+                    assert_eq!(small.column(x), column);
+                }
+            }
+        }
     }
 
     #[test]

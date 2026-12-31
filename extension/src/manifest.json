@@ -3,6 +3,7 @@
   "name": "Midnight Dimsum",
   "version": "0.0.1",
   "description": "Dims bright images on dark pages.",
+  "minimum_chrome_version": "140",
   "permissions": ["storage"],
   "incognito": "not_allowed",
   "background": {

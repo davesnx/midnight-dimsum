@@ -41,7 +41,7 @@ function fits(width, height, size) {
 }
 
 async function dim({ file, mime, bg, text, red, size }) {
-  const bytes = Uint8Array.from(atob(file), (c) => c.charCodeAt(0));
+  const bytes = Uint8Array.fromBase64(file);
   if (animated(bytes)) return { skip: "animated" };
   if (size?.exact && size.width * size.height > MAX_DECODE) return { skip: "too large" };
   if (/svg/.test(mime)) return { skip: "type" };
@@ -81,7 +81,5 @@ async function dim({ file, mime, bg, text, red, size }) {
   const ms = performance.now() - t0;
   ctx.putImageData(image, 0, 0);
   const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-  let s = "";
-  for (let i = 0; i < png.length; i += 0x8000) s += String.fromCharCode(...png.subarray(i, i + 0x8000));
-  return { dataUrl: `data:image/png;base64,${btoa(s)}`, width, height, scaled: scale < 1, ms };
+  return { dataUrl: `data:image/png;base64,${png.toBase64()}`, width, height, scaled: scale < 1, ms };
 }

@@ -6,9 +6,10 @@ use midnight_dimsum::color::{
     DECODE, encode8, linear_to_oklab, luminance, oklab_to_linear, toe, toe_inv,
 };
 use midnight_dimsum::context::Context;
-use midnight_dimsum::image::{Planes, decode};
+use midnight_dimsum::image::{Planes, decode, encode};
 use midnight_dimsum::mask::{Lab, MaskOptions, Region, lab_planes, page_region, page_region_fixed};
-use midnight_dimsum::transforms::{self, Curve, RollOpts};
+use midnight_dimsum::metrics::metrics;
+use midnight_dimsum::transforms::{self, Cache, Curve, Inverted, RollOpts};
 use midnight_dimsum::{Metrics, Note, Outcome, Rgb8, Rgba, Scratch, Settings, Transform};
 
 #[track_caller]
@@ -498,6 +499,150 @@ fn text_invert_keeps_a_dark_photo_at_dark_max_and_dims_a_bright_one_more() {
     let gain_d = rd.outcome.gain.expect("dark gain");
     close(gain_d, 0.6, 0.02, "dark photo gain");
     assert!(gain_b < gain_d, "bright {gain_b} dark {gain_d}");
+}
+
+/// textInvert writes the bytes its stages give, and is scored on their planes
+#[test]
+fn text_invert_matches_its_stages() {
+    let mut seed = Lcg(3);
+    let mut noise = |below: u32| ((seed.next() >> 8) % below) as i32;
+    let mut report = |w: u32, h: u32, paper: Px, margin: u32| {
+        image(w, h, |x, y| {
+            let (word, letter) = (x / 30, x % 30);
+            if !(margin..w - margin).contains(&x) || y >= h - margin {
+                rgb(noise(90), 60 + noise(90), 30 + noise(90))
+            } else if y < h / 2 {
+                let ink = [[0, 0, 0], [20, 90, 200], [90, 90, 90], [200, 40, 40]];
+                let [r, g, b] = ink[word as usize % 4];
+                let written = y % 12 < 3 && (1..w / 30).contains(&word);
+                match letter {
+                    0 if written => [(r + 255) / 2, (g + 255) / 2, (b + 255) / 2, 255],
+                    1..24 if written => rgb(r, g, b),
+                    _ => paper,
+                }
+            } else if (20..w / 2 - 10).contains(&x) && y < h - 12 {
+                let v = 40 + (x + y) as i32 % 120;
+                rgb(v + noise(90), v + noise(60), v / 2 + noise(60))
+            } else if (w / 2 + 10..w - 20).contains(&x) && y < h / 2 + 28 {
+                rgb(29, 60, 140)
+            } else if (w / 2 + 10..w - 20).contains(&x) && (h / 2 + 36..h - 12).contains(&y) {
+                let across = (x - w / 2 - 10).min(w - 21 - x);
+                let faded = across.min(y - h / 2 - 36).min(h - 13 - y) < 6;
+                let v = if faded {
+                    178 + noise(24)
+                } else {
+                    60 + noise(120)
+                };
+                rgb(v, v, if faded && noise(6) == 0 { v - 25 } else { v })
+            } else {
+                paper
+            }
+        })
+    };
+    let reports = [
+        report(260, 160, rgb(255, 255, 255), 0),
+        report(260, 160, [0, 0, 0, 0], 0),
+        report(260, 160, [255, 255, 255, 200], 0),
+        report(600, 330, rgb(250, 249, 247), 0),
+        report(700, 400, rgb(255, 255, 255), 70),
+    ];
+    let mut letters = |clear: i32| {
+        image(300, 200, |x, y| {
+            let sky = [170, 205, 255];
+            let inks = [[20, 90, 200], [20, 100, 190], [0, 0, 0]];
+            let covers = [0, 1, 2, 4, 4];
+            let written = (10..290).contains(&x) && x % 25 < 20 && y % 12 < 3;
+            let boxed = |rim: u32| {
+                (20 + rim..200 - rim).contains(&x) && (130 + rim..190 - rim).contains(&y)
+            };
+            let (ink, cover) = match written {
+                _ if boxed(0) && !boxed(1) => (sky, 2),
+                _ if boxed(1) => (if written { inks[2] } else { sky }, 4),
+                true if y < 120 => (inks[noise(3) as usize], covers[noise(5) as usize]),
+                true => (sky, covers[noise(5) as usize]),
+                false => (sky, 0),
+            };
+            let [r, g, b] = ink.map(|v| 255 - (255 - v) * cover / 4 + noise(5) * (4 - cover));
+            let solid = cover == 0 || boxed(0) || noise(100) >= clear;
+            [r, g, b, if solid { 255 } else { 60 + noise(130) }]
+        })
+    };
+    let letters = [letters(0), letters(20)];
+    let (black, white) = (rgb(0, 0, 0), rgb(255, 255, 255));
+    let sparse = [
+        image(300, 200, |x, y| {
+            let panel = (60..280).contains(&x) && (95..190).contains(&y);
+            let inlay = (110..230).contains(&x) && (110..150).contains(&y);
+            let outer = x == 64 && (5..85).contains(&y);
+            let inner = y == 130 && (120..200).contains(&x);
+            match (outer || inner, panel && !inlay) {
+                (true, _) => black,
+                (_, true) => rgb(29, 60, 140),
+                _ => white,
+            }
+        }),
+        image(120, 90, |x, y| {
+            let hatched = (10..110).contains(&x) && (10..80).contains(&y);
+            let line = x % 4 == 0 || y % 4 == 0;
+            if hatched && line { black } else { white }
+        }),
+        image(120, 90, |x, y| {
+            let bar = (30..90).contains(&x) && (30..44).contains(&y);
+            if bar { black } else { white }
+        }),
+    ];
+    let photos = [
+        image(96, 64, |x, _| {
+            let v = 2 * x as i32;
+            rgb(v + noise(60), v / 2 + noise(90), 255 - v + noise(40))
+        }),
+        image(96, 64, |x, y| {
+            [2 * x as i32, 4 * y as i32, 200, 60 + noise(196)]
+        }),
+        image(80, 60, |x, y| {
+            let v = if (x + y) % 40 == 0 { 255 } else { noise(50) };
+            rgb(v, v, v / 2)
+        }),
+    ];
+    let pages = reports.iter().chain(&letters).chain(&sparse);
+    for theme in [
+        x_lights_out(),
+        settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
+        Settings {
+            k: 0.3,
+            ..settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9])
+        },
+    ] {
+        for (i, img) in photos.iter().chain(pages.clone()).enumerate() {
+            let (p, ctx) = (planes(img), Context::new(&theme));
+            let lab = lab(&p);
+            let region = page_region_fixed(img.rgba(), &p, &lab, &MaskOptions::default());
+            let cache = Cache {
+                img: img.rgba(),
+                lab: &lab,
+                region: Some(&region),
+                inverted: &Inverted::default(),
+            };
+            let want = transforms::run(Transform::TextInvert, &p, &ctx, Some(cache));
+            let mut bytes = vec![0; img.data.len()];
+            encode(&want.planes, &mut bytes);
+
+            let got = process(img, &theme, Transform::TextInvert, 0.3);
+            assert_eq!(region.stats.is_page, i >= photos.len(), "image {i}");
+            assert!(got.rgba == bytes, "image {i}");
+            let outcome = Outcome {
+                cap: want.cap,
+                gain: want.gain,
+                note: want.note,
+            };
+            assert_eq!(got.outcome, outcome, "image {i}");
+            assert_eq!(
+                got.metrics,
+                metrics(&want.planes, &lab, &ctx, 0.3),
+                "image {i}"
+            );
+        }
+    }
 }
 
 /// textInvert inverts a text screenshot with text no brighter than #999, and dims pale photos hard

@@ -21,6 +21,7 @@
 // for hosts; their items may change without notice.
 #[doc(hidden)]
 pub mod analyze;
+mod bits;
 #[doc(hidden)]
 pub mod color;
 #[doc(hidden)]
@@ -29,6 +30,7 @@ pub mod context;
 pub mod contrast_invert;
 #[doc(hidden)]
 pub mod css_invert;
+mod direct;
 #[doc(hidden)]
 pub mod edges;
 #[doc(hidden)]
@@ -37,8 +39,10 @@ pub mod elevation;
 pub mod image;
 #[doc(hidden)]
 pub mod mask;
+mod matte;
 #[doc(hidden)]
 pub mod metrics;
+mod page;
 #[doc(hidden)]
 pub mod pieces;
 #[doc(hidden)]
@@ -215,23 +219,35 @@ pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
     s: &'s mut Scratch,
+    planes_due: bool,
 }
 
 impl<'a, 's> Job<'a, 's> {
-    /// Decodes `img` into `scratch`.
+    /// Drops what `scratch` holds of the previous image; `img` is decoded
+    /// when a stage first needs it.
     pub fn new(img: Rgba<'a>, settings: &Settings, scratch: &'s mut Scratch) -> Self {
-        image::decode(img, &mut scratch.input);
+        scratch.input_ready = false;
         scratch.lab_ready = false;
         scratch.region = None;
+        scratch.page = None;
         scratch.inverted.clear();
         Job {
             img,
             ctx: Context::new(settings),
             s: scratch,
+            planes_due: false,
+        }
+    }
+
+    fn ensure_input(&mut self) {
+        if !self.s.input_ready {
+            image::decode(self.img, &mut self.s.input);
+            self.s.input_ready = true;
         }
     }
 
     fn ensure_lab(&mut self) {
+        self.ensure_input();
         if !self.s.lab_ready {
             mask::lab_planes(&self.s.input, &mut self.s.lab);
             self.s.lab_ready = true;
@@ -278,19 +294,14 @@ impl<'a, 's> Job<'a, 's> {
                 got: out.len(),
             });
         }
-        if transform.needs_mask() {
-            self.ensure_region();
-        } else if transform.needs_lab() {
-            self.ensure_lab();
+        if transform == Transform::TextInvert {
+            if let Some(outcome) = self.text_invert(out) {
+                self.planes_due = true;
+                return Ok(outcome);
+            }
         }
-        let s = &*self.s;
-        let cache = s.lab_ready.then_some(transforms::Cache {
-            img: self.img,
-            lab: &s.lab,
-            region: s.region.as_ref(),
-            inverted: &s.inverted,
-        });
-        let o = transforms::run(transform, &s.input, &self.ctx, cache);
+        self.planes_due = false;
+        let o = self.run(transform);
         image::encode(&o.planes, out);
         self.s.out = o.planes;
         Ok(Outcome {
@@ -300,9 +311,51 @@ impl<'a, 's> Job<'a, 's> {
         })
     }
 
+    /// `textInvert` from bytes to bytes, or `None` when only the planes give
+    /// the result.
+    fn text_invert(&mut self, out: &mut [u8]) -> Option<Outcome> {
+        let detect = || page::Page::of(self.img, &mask::MaskOptions::default());
+        let page = self.s.page.get_or_insert_with(detect).as_ref();
+        let dimmed = match page {
+            Some(page) => matte::page(self.img, page, &self.ctx, out)?,
+            None => direct::photo(self.img, &self.ctx, out),
+        };
+        Some(Outcome {
+            cap: Some(dimmed.white_y),
+            gain: Some(dimmed.gain),
+            note: Some(Note::TextInvert {
+                text_zone: page.map(|p| p.found.stats.closed_frac),
+                light_share: dimmed.light_share,
+                level: dimmed.level,
+                channel_capped: Some(dimmed.capped),
+            }),
+        })
+    }
+
+    fn run(&mut self, transform: Transform) -> transforms::Output {
+        if transform.needs_mask() {
+            self.ensure_region();
+        } else if transform.needs_lab() {
+            self.ensure_lab();
+        } else {
+            self.ensure_input();
+        }
+        let s = &*self.s;
+        let cache = s.lab_ready.then_some(transforms::Cache {
+            img: self.img,
+            lab: &s.lab,
+            region: s.region.as_ref(),
+            inverted: &s.inverted,
+        });
+        transforms::run(transform, &s.input, &self.ctx, cache)
+    }
+
     /// Scores the last [`Job::dim`] output as shown on the page;
     /// `area_frac` is the share of the viewport the image covers.
     pub fn metrics(&mut self, area_frac: f64) -> metrics::Metrics {
+        if std::mem::take(&mut self.planes_due) {
+            self.s.out = self.run(Transform::TextInvert).planes;
+        }
         self.ensure_lab();
         metrics::metrics(&self.s.out, &self.s.lab, &self.ctx, area_frac)
     }

@@ -8,7 +8,7 @@
 use core::fmt;
 
 use crate::color::{
-    DECODE, clamp01, encode8_f32, js_round, linear_to_srgb, oklab_to_linear_clipped, pct,
+    DECODE, clamp01, encode8_f32, js_round, length, linear_to_srgb, oklab_to_linear_clipped, pct,
     smoothstep, srgb_to_linear, to_fixed, toe, toe_inv,
 };
 use crate::context::Context;
@@ -508,6 +508,10 @@ impl Curve {
         }
     }
 
+    pub(crate) fn knee(self) -> f64 {
+        self.knee
+    }
+
     #[inline]
     pub fn apply(self, y: f64) -> f64 {
         if y <= self.knee {
@@ -518,7 +522,7 @@ impl Curve {
     }
 }
 
-const BINS: usize = 2048;
+pub(crate) const BINS: usize = 2048;
 
 #[inline]
 fn bin(y: f32) -> usize {
@@ -561,7 +565,7 @@ pub fn invert_range(
     for i in 0..p.len() {
         let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
         let w = if ctx.keep_color {
-            keep_weight(ai.hypot(bi))
+            keep_weight(length(ai, bi))
         } else {
             0.0
         };
@@ -592,7 +596,7 @@ pub(crate) fn invert_pixel(li: f64, ai: f64, bi: f64, w: f64, ctx: &Context) -> 
     }
     // A near-grey pixel takes the page's colours only: its faint own tint
     // added to the page's would tint grey text.
-    let own = smoothstep((ai.hypot(bi) - NEUTRAL) / (2.0 * NEUTRAL));
+    let own = smoothstep((length(ai, bi) - NEUTRAL) / (2.0 * NEUTRAL));
     let a = own * ai + (1.0 - t) * bg_a + t * tx_a;
     let b = own * bi + (1.0 - t) * bg_b + t * tx_b;
     let [mut r, mut g, mut bb] = oklab_to_linear_clipped(toe_inv(clamp01(lr)), a, b);
@@ -617,16 +621,16 @@ pub(crate) const UNMIX_RADIUS: usize = 1;
 pub(crate) const UNMIX_TOLERANCE: f32 = 0.05;
 
 /// A pixel this close to the page paper's darkness (1 - sRGB) is paper.
-const PAPER_BAND: f32 = 0.03;
+pub(crate) const PAPER_BAND: f32 = 0.03;
 /// An edge pixel has paper within this radius (between two strokes it may
 /// be two pixels away).
-const PAPER_RADIUS: usize = 2;
+pub(crate) const PAPER_RADIUS: usize = 2;
 
 /// A colour on tinted paper (see `Region::tinted`) this much lighter (OKLab
 /// toe L) than the text is inverted like paper; one at the text's lightness
 /// is kept. Kept, it would land at the text level, as light as the
 /// inverted text on it.
-const TINT_RAMP: f64 = 0.2;
+pub(crate) const TINT_RAMP: f64 = 0.2;
 
 /// Below this OKLab chroma a pixel is neutral and skips the ink search.
 pub(crate) const NEUTRAL: f64 = 0.005;
@@ -680,7 +684,7 @@ fn invert_range_unmixed(p: &Planes, lab: &Lab, ctx: &Context, region: &Region, o
             let i = y * w + x;
             let (li, ai, bi) = (lab.l[i] as f64, lab.a[i] as f64, lab.b[i] as f64);
             let used = region.soft[i] > 0.0 || region.seam.get(i).is_some_and(|&v| v != 0);
-            if !used || ai.hypot(bi) < NEUTRAL {
+            if !used || length(ai, bi) < NEUTRAL {
                 // Photo pixels: the matte does not use them. A neutral pixel
                 // mixes paper with neutral ink: inverted.
                 let own = if used { 0.0 } else { keep(i) };
@@ -1068,6 +1072,87 @@ fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
     }
 }
 
+/// The tone mapping of `dim`: one gain, then a shoulder on luminance.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Exposure {
+    pub(crate) curve: Curve,
+    pub(crate) gain: f64,
+}
+
+impl Exposure {
+    /// The gain that lands the 99th percentile of `whole` (of `hist` when
+    /// `None`) at `white_y`, lowered for T2, and that percentile. The mean
+    /// counts `hist` and `fixed_sum` over `n` pixels.
+    pub(crate) fn solve(
+        hist: &[f64],
+        whole: Option<&[f64]>,
+        fixed_sum: f64,
+        n: usize,
+        white_y: f64,
+        ctx: &Context,
+    ) -> (Self, f64) {
+        let curve = Curve::new(ctx.max_y.min(white_y * 1.25), 0.6);
+        let centre = |k: usize| (k as f64 + 0.5) / BINS as f64;
+        let mean_for = |g: f64| {
+            let mut sum = fixed_sum;
+            for (k, &h) in hist.iter().enumerate() {
+                if h != 0.0 {
+                    sum += h * curve.apply(g * centre(k));
+                }
+            }
+            sum / n as f64
+        };
+        let top = whole.unwrap_or(hist);
+        let total: f64 = top.iter().sum();
+        let mut acc = 0.0;
+        let mut k99 = BINS - 1;
+        for (k, &h) in top.iter().enumerate() {
+            acc += h;
+            if acc >= 0.99 * total {
+                k99 = k;
+                break;
+            }
+        }
+        let highlight = centre(k99).max(1e-4);
+        let mut gain = ctx.max_gain.min(white_y / highlight);
+        let unshouldered: f64 = hist.iter().enumerate().map(|(k, &h)| h * centre(k)).sum();
+        let surely_within = curve.span >= 0.0
+            && (fixed_sum + gain * unshouldered) / n as f64 <= ctx.max_mean * (1.0 - 1e-9);
+        if !surely_within && mean_for(gain) > ctx.max_mean {
+            let (mut lo, mut hi) = (0.02, gain);
+            for _ in 0..24 {
+                let mid = (lo + hi) / 2.0;
+                if mean_for(mid) <= ctx.max_mean {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            gain = lo;
+        }
+        (Exposure { curve, gain }, highlight)
+    }
+
+    /// The factor for one colour of luminance `y`, and whether the second
+    /// shoulder, on the brightest channel, lowered it: a vivid red can sit
+    /// under the luminance cap while its red channel is far above it.
+    #[inline]
+    pub(crate) fn at(self, r: f64, g: f64, b: f64, y: f64, channel_cap: bool) -> (f64, bool) {
+        let k = if y > 0.0 {
+            self.curve.apply(self.gain * y) / y
+        } else {
+            self.gain
+        };
+        let m = r.max(g).max(b) * k;
+        if channel_cap && m > 0.0 {
+            let c = self.curve.apply(m) / m;
+            (k * c, c < 0.999)
+        } else {
+            (k, false)
+        }
+    }
+}
+
 /// `dim`: one gain on linear light (like CSS brightness()) so the image's
 /// highlights land at the white level, lowered further for T2, with a
 /// shoulder on luminance and optionally on the brightest channel.
@@ -1084,7 +1169,6 @@ pub fn dim(
         s.y[i] = ctx.lum(p.r[i] as f64, p.g[i] as f64, p.b[i] as f64) as f32;
     }
     let white_y = opt.white_y;
-    let f = Curve::new(ctx.max_y.min(white_y * 1.25), 0.6);
     s.hist.clear();
     s.hist.resize(BINS, 0.0);
     s.whole.clear();
@@ -1101,56 +1185,9 @@ pub fn dim(
             fixed_sum += (1.0 - a) * ctx.y_bg;
         }
     }
-    let hist = &s.hist;
-    let mean_for = |g: f64| {
-        let mut sum = fixed_sum;
-        for (k, &h) in hist.iter().enumerate() {
-            if h != 0.0 {
-                sum += h * f.apply(g * ((k as f64 + 0.5) / BINS as f64));
-            }
-        }
-        sum / n as f64
-    };
-    let top = if opt.whole_highlight { &s.whole } else { hist };
-    let total: f64 = top.iter().sum();
-    let mut acc = 0.0;
-    let mut k99 = BINS - 1;
-    for (k, &h) in top.iter().enumerate() {
-        acc += h;
-        if acc >= 0.99 * total {
-            k99 = k;
-            break;
-        }
-    }
-    let highlight = ((k99 as f64 + 0.5) / BINS as f64).max(1e-4);
-    let mut g = ctx.max_gain.min(white_y / highlight);
-    if mean_for(g) > ctx.max_mean {
-        let (mut lo, mut hi) = (0.02, g);
-        for _ in 0..24 {
-            let mid = (lo + hi) / 2.0;
-            if mean_for(mid) <= ctx.max_mean {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        g = lo;
-    }
+    let whole = opt.whole_highlight.then_some(&s.whole[..]);
+    let (light, highlight) = Exposure::solve(&s.hist, whole, fixed_sum, n, white_y, ctx);
     out.reset_like(p);
-    // Second shoulder on the brightest channel: a vivid red can sit under the
-    // luminance cap while its red channel is far above it.
-    let fc = opt.channel_cap.then_some(f);
-    let gain = |r: f64, gr: f64, b: f64, y: f64| {
-        let k = if y > 0.0 { f.apply(g * y) / y } else { g };
-        let m = r.max(gr).max(b) * k;
-        match fc {
-            Some(fc) if m > 0.0 => {
-                let c = fc.apply(m) / m;
-                (k * c, c < 0.999)
-            }
-            _ => (k, false),
-        }
-    };
     let mut capped = 0.0;
     let mut last = [f64::NAN; 3];
     let (mut k, mut cap) = (0.0, false);
@@ -1158,7 +1195,7 @@ pub fn dim(
         let (r, gr, b) = (p.r[i] as f64, p.g[i] as f64, p.b[i] as f64);
         if [r, gr, b] != last {
             last = [r, gr, b];
-            (k, cap) = gain(r, gr, b, s.y[i] as f64);
+            (k, cap) = light.at(r, gr, b, s.y[i] as f64, opt.channel_cap);
         }
         if cap {
             capped += p.a[i] as f64;
@@ -1169,7 +1206,7 @@ pub fn dim(
     }
     DimResult {
         cap: white_y,
-        gain: g,
+        gain: light.gain,
         highlight,
         capped: capped / n as f64,
     }

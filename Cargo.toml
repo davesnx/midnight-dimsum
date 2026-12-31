@@ -27,3 +27,7 @@ opt-level = 3
 inherits = "release"
 opt-level = "s"
 panic = "abort"
+
+# Except in the core, where the time goes.
+[profile.wasm.package.midnight-dimsum]
+opt-level = 2
