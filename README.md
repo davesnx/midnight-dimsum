@@ -22,6 +22,7 @@ photographs. `midnight-dimsum` handles each of these cases differently.
 - [Kotlin (Android)](android/lib/README.md) · Dim a file, byte array or input stream on a worker thread.
 - [Swift (iOS)](#swift) · Dim `Data`, a file URL or an input stream.
 - [Rust](crates/midnight-dimsum/README.md) · Enable the `image` feature for encoded bytes.
+- Experimental browser extension for [Chrome and Brave](extension/README.md#chrome-and-brave) or [Firefox](extension/README.md#firefox) · Dim bright images on dark pages.
 
 [Teach your agent how to use this](docs/agent.md)
 

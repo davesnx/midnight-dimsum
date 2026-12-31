@@ -12,23 +12,33 @@ package and the apps can be behind it.
 
 ## Build
 
+### Chrome and Brave
+
 ```
 make extension
 ```
 
-In Chromium or Brave, load `extension/src` as an unpacked extension. It needs Chrome 140 or newer.
+Load `extension/src` as an unpacked extension in Chrome 140 or newer, Brave or another Chromium browser.
 
-For Firefox, run `make extension-firefox`. Open `about:debugging#/runtime/this-firefox`,
+### Firefox
+
+```
+make extension-firefox
+```
+
+Open `about:debugging#/runtime/this-firefox`,
 click **Load Temporary Add-on**, and select `target/firefox/manifest.json`.
 Firefox removes the temporary add-on on restart. After rebuilding, click
 **Reload** on the add-on and refresh the pages you want to test.
+
+## Settings
 
 Click the toolbar icon to open Settings in a new tab. It shows image
 counts and controls dimming globally or for the site you opened it from.
 You can also open Settings from the browser's extension manager.
 Automatic mode excludes sites you switch off.
-Selected sites only keeps a separate list of sites you switch on. Expand
-the active list to remove entries. Choose Gentle, Balanced (default) or
+Selected sites only keeps a separate list of sites you switch on. Click
+**Remove** to delete a site from the active list. Choose Gentle, Balanced (default) or
 Strong, then reload open tabs to apply changes.
 
 For each image, the extension combines its CSS background colour with the
