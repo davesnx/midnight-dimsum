@@ -1,5 +1,3505 @@
 [
   {
+    "id": "blog-arnav-npm-downloads",
+    "file": "blog-arnav-npm-downloads.webp",
+    "source": "arnav.tech",
+    "hint": "npm stats on white: grey and black text, purple sparkline with pale fill, small green badge, thin dividers",
+    "title": "I wrote my own pi subagent manager, and here's why: npm weekly downloads",
+    "url": "https://arnav.tech/_astro/npm-weekly-downloads.BsAGa-yl_8vaCx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
+    "id": "blog-arnav-pi-subagents",
+    "file": "blog-arnav-pi-subagents.webp",
+    "source": "arnav.tech",
+    "hint": "light terminal screenshot on pale lavender: purple, green and orange text, white text on purple labels",
+    "title": "I wrote my own pi subagent manager, and here's why: terminal cover",
+    "url": "https://arnav.tech/_astro/cover.DM0gN_dL_1MSLvx.webp",
+    "page": "https://arnav.tech/posts/i-wrote-my-own-pi-subagent-manager-and-heres-why/"
+  },
+  {
+    "id": "blog-bottosson-cam16-gamut",
+    "file": "blog-bottosson-cam16-gamut.png",
+    "source": "bottosson.github.io",
+    "hint": "rainbow gamut slice with black ellipses on white",
+    "title": "A perceptual color space for image processing: CAM16 gamut plot",
+    "url": "https://bottosson.github.io/img/oklab/cam16_luo_rigg.png",
+    "page": "https://bottosson.github.io/posts/oklab/"
+  },
+  {
+    "id": "blog-bottosson-flowers",
+    "file": "blog-bottosson-flowers.jpg",
+    "source": "bottosson.github.io",
+    "hint": "meadow photo with magenta and blue flowers",
+    "title": "sRGB gamut clipping: original flower photo",
+    "url": "https://bottosson.github.io/img/gamutclipping/flowers/original.jpg",
+    "page": "https://bottosson.github.io/posts/gamutclipping/"
+  },
+  {
+    "id": "blog-bottosson-hsl-field",
+    "file": "blog-bottosson-hsl-field.png",
+    "source": "bottosson.github.io",
+    "hint": "full rainbow gradient from white to black",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: HSL colour field",
+    "url": "https://bottosson.github.io/img/colorpicker/okhsl_s_slice_100.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-hsv-wheel",
+    "file": "blog-bottosson-hsv-wheel.png",
+    "source": "bottosson.github.io",
+    "hint": "colour wheel with grey slider on mid-grey",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: HSV colour picker",
+    "url": "https://bottosson.github.io/img/colorpicker/hsl-picker.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-hue-triangle",
+    "file": "blog-bottosson-hue-triangle.png",
+    "source": "bottosson.github.io",
+    "hint": "pink gamut triangle on mid-grey plot, transparent margin",
+    "title": "sRGB gamut clipping: sRGB slice at hue 0",
+    "url": "https://bottosson.github.io/img/gamutclipping/hueslices/0.png",
+    "page": "https://bottosson.github.io/posts/gamutclipping/"
+  },
+  {
+    "id": "blog-bottosson-munsell-tree",
+    "file": "blog-bottosson-munsell-tree.jpg",
+    "source": "bottosson.github.io",
+    "hint": "photo of a Munsell colour tree on light grey",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: physical colour model",
+    "url": "https://bottosson.github.io/img/colorpicker/846px-Munsell_color-tree_hg.jpg",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-ncs-picker",
+    "file": "blog-bottosson-ncs-picker.png",
+    "source": "bottosson.github.io",
+    "hint": "app screenshot, green header and pale colour ring",
+    "title": "Two new color spaces for color picking - Okhsv and Okhsl: NCS colour picker app",
+    "url": "https://bottosson.github.io/img/colorpicker/ncs_color_picker.png",
+    "page": "https://bottosson.github.io/posts/colorpicker/"
+  },
+  {
+    "id": "blog-bottosson-oklab-munsell",
+    "file": "blog-bottosson-oklab-munsell.png",
+    "source": "bottosson.github.io",
+    "hint": "scatter plot of coloured rings on white, transparent margin",
+    "title": "A perceptual color space for image processing: Munsell hue rings in Oklab",
+    "url": "https://bottosson.github.io/img/oklab/oklab_munsell.png",
+    "page": "https://bottosson.github.io/posts/oklab/"
+  },
+  {
+    "id": "blog-bounteous-colour-table",
+    "file": "blog-bounteous-colour-table.png",
+    "source": "bounteous.com",
+    "hint": "grid of colour swatches on white",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: colour swatches, light",
+    "url": "https://www.bounteous.com/sites/default/files/2023-02/unnamed_4.png",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-bounteous-logo-contrast",
+    "file": "blog-bounteous-logo-contrast.jpg",
+    "source": "bounteous.com",
+    "hint": "blue logos on white and on black",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: logo on both themes",
+    "url": "https://www.bounteous.com/sites/default/files/inline-images/unnamed-1.jpg",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-bounteous-people-light",
+    "file": "blog-bounteous-people-light.png",
+    "source": "bounteous.com",
+    "hint": "text, flat people illustration and button on white",
+    "title": "Dark Mode in Emails - Tips and Best Practices | Bounteous: email with illustration, light",
+    "url": "https://www.bounteous.com/sites/default/files/2023-02/unnamed_0.png",
+    "page": "https://www.bounteous.com/insights/2023/02/10/dark-mode-emails-tips-and-best-practices/"
+  },
+  {
+    "id": "blog-campaignmonitor-old-computer",
+    "file": "blog-campaignmonitor-old-computer.png",
+    "source": "campaignmonitor.com",
+    "hint": "photo of a beige computer cut out on white",
+    "title": "The Developer's Guide to Dark Mode in Email: computer on white",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/image18.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-campaignmonitor-seagull",
+    "file": "blog-campaignmonitor-seagull.png",
+    "source": "campaignmonitor.com",
+    "hint": "two pale seagull photos, dimmed and bright",
+    "title": "The Developer's Guide to Dark Mode in Email: photo brightness for dark mode",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/img-filter.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-campaignmonitor-sport-products",
+    "file": "blog-campaignmonitor-sport-products.webp",
+    "source": "campaignmonitor.com",
+    "hint": "product shirt cutout and football photo on white",
+    "title": "The Developer's Guide to Dark Mode in Email: shop email, light",
+    "url": "https://www.campaignmonitor.com/wp-content/uploads/2019/12/w-second.png",
+    "page": "https://www.campaignmonitor.com/resources/guides/dark-mode-in-email/"
+  },
+  {
+    "id": "blog-css-tricks-bright-cards",
+    "file": "blog-css-tricks-bright-cards.png",
+    "source": "css-tricks.com",
+    "hint": "dark article cards with white product photos",
+    "title": "Dark Mode in CSS Guide | CSS-Tricks: bright photos on dark page",
+    "url": "https://css-tricks.com/wp-content/uploads/2020/06/image-normal-1.png",
+    "page": "https://css-tricks.com/a-complete-guide-to-dark-mode-on-the-web/"
+  },
+  {
+    "id": "blog-darkreader-benchmark-bars",
+    "file": "blog-darkreader-benchmark-bars.png",
+    "source": "github.com",
+    "hint": "blue bar chart on black, labels lost",
+    "title": "[phoronix.com] Benchmark SVG \"images\" in tests have not inverted texts · Issue #10968 · darkreader/darkreader · GitHub: benchmark chart with lost labels",
+    "url": "https://user-images.githubusercontent.com/1755531/227742485-028ec77e-9fe8-4d1f-b25f-902afd200529.png",
+    "page": "https://github.com/darkreader/darkreader/issues/10968"
+  },
+  {
+    "id": "blog-darkreader-class-diagram",
+    "file": "blog-darkreader-class-diagram.png",
+    "source": "github.com",
+    "hint": "class diagram on dark, black text and light outlines",
+    "title": "Fails on PyGObject class diagrams · Issue #1791 · darkreader/darkreader · GitHub: class diagram with lost text",
+    "url": "https://user-images.githubusercontent.com/3728987/69657643-6e7c6000-1059-11ea-86c6-f673382d6526.png",
+    "page": "https://github.com/darkreader/darkreader/issues/1791"
+  },
+  {
+    "id": "blog-darkreader-docs-photo",
+    "file": "blog-darkreader-docs-photo.png",
+    "source": "github.com",
+    "hint": "dark document with a mountain photo in a white frame",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: document photo with white frame",
+    "url": "https://github.com/darkreader/darkreader/assets/55496551/e836fec9-dcbc-4cd5-9935-e9902311abe7",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-google-open-source",
+    "file": "blog-darkreader-google-open-source.png",
+    "source": "github.com",
+    "hint": "coloured route lines on grey under a white header",
+    "title": "https://opensource.google/ logo is broken · Issue #2978 · darkreader/darkreader · GitHub: Google Open Source header",
+    "url": "https://user-images.githubusercontent.com/49951816/86126821-3c474b00-badf-11ea-9c2c-ceac2e7c9d27.png",
+    "page": "https://github.com/darkreader/darkreader/issues/2978"
+  },
+  {
+    "id": "blog-darkreader-knight-art",
+    "file": "blog-darkreader-knight-art.png",
+    "source": "github.com",
+    "hint": "dark knight artwork on white with thin border",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: artwork in Google Docs, original",
+    "url": "https://user-images.githubusercontent.com/86329857/164997270-5c1a1a67-3a29-4050-899b-8cb4d265cb12.png",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-knight-art-inverted",
+    "file": "blog-darkreader-knight-art-inverted.png",
+    "source": "github.com",
+    "hint": "knight artwork as a pale negative on black",
+    "title": "[Broken Website] Google Docs has inverted images · Issue #8730 · darkreader/darkreader · GitHub: artwork inverted wrongly",
+    "url": "https://user-images.githubusercontent.com/86329857/164997156-6cfb18b0-ee45-470d-ab54-a6a505b462c5.png",
+    "page": "https://github.com/darkreader/darkreader/issues/8730"
+  },
+  {
+    "id": "blog-darkreader-mermaid-white-boxes",
+    "file": "blog-darkreader-mermaid-white-boxes.png",
+    "source": "github.com",
+    "hint": "dark page with white diagram boxes, text lost",
+    "title": "[Broken Website] mermaid diagrams · Issue #2852 · darkreader/darkreader · GitHub: mermaid diagram with lost text",
+    "url": "https://user-images.githubusercontent.com/18226001/84570085-2f7fe300-adce-11ea-86d1-7d4ac5fcade2.png",
+    "page": "https://github.com/darkreader/darkreader/issues/2852"
+  },
+  {
+    "id": "blog-darkreader-miro-cologne",
+    "file": "blog-darkreader-miro-cologne.png",
+    "source": "github.com",
+    "hint": "cathedral photo with inverted colours and black text",
+    "title": "[Broken Website] Miro.com Board Inverted Images · Issue #9465 · darkreader/darkreader · GitHub: board photo inverted",
+    "url": "https://user-images.githubusercontent.com/49513/182721933-de7348e9-a9b6-4c87-a4de-d20217bce31c.png",
+    "page": "https://github.com/darkreader/darkreader/issues/9465"
+  },
+  {
+    "id": "blog-darkreader-satellite-inverted",
+    "file": "blog-darkreader-satellite-inverted.png",
+    "source": "github.com",
+    "hint": "satellite map, pale sea and dark clouds",
+    "title": "[Broken Website] Google Maps Satellite images incorrectly inverted · Issue #14919 · darkreader/darkreader · GitHub: Google Maps satellite inverted",
+    "url": "https://github.com/user-attachments/assets/bd964601-9974-4eb7-8780-ce21bbbcd3d2",
+    "page": "https://github.com/darkreader/darkreader/issues/14919"
+  },
+  {
+    "id": "blog-darkreader-satellite-town",
+    "file": "blog-darkreader-satellite-town.png",
+    "source": "github.com",
+    "hint": "satellite photo of a town, pale inverted colours",
+    "title": "Google Chrome german google maps and timeline satellite images inverted · Issue #3323 · darkreader/darkreader · GitHub: town satellite inverted",
+    "url": "https://user-images.githubusercontent.com/14993570/89171576-af7e2a00-d581-11ea-8f33-38ba7d322921.png",
+    "page": "https://github.com/darkreader/darkreader/issues/3323"
+  },
+  {
+    "id": "blog-darkreader-sheets-inverted",
+    "file": "blog-darkreader-sheets-inverted.png",
+    "source": "github.com",
+    "hint": "dark spreadsheet with the photo inverted to white",
+    "title": "Google Sheets: The Images are color inverted · Issue #1934 · darkreader/darkreader · GitHub: spreadsheet photo inverted",
+    "url": "https://user-images.githubusercontent.com/53832177/193626910-b4f160e6-b31d-4caf-87b4-331124ddd2d4.png",
+    "page": "https://github.com/darkreader/darkreader/issues/1934"
+  },
+  {
+    "id": "blog-datacarpentry-roots",
+    "file": "blog-datacarpentry-roots.png",
+    "source": "github.com",
+    "hint": "photo of plant roots on pale grey paper",
+    "title": "Image inversion in dark mode is problematic · Issue #349 · datacarpentry/image-processing · GitHub: root scan photo",
+    "url": "https://github.com/user-attachments/assets/21ad4974-256a-4c15-bcee-1e294581a354",
+    "page": "https://github.com/datacarpentry/image-processing/issues/349"
+  },
+  {
+    "id": "blog-datawrapper-background-scatter",
+    "file": "blog-datawrapper-background-scatter.png",
+    "source": "datawrapper.de",
+    "hint": "scatter plot of black and pale dots on white",
+    "title": "What background color should your data vis have? | Datawrapper Blog: lightness of chart backgrounds",
+    "url": "https://datawrapper.dwcdn.net/yzuYH/full.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-chart-collage",
+    "file": "blog-datawrapper-chart-collage.webp",
+    "source": "datawrapper.de",
+    "hint": "collage of charts on many background colours",
+    "title": "What background color should your data vis have? | Datawrapper Blog: chart background collage",
+    "url": "https://datawrapper.de/cdn-cgi/image/quality=85,width=1920,f=auto,fit=cover/https://kirby.datawrapper.de/media/pages/blog/background-color-of-data-visualizations/f2fdce91ad-1740123161/yayaya.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-economist-scatter",
+    "file": "blog-datawrapper-economist-scatter.webp",
+    "source": "datawrapper.de",
+    "hint": "two scatter plots on pale blue",
+    "title": "What background color should your data vis have? | Datawrapper Blog: scatter plots on tinted background",
+    "url": "https://datawrapper.de/cdn-cgi/image/quality=85,width=1920,f=auto,fit=cover/https://kirby.datawrapper.de/media/pages/blog/background-color-of-data-visualizations/5fa71199be-1740123161/yay.png",
+    "page": "https://www.datawrapper.de/blog/background-color-of-data-visualizations"
+  },
+  {
+    "id": "blog-datawrapper-trust-areas",
+    "file": "blog-datawrapper-trust-areas.png",
+    "source": "datawrapper.de",
+    "hint": "stacked area chart in pale red and blue on white",
+    "title": "New: Dark mode for all Datawrapper visualizations | Datawrapper Blog: pale area chart",
+    "url": "https://datawrapper.dwcdn.net/hrkyV/full.png",
+    "page": "https://www.datawrapper.de/blog/dark-mode-for-embedded-visualizations"
+  },
+  {
+    "id": "blog-dev-to-outline-logos",
+    "file": "blog-dev-to-outline-logos.jpg",
+    "source": "dev.to",
+    "hint": "grid of black and white logos on dark and light tiles",
+    "title": "Dark Mode is breaking your branding—easy fix! - DEV Community: logo outlines compared",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/uploads/articles/gtp39rvy6eoatyprrp6k.jpg",
+    "page": "https://dev.to/ulitroyo/about-your-transparent-logo-1ik0"
+  },
+  {
+    "id": "blog-dev-to-villains-comic",
+    "file": "blog-dev-to-villains-comic.jpg",
+    "source": "dev.to",
+    "hint": "greyscale comic drawing with speech bubbles",
+    "title": "One line - Dark Mode using CSS - DEV Community: comic with grey shading",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/ymwhz84dzmm9oco6mpyu.jpeg",
+    "page": "https://dev.to/akhilarjun/one-line-dark-mode-using-css-24li"
+  },
+  {
+    "id": "blog-dev-to-www-diagram",
+    "file": "blog-dev-to-www-diagram.jpg",
+    "source": "dev.to",
+    "hint": "computers and servers line drawing on light grey",
+    "title": "Image padding and dark-mode - DEV Community: client and server drawing",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/msgx40rnobgywdisji0g.jpg",
+    "page": "https://dev.to/perpetual_edu/image-padding-and-dark-mode-2cgb"
+  },
+  {
+    "id": "blog-dev-to-www-diagram-yellow",
+    "file": "blog-dev-to-www-diagram-yellow.png",
+    "source": "dev.to",
+    "hint": "line diagram on white inside a pale yellow page",
+    "title": "Image padding and dark-mode - DEV Community: early web proposal diagram",
+    "url": "https://dev-to-uploads.s3.amazonaws.com/i/2zuop3lbb22ndkmtfa55.png",
+    "page": "https://dev.to/perpetual_edu/image-padding-and-dark-mode-2cgb"
+  },
+  {
+    "id": "blog-emailonacid-red-logo",
+    "file": "blog-emailonacid-red-logo.webp",
+    "source": "emailonacid.com",
+    "hint": "dark red word on white half and black half",
+    "title": "Dark Mode Logo Problems: Ideas to Improve Email Design - Email on Acid: dark logo on both themes",
+    "url": "https://www.emailonacid.com/wp-content/uploads/2021/10/Transparent-dark-mode-logo-2.png",
+    "page": "https://emailonacid.com/blog/article/email-development/dark-mode-logo-problems"
+  },
+  {
+    "id": "blog-emailonacid-splat-logo",
+    "file": "blog-emailonacid-splat-logo.png",
+    "source": "emailonacid.com",
+    "hint": "green splat and black script logo, transparent",
+    "title": "Dark Mode Logo Problems: Ideas to Improve Email Design - Email on Acid: logo with dark text",
+    "url": "https://marketing.emailonacid.com/hubfs/EOA-Logo-Full-Color-white-envelope.png",
+    "page": "https://emailonacid.com/blog/article/email-development/dark-mode-logo-problems"
+  },
+  {
+    "id": "blog-eslint-flow-dark",
+    "file": "blog-eslint-flow-dark.png",
+    "source": "github.com",
+    "hint": "inverted flow chart on navy, red marker box",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: diagram inverted on dark page",
+    "url": "https://user-images.githubusercontent.com/30730124/208681667-de1da40b-f36c-4720-b96e-354e54755615.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-eslint-flow-light",
+    "file": "blog-eslint-flow-light.png",
+    "source": "github.com",
+    "hint": "flow chart with thin black lines on white",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: code path diagram, light page",
+    "url": "https://user-images.githubusercontent.com/30730124/208681837-a191ca17-59d0-4d9f-ade8-bc046bba0bfd.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-eslint-flow-white-card",
+    "file": "blog-eslint-flow-white-card.png",
+    "source": "github.com",
+    "hint": "flow chart on a white card in a dark page",
+    "title": "Docs: Non-readable diagrams when the dark theme is on · Issue #16683 · eslint/eslint · GitHub: diagram on white card",
+    "url": "https://user-images.githubusercontent.com/86398394/213922800-1f0bd72a-000f-482f-a578-29d585e8a31b.png",
+    "page": "https://github.com/eslint/eslint/issues/16683"
+  },
+  {
+    "id": "blog-europa-overshoot-light",
+    "file": "blog-europa-overshoot-light.png",
+    "source": "data.europa.eu",
+    "hint": "area chart in red and green on white",
+    "title": "Double encoding: ecological overshoot chart, light",
+    "url": "https://data.europa.eu/apps/data-visualisation-guide/Colours,%20colour%20blindness%20and%20data%20visualisation%201bdcaf7fa57b4d92a9804910f3066592/light-mode.png",
+    "page": "https://data.europa.eu/apps/data-visualisation-guide/dark-mode"
+  },
+  {
+    "id": "blog-expediagroup-donut-lines",
+    "file": "blog-expediagroup-donut-lines.png",
+    "source": "careers.expediagroup.com",
+    "hint": "grey donut and line charts on light and teal halves",
+    "title": "Dark Mode in Data Visualisation: Should we turn the lights out? - Expedia Group | Careers: charts on light and dark",
+    "url": "https://careers.expediagroup.com/wp-content/uploads/2020/03/Nathan-Adams-visualisation_example_picture_4.png",
+    "page": "https://careers.expediagroup.com/blog/dark-mode-in-data-visualisation-should-we-turn-the-lights-out/"
+  },
+  {
+    "id": "blog-figma-abc-shapes",
+    "file": "blog-figma-abc-shapes.webp",
+    "source": "figma.com",
+    "hint": "flat coloured shapes and black stripes on white",
+    "title": "Illuminating dark mode | Figma Blog: abstract letters illustration",
+    "url": "https://cdn.sanity.io/images/599r6htc/regionalized/d972d922c4c050e6ce77b423b844f0dd44f6e415-2120x1000.png?w=2120&h=1000&q=75&fit=crop&crop=focalpoint&auto=format",
+    "page": "https://www.figma.com/blog/illuminating-dark-mode/"
+  },
+  {
+    "id": "blog-flutter-pdfview-exit-sign",
+    "file": "blog-flutter-pdfview-exit-sign.png",
+    "source": "github.com",
+    "hint": "manual page with green exit sign photos on white",
+    "title": "Night mode is incorrect · Issue #215 · endigo/flutter_pdfview · GitHub: manual page, original",
+    "url": "https://user-images.githubusercontent.com/37028599/203607186-5d208b4a-5f02-497f-ae7a-a60d8d963982.png",
+    "page": "https://github.com/endigo/flutter_pdfview/issues/215"
+  },
+  {
+    "id": "blog-flutter-pdfview-exit-sign-inverted",
+    "file": "blog-flutter-pdfview-exit-sign-inverted.png",
+    "source": "github.com",
+    "hint": "manual page on black, signs turned pink",
+    "title": "Night mode is incorrect · Issue #215 · endigo/flutter_pdfview · GitHub: manual page inverted",
+    "url": "https://user-images.githubusercontent.com/37028599/203607176-35486bf3-f2c1-4e3d-b992-d9a480de9971.png",
+    "page": "https://github.com/endigo/flutter_pdfview/issues/215"
+  },
+  {
+    "id": "blog-gwern-backlinks-serif",
+    "file": "blog-gwern-backlinks-serif.png",
+    "source": "gwern.net",
+    "hint": "serif text screenshot with grey boxes on white",
+    "title": "Design Of This Website · Gwern.net: text page with backlink blocks",
+    "url": "https://gwern.net/doc/design/2023-04-14-gwern-gwernnet-backlinks-designexample.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-korarius-scan",
+    "file": "blog-gwern-korarius-scan.jpg",
+    "source": "gwern.net",
+    "hint": "black and white scan of a dense old printed page",
+    "title": "Design Of This Website · Gwern.net: scanned book page with side notes",
+    "url": "https://gwern.net/doc/design/typography/sidenote/1737-bayle-dictionary-vol4-pg901.jpg",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-popup-painting",
+    "file": "blog-gwern-popup-painting.png",
+    "source": "gwern.net",
+    "hint": "text page with popups, one with a small painting",
+    "title": "Design Of This Website · Gwern.net: popups with painting thumbnail",
+    "url": "https://gwern.net/doc/design/2021-04-01-gwern-gwernnet-annotations-popups-recursivewikipediapopups.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-gwern-tiger-woodblock",
+    "file": "blog-gwern-tiger-woodblock.jpg",
+    "source": "gwern.net",
+    "hint": "black woodblock print of a tiger on off-white",
+    "title": "InvertOrNot.com Proposal · Gwern.net: print that inverts badly, original",
+    "url": "https://gwern.net/doc/borges/1964-borges-dreamtigers-antoniofrasconi-insidecover-smalltigerwoodblockprint-monochrome-cropped.jpg",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-tiger-woodblock-inverted",
+    "file": "blog-gwern-tiger-woodblock-inverted.jpg",
+    "source": "gwern.net",
+    "hint": "tiger woodblock print, white on black",
+    "title": "InvertOrNot.com Proposal · Gwern.net: bad inversion example",
+    "url": "https://gwern.net/doc/cs/css/1964-borges-dreamtigers-antoniofrasconi-insidecover-smalltigerwoodblockprint-monochrome-cropped-inverted-badinversionexample.jpg",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-victoria-faded",
+    "file": "blog-gwern-victoria-faded.png",
+    "source": "gwern.net",
+    "hint": "greyscale portrait beside a dimmed copy",
+    "title": "InvertOrNot.com Proposal · Gwern.net: portrait dimmed instead of inverted",
+    "url": "https://gwern.net/doc/cs/css/1882-bassano-photographofqueenvictoriawithfading.png",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-victoria-inverted",
+    "file": "blog-gwern-victoria-inverted.png",
+    "source": "gwern.net",
+    "hint": "greyscale portrait beside its negative",
+    "title": "InvertOrNot.com Proposal · Gwern.net: portrait that must not be inverted",
+    "url": "https://gwern.net/doc/cs/css/1882-bassano-photographofqueenvictoriawithinversion.png",
+    "page": "https://gwern.net/invertornot"
+  },
+  {
+    "id": "blog-gwern-yellow-link-list",
+    "file": "blog-gwern-yellow-link-list.png",
+    "source": "gwern.net",
+    "hint": "long link list on pale yellow",
+    "title": "Design Of This Website · Gwern.net: link list on cream background",
+    "url": "https://gwern.net/doc/wikipedia/2023-04-18-mediawiki-englishwikipedia-georgewashington-whatlinkshere.png",
+    "page": "https://gwern.net/design"
+  },
+  {
+    "id": "blog-imageflow-server-diagram",
+    "file": "blog-imageflow-server-diagram.png",
+    "source": "github.com",
+    "hint": "black line diagram with boxes and bold text on near-white",
+    "title": "README SVGs don't work on Dark Mode · Issue #419 · imazen/imageflow · GitHub: server configuration diagram",
+    "url": "https://user-images.githubusercontent.com/837136/81305141-e40f4200-9075-11ea-9af0-6a06e6211026.png",
+    "page": "https://github.com/imazen/imageflow/issues/419"
+  },
+  {
+    "id": "blog-invertornot-examples",
+    "file": "blog-invertornot-examples.png",
+    "source": "invertornot.com",
+    "hint": "portrait and bar chart examples with arrows, transparent background",
+    "title": "InvertOrNot: invert or dim examples",
+    "url": "https://invertornot.com/static/examples.png",
+    "page": "https://invertornot.com/"
+  },
+  {
+    "id": "blog-johnkavanagh-car-brightness",
+    "file": "blog-johnkavanagh-car-brightness.webp",
+    "source": "johnkavanagh.co.uk",
+    "hint": "red car photo at three brightness levels, dark captions",
+    "title": "Reducing Image Brightness with CSS | John Kavanagh: brightness filter steps",
+    "url": "https://johnkavanagh.co.uk/_next/image/?url=https%3A%2F%2Fkxqrh4hlx7awdhit.public.blob.vercel-storage.com%2Fcontentful-images%2F2vGCR2G4GWtNUUfw2WMQte%2Fb52cacd6313d701c%2Falfa-three-brightnesses.jpg&w=1920&q=75",
+    "page": "https://johnkavanagh.co.uk/articles/reducing-image-brightness-with-css/"
+  },
+  {
+    "id": "blog-kde-campus-cover",
+    "file": "blog-kde-campus-cover.jpg",
+    "source": "discuss.kde.org",
+    "hint": "PDF page with campus photo and dark contents list",
+    "title": "I tried adding a Dark Reader mode to Okular. Here's where I got stuck - Help - KDE Discuss: photo kept in dark reader",
+    "url": "https://discuss.kde.org/uploads/default/original/3X/7/a/7af78999d4bfa620bc91779558210367a021431b.jpeg",
+    "page": "https://discuss.kde.org/t/i-tried-adding-a-dark-reader-mode-to-okular-heres-where-i-got-stuck/48382"
+  },
+  {
+    "id": "blog-kibana-white-chart",
+    "file": "blog-kibana-white-chart.png",
+    "source": "github.com",
+    "hint": "green line chart on white inside a dark app",
+    "title": "[Lens] XY and pie charts don't respect dark mode · Issue #70181 · elastic/kibana · GitHub: white chart in dark app",
+    "url": "https://user-images.githubusercontent.com/1508364/86004631-de99fc80-ba13-11ea-893f-5887dd76f77e.png",
+    "page": "https://github.com/elastic/kibana/issues/70181"
+  },
+  {
+    "id": "blog-knak-logoipsum-dark",
+    "file": "blog-knak-logoipsum-dark.png",
+    "source": "help.knak.io",
+    "hint": "purple logo with dark text lost on black",
+    "title": "Getting Your Images Ready for Dark Mode | Knak | Help Center: logo text lost on dark",
+    "url": "https://downloads.intercomcdn.com/i/o/brt7xctz/2651598880/9523b75249dd63bf115e119fc712/logo-dark-mode-transparent.png",
+    "page": "https://help.knak.io/en/articles/6640524-getting-your-images-ready-for-dark-mode"
+  },
+  {
+    "id": "blog-knak-round-photo",
+    "file": "blog-knak-round-photo.png",
+    "source": "help.knak.io",
+    "hint": "round photo of a hand and laptop on white",
+    "title": "Getting Your Images Ready for Dark Mode | Knak | Help Center: round photo on white",
+    "url": "https://downloads.intercomcdn.com/i/o/brt7xctz/2422962145/279481c3076057b71470905b7d0a/photo-basic-light.png",
+    "page": "https://help.knak.io/en/articles/6640524-getting-your-images-ready-for-dark-mode"
+  },
+  {
+    "id": "blog-litmus-doc-icon-light",
+    "file": "blog-litmus-doc-icon-light.png",
+    "source": "litmus.com",
+    "hint": "thin line document icon on pale blue-white",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: document icon, light",
+    "url": "https://www.litmus.com/wp-content/uploads/2023/05/Light-Mode-icon.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-litmus-glow-logo",
+    "file": "blog-litmus-glow-logo.png",
+    "source": "litmus.com",
+    "hint": "colour wheel logo, black text with white glow, transparent",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: logo with glow",
+    "url": "https://campaigns.litmus.com/_email/_global/images/logo_icon-name-black.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-litmus-thank-you-card",
+    "file": "blog-litmus-thank-you-card.png",
+    "source": "litmus.com",
+    "hint": "white card with heart on pale blue and on black",
+    "title": "Dark Mode for Email: The Definitive Guide for Marketers: image edges in dark mode",
+    "url": "https://www.litmus.com/wp-content/uploads/2020/09/03-whitespace-e1635452309970.png",
+    "page": "https://www.litmus.com/blog/the-ultimate-guide-to-dark-mode-for-email-marketers"
+  },
+  {
+    "id": "blog-lmnt-iphones",
+    "file": "blog-lmnt-iphones.webp",
+    "source": "lmnt.me",
+    "hint": "two phones with app icons, light and dark, pale grey",
+    "title": "Dark Mode App Icons: app icons in both modes",
+    "url": "https://lmnt.me/files/images/dark-mode-ios-18.webp",
+    "page": "https://lmnt.me/blog/dark-mode-app-icons.html"
+  },
+  {
+    "id": "blog-logseq-adc-circuit",
+    "file": "blog-logseq-adc-circuit.png",
+    "source": "discuss.logseq.com",
+    "hint": "circuit diagram with yellow blocks on white, window shadow",
+    "title": "CSS to invert colors for specific images in dark mode - Look what I built - Logseq: circuit diagram, light",
+    "url": "https://discuss.logseq.com/uploads/default/original/2X/3/37647940e0623139380d78298a1cd4a04f3a4c68.png",
+    "page": "https://discuss.logseq.com/t/css-to-invert-colors-for-specific-images-in-dark-mode/20606"
+  },
+  {
+    "id": "blog-loops-good-bad-logos",
+    "file": "blog-loops-good-bad-logos.png",
+    "source": "loops.so",
+    "hint": "orange and black logos on white and dark halves",
+    "title": "Dark mode support in emails - Loops: good and bad logo contrast",
+    "url": "https://mintcdn.com/loops/I7MiNuGd9K5dwTEQ/images/dark-mode-logo.png?fit=max&auto=format&n=I7MiNuGd9K5dwTEQ&q=85&s=cfc45606b8376c04691fa3edeeb1415a",
+    "page": "https://loops.so/docs/guides/email-dark-mode"
+  },
+  {
+    "id": "blog-mathworks-colour-fan",
+    "file": "blog-mathworks-colour-fan.png",
+    "source": "blogs.mathworks.com",
+    "hint": "fan of thin rainbow lines on white",
+    "title": "Figures for Dark Mode | Pick of the Week: dense thin coloured lines",
+    "url": "https://blogs.mathworks.com/images/pick/multilinecolors_01.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-mathworks-thin-lines",
+    "file": "blog-mathworks-thin-lines.png",
+    "source": "blogs.mathworks.com",
+    "hint": "thin coloured zigzag lines on white",
+    "title": "Figures for Dark Mode | Pick of the Week: line plot, light",
+    "url": "https://blogs.mathworks.com/pick/files/potw_darkmodeplot_1.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-mathworks-thin-lines-dark",
+    "file": "blog-mathworks-thin-lines-dark.png",
+    "source": "blogs.mathworks.com",
+    "hint": "dark plot area with a white margin",
+    "title": "Figures for Dark Mode | Pick of the Week: plot recoloured, margin left white",
+    "url": "https://blogs.mathworks.com/pick/files/potw_darkmodeplot_3.png",
+    "page": "https://blogs.mathworks.com/pick/2022/10/19/figures-for-dark-mode/"
+  },
+  {
+    "id": "blog-maxleiter-rational-r1000",
+    "file": "blog-maxleiter-rational-r1000.jpg",
+    "source": "maxleiter.com",
+    "hint": "black and white photo of a computer, typed caption on the white paper below it",
+    "title": "Formatting code should be unnecessary: Rational R1000 press photo",
+    "url": "https://maxleiter.com/_vercel/image?url=https%3A%2F%2Ftddeuevmbjbaaeoi.public.blob.vercel-storage.com%2Fblog%2Fformatting%2Frational.jpg%3Fw%3D400&w=1080&q=75",
+    "page": "https://maxleiter.com/blog/formatting"
+  },
+  {
+    "id": "blog-mkdocs-material-sequence-light",
+    "file": "blog-mkdocs-material-sequence-light.png",
+    "source": "github.com",
+    "hint": "sequence diagram with thin purple boxes on white",
+    "title": "Mermaid sequence diagram numbers unreadable in dark mode · Issue #4713 · squidfunk/mkdocs-material · GitHub: sequence diagram, light",
+    "url": "https://user-images.githubusercontent.com/932156/206288046-5277ce94-4eee-43ea-9df5-797f77c0555b.png",
+    "page": "https://github.com/squidfunk/mkdocs-material/issues/4713"
+  },
+  {
+    "id": "blog-neo4j-plan-lost-text",
+    "file": "blog-neo4j-plan-lost-text.png",
+    "source": "github.com",
+    "hint": "white boxes and thick white curve on black",
+    "title": "Running `EXPLAIN` in dark mode results in unreadable text in neo4j browser · Issue #1241 · neo4j/neo4j-browser · GitHub: query plan with lost text",
+    "url": "https://user-images.githubusercontent.com/26032382/98801480-c1d1f480-2409-11eb-8f32-28c1639e6e51.png",
+    "page": "https://github.com/neo4j/neo4j-browser/issues/1241"
+  },
+  {
+    "id": "blog-obsidian-anatomy-pdf",
+    "file": "blog-obsidian-anatomy-pdf.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "PDF page with head drawing and brain scan, dark frame",
+    "title": "PDF Smart Invert - Don't invert pictures while in Dark Mode - Feature archive - Obsidian Forum: anatomy page, original",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/f/c/fc0c9ba51fddb254561e55b94a31a6761f770fc6.jpeg",
+    "page": "https://forum.obsidian.md/t/pdf-smart-invert-dont-invert-pictures-while-in-dark-mode/67492"
+  },
+  {
+    "id": "blog-obsidian-geometry-lines",
+    "file": "blog-obsidian-geometry-lines.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "thin black geometry lines on white beside inverted copy",
+    "title": "Adapt Images to Dark Theme - Feature requests - Obsidian Forum: geometry drawing",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/1/3/1383f583546bc7cd2a277ccbfc317ddb4b802356.jpeg",
+    "page": "https://forum.obsidian.md/t/adapt-images-to-dark-theme/106735"
+  },
+  {
+    "id": "blog-obsidian-handwritten-notes",
+    "file": "blog-obsidian-handwritten-notes.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "notes with green, red and black ink on pale grey",
+    "title": "Auto-adaptive images [for dark / light theme] - Themes & CSS snippets - Obsidian Forum: handwritten notes, light",
+    "url": "https://forum.obsidian.md/uploads/default/original/2X/9/9cfbf65743415fe2892beafa7ef880a4bbe383ab.jpeg",
+    "page": "https://forum.obsidian.md/t/auto-adaptive-images-for-dark-light-theme/13494"
+  },
+  {
+    "id": "blog-obsidian-iceberg",
+    "file": "blog-obsidian-iceberg.png",
+    "source": "forum.obsidian.md",
+    "hint": "flat coloured ovals on white and on dark",
+    "title": "Looking for the perfect color inversion CSS for embedded Excalidraw drawing - Devs: Theme Design & Custom CSS - Obsidian Forum: coloured drawing before and after",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/e/0/e07b8fca9fdd15547d1b493794d5eb0eef0853df.png",
+    "page": "https://forum.obsidian.md/t/looking-for-the-perfect-color-inversion-css-for-embedded-excalidraw-drawing/73123"
+  },
+  {
+    "id": "blog-obsidian-rings",
+    "file": "blog-obsidian-rings.jpg",
+    "source": "forum.obsidian.md",
+    "hint": "shaded colour rings on white beside a greyed copy",
+    "title": "Adapt Images to Dark Theme - Feature requests - Obsidian Forum: colour rings with shading",
+    "url": "https://forum.obsidian.md/uploads/default/original/3X/9/d/9deb714272283ae047e4864f2956f0348eafc061.jpeg",
+    "page": "https://forum.obsidian.md/t/adapt-images-to-dark-theme/106735"
+  },
+  {
+    "id": "blog-opensense-logos-light",
+    "file": "blog-opensense-logos-light.jpg",
+    "source": "help.opensense.com",
+    "hint": "small colour logos on white",
+    "title": "Optimizing logos for dark mode email signatures | Opensense: logo variants, light",
+    "url": "https://help.opensense.com/media/opensense-ccea108a0ed0.jpg",
+    "page": "https://help.opensense.com/docs/optimizing-logos-for-dark-mode-email-signatures-1"
+  },
+  {
+    "id": "blog-piunikaweb-bug-comment",
+    "file": "blog-piunikaweb-bug-comment.jpg",
+    "source": "piunikaweb.com",
+    "hint": "bug tracker comment, black text on white with blue links",
+    "title": "Chrome 141 breaks Auto Dark Mode, inverts images on websites - PiunikaWeb: Chromium bug comment",
+    "url": "https://piunikaweb.com/wp-content/uploads/2025/10/2026-08-14-11.51.20-e1786688523209.jpg",
+    "page": "https://piunikaweb.com/2025/10/10/chrome-141-breaks-auto-dark-mode-inverts-images/"
+  },
+  {
+    "id": "blog-piunikaweb-chrome-logo",
+    "file": "blog-piunikaweb-chrome-logo.webp",
+    "source": "piunikaweb.com",
+    "hint": "flat Chrome logo crop, four saturated colours and white",
+    "title": "Chrome 141 breaks Auto Dark Mode, inverts images on websites - PiunikaWeb: Chrome logo banner",
+    "url": "https://piunikaweb.com/wp-content/uploads/2025/10/google-chrome-logo-colors.webp",
+    "page": "https://piunikaweb.com/2025/10/10/chrome-141-breaks-auto-dark-mode-inverts-images/"
+  },
+  {
+    "id": "blog-pnpm-sponsor-logos",
+    "file": "blog-pnpm-sponsor-logos.png",
+    "source": "github.com",
+    "hint": "logo wall on dark, black logos barely visible",
+    "title": "In dark mode Sponsored by logo not change · Issue #462 · pnpm/pnpm.io · GitHub: dark logos on dark page",
+    "url": "https://github.com/user-attachments/assets/7b869b1d-7f31-45d6-8dbd-a3bae7309f1a",
+    "page": "https://github.com/pnpm/pnpm.io/issues/462"
+  },
+  {
+    "id": "blog-sioyek-dashed-curves",
+    "file": "blog-sioyek-dashed-curves.png",
+    "source": "github.com",
+    "hint": "line chart, thin dashed coloured lines on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: dashed curves, original",
+    "url": "https://user-images.githubusercontent.com/45428344/166134741-6c30fa28-f225-44f8-bdc2-a1dd68759b9f.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-galaxy-steps",
+    "file": "blog-sioyek-galaxy-steps.png",
+    "source": "github.com",
+    "hint": "step charts in blue and red on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: step charts, original",
+    "url": "https://user-images.githubusercontent.com/16892446/165103669-d982cdfb-5694-4855-9420-fd51f51afd31.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-matrix-blocks",
+    "file": "blog-sioyek-matrix-blocks.png",
+    "source": "github.com",
+    "hint": "dark matrix diagram with red, green and blue blocks",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: matrix diagram with kept colours",
+    "url": "https://user-images.githubusercontent.com/5160701/197388472-c9a501a9-8793-4815-a0a0-64e7ec3a5846.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-troll-skeleton",
+    "file": "blog-sioyek-troll-skeleton.png",
+    "source": "github.com",
+    "hint": "3D creature render and stick skeleton on white",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: render beside line drawing, original",
+    "url": "https://user-images.githubusercontent.com/1485355/160935347-49b04ef3-4557-433e-82ec-7c8e48fb493e.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-sioyek-troll-skeleton-inverted",
+    "file": "blog-sioyek-troll-skeleton-inverted.png",
+    "source": "github.com",
+    "hint": "creature render turned pale on black",
+    "title": "[Bug] when switching to dark mode, image colors also get inverted · Issue #171 · ahrm/sioyek · GitHub: render inverted badly",
+    "url": "https://user-images.githubusercontent.com/1485355/160935421-b875b6cb-0150-4163-8aa6-ae718aa217fe.png",
+    "page": "https://github.com/ahrm/sioyek/issues/171"
+  },
+  {
+    "id": "blog-slack-tandem",
+    "file": "blog-slack-tandem.webp",
+    "source": "slack.engineering",
+    "hint": "flat illustration of people on a bicycle on white",
+    "title": "Building Dark Mode on Desktop | Engineering at Slack: team illustration on white",
+    "url": "https://slack.engineering/wp-content/uploads/sites/7/2020/05/1_N48fpqutpCqswRistXpymw.jpeg?w=380&h=250&crop=1",
+    "page": "https://slack.engineering/building-dark-mode-on-desktop/"
+  },
+  {
+    "id": "blog-snowplow-pipeline-dark",
+    "file": "blog-snowplow-pipeline-dark.png",
+    "source": "github.com",
+    "hint": "white shapes on dark page, connecting lines lost",
+    "title": "Some diagrams that have connections with black lines are unreadable when using the available darkmode · Issue #279 · snowplow/documentation · GitHub: pipeline diagram with lost lines",
+    "url": "https://user-images.githubusercontent.com/84782406/214585651-90ffb289-e052-4a09-9e8b-fb70bc489896.png",
+    "page": "https://github.com/snowplow/documentation/issues/279"
+  },
+  {
+    "id": "blog-storytellingwithdata-sketch-bars",
+    "file": "blog-storytellingwithdata-sketch-bars.webp",
+    "source": "storytellingwithdata.com",
+    "hint": "hand drawn bar charts on white and dark halves",
+    "title": "#SWDchallenge: design in light and dark: sketched bars in both themes",
+    "url": "https://images.squarespace-cdn.com/content/v1/55b6a6dce4b089e11621d3ed/1ad2b76c-a763-48fc-9c53-958dc150c233/Untitled+design+%283%29.png?format=2500w",
+    "page": "https://www.storytellingwithdata.com/blog/swdchallenge-design-in-light-and-dark"
+  },
+  {
+    "id": "blog-sumatrapdf-brown-book",
+    "file": "blog-sumatrapdf-brown-book.jpg",
+    "source": "github.com",
+    "hint": "PDF window, brown book render on white",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: book picture, original",
+    "url": "https://github.com/user-attachments/assets/cc184fcb-3fe4-4684-a9ed-837fe8416601",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-brown-book-inverted",
+    "file": "blog-sumatrapdf-brown-book-inverted.jpg",
+    "source": "github.com",
+    "hint": "dark PDF window, book turned pale blue",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: book picture inverted",
+    "url": "https://github.com/user-attachments/assets/18d007ce-82ba-439b-a766-45192124446a",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-circuit-versions",
+    "file": "blog-sumatrapdf-circuit-versions.png",
+    "source": "github.com",
+    "hint": "three panels of circuit diagrams, dark and original",
+    "title": "Smart inversion alongside dark theme distorting images/artwork in Sumatra 3.7 pre release · Issue #6313 · sumatrapdfreader/sumatrapdf · GitHub: circuits in two versions and original",
+    "url": "https://github.com/user-attachments/assets/c742e1da-07c3-41e0-bb37-747658ca0e18",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6313"
+  },
+  {
+    "id": "blog-sumatrapdf-colour-cube",
+    "file": "blog-sumatrapdf-colour-cube.png",
+    "source": "github.com",
+    "hint": "RGB cube on white beside its inverted copy on black",
+    "title": "Experimental: dark mode / themes · sumatrapdfreader/sumatrapdf · Discussion #3432 · GitHub: colour cube before and after",
+    "url": "https://github.com/user-attachments/assets/281e3419-aa68-4a81-923f-0033f5aab97f",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/discussions/3432"
+  },
+  {
+    "id": "blog-sumatrapdf-hero-logos",
+    "file": "blog-sumatrapdf-hero-logos.png",
+    "source": "github.com",
+    "hint": "three flat hero logos on black, white and cream",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: logos with colours inverted and kept",
+    "url": "https://github.com/user-attachments/assets/2bf4f17a-6dba-457a-95b9-94a406e9e855",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-heroes-poster",
+    "file": "blog-sumatrapdf-heroes-poster.png",
+    "source": "github.com",
+    "hint": "greyscale poster art on a white page",
+    "title": "Invert colors wrongly changes some images too · Issue #6050 · sumatrapdfreader/sumatrapdf · GitHub: comic poster page, original",
+    "url": "https://github.com/user-attachments/assets/9d9c8341-b250-4c45-acaf-2a5d3e28a290",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6050"
+  },
+  {
+    "id": "blog-sumatrapdf-heroes-poster-inverted",
+    "file": "blog-sumatrapdf-heroes-poster-inverted.png",
+    "source": "github.com",
+    "hint": "greyscale poster as negative on black page",
+    "title": "Invert colors wrongly changes some images too · Issue #6050 · sumatrapdfreader/sumatrapdf · GitHub: comic poster inverted wrongly",
+    "url": "https://github.com/user-attachments/assets/6bbaff11-1fd4-4f60-9883-93e54ed29500",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/6050"
+  },
+  {
+    "id": "blog-sumatrapdf-map-patch",
+    "file": "blog-sumatrapdf-map-patch.png",
+    "source": "github.com",
+    "hint": "dark map with one light uninverted rectangle",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: map with a split patch",
+    "url": "https://github.com/user-attachments/assets/d366b2d7-c689-41c7-85e0-92e7708d2d32",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-yellow-plan",
+    "file": "blog-sumatrapdf-yellow-plan.png",
+    "source": "github.com",
+    "hint": "black floor plan drawing on bright yellow",
+    "title": "CmdInvertColors is no longer working properly · Issue #5887 · sumatrapdfreader/sumatrapdf · GitHub: plan recoloured to yellow",
+    "url": "https://github.com/user-attachments/assets/4dd1f6b2-6240-4e65-b50b-92cf39e7548b",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/5887"
+  },
+  {
+    "id": "blog-sumatrapdf-yellowed-scan",
+    "file": "blog-sumatrapdf-yellowed-scan.png",
+    "source": "github.com",
+    "hint": "yellowed Russian book scan above a cleaned copy",
+    "title": "Brightness-contrast · Issue #4788 · sumatrapdfreader/sumatrapdf · GitHub: yellowed paper scan",
+    "url": "https://github.com/user-attachments/assets/808ba98e-26fe-4d9c-9c4d-3dd19bb0c7d4",
+    "page": "https://github.com/sumatrapdfreader/sumatrapdf/issues/4788"
+  },
+  {
+    "id": "blog-unsung-hands-drawing",
+    "file": "blog-unsung-hands-drawing.png",
+    "source": "unsung.aresluna.org",
+    "hint": "phone with serif text and thin orange hand drawings",
+    "title": "Day for night – Unsung: text with line drawings",
+    "url": "https://unsung.aresluna.org/_media/day-for-night/8-framed.1088w.png",
+    "page": "https://unsung.aresluna.org/day-for-night/"
+  },
+  {
+    "id": "blog-unsung-typewriter-light",
+    "file": "blog-unsung-typewriter-light.png",
+    "source": "unsung.aresluna.org",
+    "hint": "phone with typewriter photo and orange line drawing",
+    "title": "Day for night – Unsung: typewriter page, light",
+    "url": "https://unsung.aresluna.org/_media/day-for-night/10-framed.1088w.png",
+    "page": "https://unsung.aresluna.org/day-for-night/"
+  },
+  {
+    "id": "blog-useyourloaf-pizza-inverts",
+    "file": "blog-useyourloaf-pizza-inverts.png",
+    "source": "useyourloaf.com",
+    "hint": "three pizza screens, middle one inverted to blue",
+    "title": "Accessibility Smart Invert: classic and smart invert",
+    "url": "https://useyourloaf.com/blog/accessibility-smart-invert/003@2x.png",
+    "page": "https://useyourloaf.com/blog/accessibility-smart-invert"
+  },
+  {
+    "id": "blog-verou-blog-light",
+    "file": "blog-verou-blog-light.png",
+    "source": "lea.verou.me",
+    "hint": "browser window with purple and teal bars, soft shadow",
+    "title": "Dark mode in 5 minutes, with inverted lightness variables • Lea Verou: light page with window shadow",
+    "url": "https://lea.verou.me/2021/03/inverted-lightness-variables/images/hsl-normal.png",
+    "page": "https://lea.verou.me/2021/03/inverted-lightness-variables/"
+  },
+  {
+    "id": "blog-webdev-closeview",
+    "file": "blog-webdev-closeview.png",
+    "source": "web.dev",
+    "hint": "one-bit black and white dialog box",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: CloseView control panel",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/closeview-mac-os-system-d5554c867b6af_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-webdev-gummy-worms",
+    "file": "blog-webdev-gummy-worms.png",
+    "source": "web.dev",
+    "hint": "bright multicolour sweets photo",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: sweets photo, full colour",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/regular-hero-image-light-28d9151fd34c3_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-webdev-worldwideweb",
+    "file": "blog-webdev-worldwideweb.png",
+    "source": "web.dev",
+    "hint": "greyscale desktop with many windows",
+    "title": "prefers-color-scheme: Hello darkness, my old friend | Articles | web.dev: first web browser screenshot",
+    "url": "https://web.dev/static/articles/prefers-color-scheme/image/dark-white-webpage-the-b32b5ae575bbe_2880.png",
+    "page": "https://web.dev/articles/prefers-color-scheme"
+  },
+  {
+    "id": "blog-wicg-flower-worksheet",
+    "file": "blog-wicg-flower-worksheet.jpg",
+    "source": "github.com",
+    "hint": "worksheet with pink flower drawing and label boxes on white",
+    "title": "Add an invert filter that preserves colors · Issue #133 · WICG/proposals · GitHub: flower worksheet",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/Worksheet_-_External_parts_of_the_flower.jpg",
+    "page": "https://github.com/WICG/proposals/issues/133"
+  },
+  {
+    "id": "blog-wicg-pwa-logo",
+    "file": "blog-wicg-pwa-logo.png",
+    "source": "github.com",
+    "hint": "dark grey and purple letters, transparent",
+    "title": "Add an invert filter that preserves colors · Issue #133 · WICG/proposals · GitHub: PWA logo, dark letters",
+    "url": "https://raw.githubusercontent.com/webmaxru/progressive-web-apps-logo/master/pwalogo.svg",
+    "page": "https://github.com/WICG/proposals/issues/133"
+  },
+  {
+    "id": "blog-wikimedia-aerial-inverted",
+    "file": "blog-wikimedia-aerial-inverted.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "aerial photo in inverted colours, black border",
+    "title": "⚓ T403319 Image hue is inverted in dark mode: aerial photo inverted",
+    "url": "https://phab.wmfusercontent.org/file/data/bizlrjh3fp33le4h3umz/PHID-FILE-u23ydwpancns4i7xkpiz/Screenshot_2026-02-15_at_8.56.16%E2%80%AFPM.png",
+    "page": "https://phabricator.wikimedia.org/T403319"
+  },
+  {
+    "id": "blog-wikimedia-chelate-light",
+    "file": "blog-wikimedia-chelate-light.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "phone page with black molecule drawing on white",
+    "title": "⚓ T314536 Images with dark content and transparent background appear unreadable in Dark Mode: molecule drawing, light",
+    "url": "https://phab.wmfusercontent.org/file/data/7gawheqjqfmspafhxkgl/PHID-FILE-5j7eapt5ousuprza2nqj/Screenshot_20251110-121153.png",
+    "page": "https://phabricator.wikimedia.org/T314536"
+  },
+  {
+    "id": "blog-wikimedia-kanji-light",
+    "file": "blog-wikimedia-kanji-light.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "large black brush characters on white, radio buttons",
+    "title": "⚓ T391800 skin-invert-image stopped working on thumbnails: kanji image, light theme",
+    "url": "https://phab.wmfusercontent.org/file/data/nx7x563itrbwbbl7zfsu/PHID-FILE-i3asvpboaorsbkeot6gh/screenshot_38.png",
+    "page": "https://phabricator.wikimedia.org/T391800"
+  },
+  {
+    "id": "blog-wikimedia-math-dark",
+    "file": "blog-wikimedia-math-dark.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "article on dark slate, formula almost invisible",
+    "title": "⚓ T255038 Math formula display issues in the apps: formula lost on dark",
+    "url": "https://phab.wmfusercontent.org/file/data/zkzmfrrcysynggqt64cx/PHID-FILE-hrabofuno7p3tywgidte/Screenshot_20211121-110901.png",
+    "page": "https://phabricator.wikimedia.org/T255038"
+  },
+  {
+    "id": "blog-wikimedia-math-sepia",
+    "file": "blog-wikimedia-math-sepia.png",
+    "source": "phabricator.wikimedia.org",
+    "hint": "serif article with formula on cream",
+    "title": "⚓ T255038 Math formula display issues in the apps: formula in sepia theme",
+    "url": "https://phab.wmfusercontent.org/file/data/kf3lahzsgyonmihvbqpw/PHID-FILE-jv7kpd4hvesauschtsfx/Screenshot_20211121-110821.png",
+    "page": "https://phabricator.wikimedia.org/T255038"
+  },
+  {
+    "id": "blog-zathura-book-cover-steps",
+    "file": "blog-zathura-book-cover-steps.png",
+    "source": "github.com",
+    "hint": "yellow book cover in steps to black",
+    "title": "HSL color invert support? · Issue #996 · pwmt/zathura · GitHub: cover recoloured by lightness",
+    "url": "https://github.com/user-attachments/assets/a8feea79-c8ae-4768-a802-91c1ee82e182",
+    "page": "https://github.com/pwmt/zathura/issues/996"
+  },
+  {
+    "id": "blog-zathura-gameboy-cover-steps",
+    "file": "blog-zathura-gameboy-cover-steps.png",
+    "source": "github.com",
+    "hint": "pixel art book cover in steps to dark",
+    "title": "HSL color invert support? · Issue #996 · pwmt/zathura · GitHub: pixel art cover recoloured",
+    "url": "https://github.com/user-attachments/assets/f27cd2a7-59eb-4f16-9d55-64ffa2428c8e",
+    "page": "https://github.com/pwmt/zathura/issues/996"
+  },
+  {
+    "id": "blog-zenn-matplotlib-light",
+    "file": "blog-zenn-matplotlib-light.png",
+    "source": "zenn.dev",
+    "hint": "matplotlib line plot with legend on white",
+    "title": "Matplotlibでダークモード対応の図をいい感じに作る: plot with outlines, light",
+    "url": "https://static.zenn.studio/user-upload/deployed-images/897d60807de55d1542e5bf3d.png?sha=843a218133a8f40535c616b2477c58028984b4fc",
+    "page": "https://zenn.dev/astropenguin/articles/30a8011bd361f9"
+  },
+  {
+    "id": "blog-zotero-brains-plate",
+    "file": "blog-zotero-brains-plate.png",
+    "source": "forums.zotero.org",
+    "hint": "white brain photos on a black plate, white page",
+    "title": "[Android] Colors of images in PDFs are inverted when in dark mode - Zotero Forums: brain plate, original",
+    "url": "https://s3.amazonaws.com/zotero.org/images/forums/u1905432/wbv6vqd5lwzq0rnx95jy.png",
+    "page": "https://forums.zotero.org/discussion/129328/android-colors-of-images-in-pdfs-are-inverted-when-in-dark-mode"
+  },
+  {
+    "id": "blog-zotero-brains-plate-inverted",
+    "file": "blog-zotero-brains-plate-inverted.png",
+    "source": "forums.zotero.org",
+    "hint": "dark app with the brain plate inverted",
+    "title": "[Android] Colors of images in PDFs are inverted when in dark mode - Zotero Forums: brain plate inverted",
+    "url": "https://s3.amazonaws.com/zotero.org/images/forums/u1905432/5qupb86zhrj8xqgm3d3i.png",
+    "page": "https://forums.zotero.org/discussion/129328/android-colors-of-images-in-pdfs-are-inverted-when-in-dark-mode"
+  },
+  {
+    "id": "hn-50589784",
+    "file": "hn-50589784.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "SSH is a GUI framework",
+    "url": "https://zydra.sh/og-image.png",
+    "page": "https://zydra.sh/articles/ssh-is-a-gui-framework/"
+  },
+  {
+    "id": "hn-50611593",
+    "file": "hn-50611593.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Show HN: An agent skill that optimizes code with falsifiable hypotheses",
+    "url": "https://chszlab.github.io/AgenticAlgorithmEngineering/assets/social-preview.png",
+    "page": "https://chszlab.github.io/AgenticAlgorithmEngineering/"
+  },
+  {
+    "id": "hn-50616473",
+    "file": "hn-50616473.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "The trouble with serendipity: Scientific discoveries don't happen how you think",
+    "url": "https://substackcdn.com/image/fetch/$s_!6W-8!,w_1200,h_675,c_fill,f_jpg,q_auto:good,fl_progressive:steep,g_auto/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fa4e26ff2-65d1-4d66-8045-d63418772d8a_2640x1760.jpeg",
+    "page": "https://www.worksinprogress.news/p/the-trouble-with-serendipity"
+  },
+  {
+    "id": "hn-50616937",
+    "file": "hn-50616937.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Why \"all different\" Sets take 5x longer to find",
+    "url": "https://setdaily.app/og-image.png",
+    "page": "https://setdaily.app/blog/spotting-sets"
+  },
+  {
+    "id": "hn-50619073",
+    "file": "hn-50619073.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "The undocumented 249-file limit for Googlebot rendering",
+    "url": "https://www.fullstackoptimization.com/i/249-sweep-share.png?v=b56f830368",
+    "page": "https://www.fullstackoptimization.com/a/googlebot-249-file-rendering-limit"
+  },
+  {
+    "id": "hn-50623020",
+    "file": "hn-50623020.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Hacking radiators",
+    "url": "https://qsantos.fr/2026/11/20/hacking-radiators-for-fun-and-no-profit/pxl_20261117_185516926-edited-2-1017x1024.jpg?w=1290",
+    "page": "https://qsantos.fr/2026/11/20/hacking-radiators-for-fun-and-no-profit/"
+  },
+  {
+    "id": "hn-50623028",
+    "file": "hn-50623028.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "A fast CAS with a focus on resolution of singularities",
+    "url": "https://opengraph.githubassets.com/78441a0a5365df905c726523357a9ea0ccf6ef2147008b4d73b4ff0ebe9359e7/pportilla/atlas",
+    "page": "https://github.com/pportilla/atlas"
+  },
+  {
+    "id": "hn-50624684",
+    "file": "hn-50624684.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Show HN: Rchive – Every drive I've owned since the 90s, searchable in one window",
+    "url": "https://www.rchive.computer/assets/social/og-home.e3ce74a37d.jpg",
+    "page": "https://www.rchive.computer/"
+  },
+  {
+    "id": "hn-50635783",
+    "file": "hn-50635783.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Predicting LoRA size for any dataset",
+    "url": "https://engram.com/_next/static/media/og.0j-w_d5pzme3m.jpg?dpl=dpl_GCLvFwRSxoRUZRnsjhnQcLryLcr4",
+    "page": "https://engram.com/blog/lora-size"
+  },
+  {
+    "id": "hn-50641171",
+    "file": "hn-50641171.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Windows Loudness Equalization, reverse-engineered and ported to PipeWire",
+    "url": "https://opengraph.githubassets.com/befaece11b2e0175e484f298c765419ce65d6e112f373f346f144bc3dfe9c359/xoxorwr/pw-loudness-eq",
+    "page": "https://github.com/xoxorwr/pw-loudness-eq"
+  },
+  {
+    "id": "hn-50641323",
+    "file": "hn-50641323.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Hazel (YC W24) Is Hiring a Product Designer",
+    "url": "https://bookface-images.s3.amazonaws.com/logos/4eee6e19647ab5f3be3cda18b2a87d90ea956332.png?1705544917",
+    "page": "https://www.ycombinator.com/companies/hazel-2/jobs/8EhsvYE-product-designer-contract"
+  },
+  {
+    "id": "hn-50642086",
+    "file": "hn-50642086.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Google releases Cogentic papers on integer factorization, discrete logs and more",
+    "url": "https://opengraph.githubassets.com/0f8767919ea80d6ce4947266e064b897cdeb1c0d57dcadaf747255c9b744cf45/google-research/google-research",
+    "page": "https://github.com/google-research/google-research/tree/master/cogentic_research_papers"
+  },
+  {
+    "id": "hn-50642939",
+    "file": "hn-50642939.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "I checked Clojure's core with Lean and found unreported bugs",
+    "url": "https://s.conao3.com/og/blog/2026/e4f733.png",
+    "page": "https://s.conao3.com/blog/2026/e4f733"
+  },
+  {
+    "id": "hn-50643129",
+    "file": "hn-50643129.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "A few questions for the guy who went snorkeling in a Home Depot retention pond",
+    "url": "https://platform.vox.com/wp-content/uploads/sites/2/2026/11/Home-Depot-Thumbnail.jpg?quality=90&strip=all&crop=0%2C3.3782956566828%2C100%2C93.243408686634&w=1200",
+    "page": "https://www.vox.com/down-to-earth/511999/home-depot-retention-pond-snorkel-joseph-ricketts"
+  },
+  {
+    "id": "hn-50644817",
+    "file": "hn-50644817.webp",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "1Password Security Incident",
+    "url": "https://images.ctfassets.net/3091ajzcmzlr/3yu0DTU3edoU7HK8MxkW54/c5e7801fb8c0d7d52295da96af7e8013/business_2x.webp",
+    "page": "https://1password.com/blog/update-on-nov-2026-security-incident"
+  },
+  {
+    "id": "hn-50644980",
+    "file": "hn-50644980.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "The polynomial Hirsch conjecture is false [pdf]",
+    "url": "https://opengraph.githubassets.com/10a80fde55acc78f23ccbd1a8ff16f2c8e1aac62359fbb5b3f463da9561b91b6/openai/math",
+    "page": "https://github.com/openai/math/blob/main/preprints/Superpolynomial-graph-diameter-of-simple-polytopes-November-24-2026/paper.pdf"
+  },
+  {
+    "id": "hn-50645074",
+    "file": "hn-50645074.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Britain's ghost stations",
+    "url": "https://spectator.com/wp-content/uploads/2026/11/GettyImages-929334326-e1795346317691.jpg",
+    "page": "https://spectator.com/article/britains-ghost-stations-are-fascinating/"
+  },
+  {
+    "id": "hn-50646108",
+    "file": "hn-50646108.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Holy shit holy shit holy shit holy shit: The magnitude of what’s now happening",
+    "url": "https://s0.wp.com/_si/?t=eyJpbWciOiJodHRwczpcL1wvc2NvdHRhYXJvbnNvbi5ibG9nXC93cC1jb250ZW50XC91cGxvYWRzXC8yMDIxXC8xMFwvY3JvcHBlZC1KYWNrZXQuZ2lmIiwidHh0IjoiU2h0ZXRsLU9wdGltaXplZCIsInRlbXBsYXRlIjoiZWRnZSIsImZvbnQiOiIiLCJibG9nX2lkIjoxMjk1MjA1ODB9.siOtN7gHw4tefA_rZickBw4GfI6tPxGgOQ1AXr2ZoOQMQ",
+    "page": "https://scottaaronson.blog/?p=10379"
+  },
+  {
+    "id": "hn-50647158",
+    "file": "hn-50647158.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "72-hour fasting can reset your immune system, USC study shows",
+    "url": "https://scienceinhand.com/wp-content/uploads/2026/11/Glass-of-water-illustrative-fasting-research-photograph.jpg",
+    "page": "https://scienceinhand.com/72-hour-fasting-can-reset-your-entire-immune-system-usc-study-shows/"
+  },
+  {
+    "id": "hn-50647673",
+    "file": "hn-50647673.jpg",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "The New York Times warns photographers not to update Photoshop over AI features",
+    "url": "https://platform.theverge.com/wp-content/uploads/sites/2/2026/11/gettyimages-2289911637.jpg?quality=90&strip=all&crop=0%2C10.232235952618%2C100%2C79.535528094764&w=1200",
+    "page": "https://www.theverge.com/ai-artificial-intelligence/1041227/the-new-york-times-warns-photographers-not-to-update-photoshop-over-ai-features"
+  },
+  {
+    "id": "hn-50648035",
+    "file": "hn-50648035.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Defang Security Incident",
+    "url": "https://defang.io/blog/imported/security-incident-november-2026/cover.png",
+    "page": "https://defang.io/blog/post/security-incident-november-2026/"
+  },
+  {
+    "id": "hn-50648050",
+    "file": "hn-50648050.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Much shorter version of GRH Lean verification from Anthropic",
+    "url": "https://opengraph.githubassets.com/b9864485466b8655a0b567e2a11c1dacbc7d38565001ae73e97dd409ae8d924d/lsernau/grh-lean",
+    "page": "https://github.com/lsernau/grh-lean"
+  },
+  {
+    "id": "hn-50648365",
+    "file": "hn-50648365.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Bare Metal Qwen",
+    "url": "https://opengraph.githubassets.com/36066a8f4a66a1b0140d0c23a11f9257ab30eccd3184aa432a67549fe332d54f/alesha-pro/llm.asm",
+    "page": "https://github.com/alesha-pro/llm.asm/tree/main/02-baremetal-os"
+  },
+  {
+    "id": "hn-50648823",
+    "file": "hn-50648823.png",
+    "source": "hn og:image",
+    "hint": "article hero image",
+    "title": "Jev is probably Qwen3.5-35B-A3B",
+    "url": "https://www.modaic.dev/blog/latency-doesnt-lie/latency_doesnt_lie_og.png",
+    "page": "https://modaic.dev/blog/latency-doesnt-lie"
+  },
+  {
+    "id": "medium-8L_711tWW8tSuAZXI73-2Q",
+    "file": "medium-8L_711tWW8tSuAZXI73-2Q.webp",
+    "source": "medium.com",
+    "hint": "promo banner: saturated blue backdrop, white text and button, dark and light app screenshots",
+    "title": "Muzli banner: Designers' Secret Source",
+    "url": "https://miro.medium.com/v2/resize:fit:2000/format:webp/1*8L_711tWW8tSuAZXI73-2Q.png"
+  },
+  {
+    "id": "reddit-AbstractArt-1ydtlpi",
+    "file": "reddit-AbstractArt-1ydtlpi.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Drew this on Procreate",
+    "url": "https://i.redd.it/syl4rsuaet5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1ydtlpi/"
+  },
+  {
+    "id": "reddit-AbstractArt-1ydubwp",
+    "file": "reddit-AbstractArt-1ydubwp.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Wild at Heart",
+    "url": "https://i.redd.it/h3i694jgkt5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1ydubwp/"
+  },
+  {
+    "id": "reddit-AbstractArt-1ydv12m",
+    "file": "reddit-AbstractArt-1ydv12m.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "original 10x10 canvas",
+    "url": "https://i.redd.it/s3aqtnkgqt5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1ydv12m/"
+  },
+  {
+    "id": "reddit-AbstractArt-1ye3t24",
+    "file": "reddit-AbstractArt-1ye3t24.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Acrylic on canvas",
+    "url": "https://i.redd.it/ani9a16q1w5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1ye3t24/"
+  },
+  {
+    "id": "reddit-AbstractArt-1ye9h67",
+    "file": "reddit-AbstractArt-1ye9h67.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "\"Alexithymia\". Acrylic on 40cm x 50cm canvas",
+    "url": "https://i.redd.it/u3aoppfnsx5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1ye9h67/"
+  },
+  {
+    "id": "reddit-AbstractArt-1yeb79n",
+    "file": "reddit-AbstractArt-1yeb79n.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Sunday morning sketching",
+    "url": "https://i.redd.it/o1h5s9kt7y5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1yeb79n/"
+  },
+  {
+    "id": "reddit-AbstractArt-1yecrr5",
+    "file": "reddit-AbstractArt-1yecrr5.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Quiet Gravity, mixed media on wood panel.",
+    "url": "https://i.redd.it/q34eg1sjky5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1yecrr5/"
+  },
+  {
+    "id": "reddit-AbstractArt-1yeeb58",
+    "file": "reddit-AbstractArt-1yeeb58.jpg",
+    "source": "r/AbstractArt",
+    "hint": "abstract paintings, full colour",
+    "title": "Cerebral Viscera",
+    "url": "https://i.redd.it/f5dlrka4wy5i1.jpeg",
+    "page": "https://www.reddit.com/r/AbstractArt/comments/1yeeb58/"
+  },
+  {
+    "id": "reddit-AccidentalWesAnderson-1xy93bq",
+    "file": "reddit-AccidentalWesAnderson-1xy93bq.jpeg",
+    "source": "r/AccidentalWesAnderson",
+    "hint": "flat pastel photo",
+    "title": "I’ve had a rough year Dad",
+    "url": "https://i.redd.it/795xt5ps632i1.jpeg",
+    "page": "https://www.reddit.com/r/AccidentalWesAnderson/comments/1xy93bq/"
+  },
+  {
+    "id": "reddit-AccidentalWesAnderson-1y5yw47",
+    "file": "reddit-AccidentalWesAnderson-1y5yw47.jpeg",
+    "source": "r/AccidentalWesAnderson",
+    "hint": "flat pastel photo",
+    "title": "The hotel where nothing happens... 💆‍♀️",
+    "url": "https://i.redd.it/6dz44srx1z0i1.jpeg",
+    "page": "https://www.reddit.com/r/AccidentalWesAnderson/comments/1y5yw47/"
+  },
+  {
+    "id": "reddit-AccidentalWesAnderson-1yb58vc",
+    "file": "reddit-AccidentalWesAnderson-1yb58vc.jpeg",
+    "source": "r/AccidentalWesAnderson",
+    "hint": "flat pastel photo",
+    "title": "Palm Springs",
+    "url": "https://i.redd.it/w6z8d5c4o65i1.jpeg",
+    "page": "https://www.reddit.com/r/AccidentalWesAnderson/comments/1yb58vc/"
+  },
+  {
+    "id": "reddit-aoe2-1ydoc2x",
+    "file": "reddit-aoe2-1ydoc2x.png",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "What Ornlus video is hiding",
+    "url": "https://i.redd.it/mjxqt0q18s5i1.png",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ydoc2x/"
+  },
+  {
+    "id": "reddit-aoe2-1ydqtvy",
+    "file": "reddit-aoe2-1ydqtvy.png",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "AoE2 DE timing out my internet (Reconnect to Multiplayer Services)",
+    "url": "https://i.redd.it/07rcsvpaqs5i1.png",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ydqtvy/"
+  },
+  {
+    "id": "reddit-aoe2-1ydub2g",
+    "file": "reddit-aoe2-1ydub2g.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "New players",
+    "url": "https://i.redd.it/z2qbqga9kt5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ydub2g/"
+  },
+  {
+    "id": "reddit-aoe2-1ydv3az",
+    "file": "reddit-aoe2-1ydv3az.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "Why?",
+    "url": "https://i.redd.it/8u2nc590rt5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ydv3az/"
+  },
+  {
+    "id": "reddit-aoe2-1ye3iju",
+    "file": "reddit-aoe2-1ye3iju.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "Help finding a mod",
+    "url": "https://i.redd.it/21nvythryv5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ye3iju/"
+  },
+  {
+    "id": "reddit-aoe2-1ye6m4m",
+    "file": "reddit-aoe2-1ye6m4m.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "When you've found your life's true love",
+    "url": "https://i.redd.it/3npsp8bhxw5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ye6m4m/"
+  },
+  {
+    "id": "reddit-aoe2-1ye95s8",
+    "file": "reddit-aoe2-1ye95s8.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "This book has wheel-barrow with the berries. Lore inaccurate?",
+    "url": "https://i.redd.it/omz7bjtjpx5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1ye95s8/"
+  },
+  {
+    "id": "reddit-aoe2-1yeass9",
+    "file": "reddit-aoe2-1yeass9.jpg",
+    "source": "r/aoe2",
+    "hint": "Age of Empires II screenshots",
+    "title": "Hera becomes the most subscribed pro player on YouTube",
+    "url": "https://i.redd.it/c8olxyx94y5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe2/comments/1yeass9/"
+  },
+  {
+    "id": "reddit-aoe4-1ydt87j",
+    "file": "reddit-aoe4-1ydt87j.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "Anyone else get too distracted during castle age?",
+    "url": "https://i.redd.it/42ptcah4bt5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ydt87j/"
+  },
+  {
+    "id": "reddit-aoe4-1ydtm0t",
+    "file": "reddit-aoe4-1ydtm0t.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "No better feeling",
+    "url": "https://i.redd.it/2gxt8dvaet5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ydtm0t/"
+  },
+  {
+    "id": "reddit-aoe4-1ydtp86",
+    "file": "reddit-aoe4-1ydtp86.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "No worse feeling that coming back to your base after a battle and seeing all your villagers on berries are dead ):",
+    "url": "https://i.redd.it/0gr402b2ft5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ydtp86/"
+  },
+  {
+    "id": "reddit-aoe4-1ye6gmm",
+    "file": "reddit-aoe4-1ye6gmm.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "The final day of the $20,000 EGC Masters Winter S2 is about to kick off! Tune in at 14:00 GMT on Twitch.tv/egctv!",
+    "url": "https://i.redd.it/sewpe32ovw5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ye6gmm/"
+  },
+  {
+    "id": "reddit-aoe4-1ye71tq",
+    "file": "reddit-aoe4-1ye71tq.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "Wolves be like",
+    "url": "https://i.redd.it/xtr26nt32x5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ye71tq/"
+  },
+  {
+    "id": "reddit-aoe4-1ye773c",
+    "file": "reddit-aoe4-1ye773c.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "French be like",
+    "url": "https://i.redd.it/yswrqwd14x5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ye773c/"
+  },
+  {
+    "id": "reddit-aoe4-1ye7t7v",
+    "file": "reddit-aoe4-1ye7t7v.jpg",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "Hmm this weekend im gonna have fun in aoe4",
+    "url": "https://i.redd.it/2qirt3493x5i1.jpeg",
+    "page": "https://www.reddit.com/r/aoe4/comments/1ye7t7v/"
+  },
+  {
+    "id": "reddit-aoe4-1yeegcb",
+    "file": "reddit-aoe4-1yeegcb.png",
+    "source": "r/aoe4",
+    "hint": "Age of Empires IV screenshots",
+    "title": "another one",
+    "url": "https://i.redd.it/w7r780r0oy5i1.png",
+    "page": "https://www.reddit.com/r/aoe4/comments/1yeegcb/"
+  },
+  {
+    "id": "reddit-assholedesign-1xz2wm1",
+    "file": "reddit-assholedesign-1xz2wm1.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "PC Gamer Mobile sit is literally unreadable due to the ads that load in.",
+    "url": "https://i.redd.it/v9xtsckw1a2i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1xz2wm1/"
+  },
+  {
+    "id": "reddit-assholedesign-1xzfpty",
+    "file": "reddit-assholedesign-1xzfpty.png",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "I couldn't see the confirmation button with my colorblind eyes",
+    "url": "https://i.redd.it/9pfi1aunld2i1.png",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1xzfpty/"
+  },
+  {
+    "id": "reddit-assholedesign-1xzm2qr",
+    "file": "reddit-assholedesign-1xzm2qr.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "Forcing us to use your crappy app",
+    "url": "https://i.redd.it/oavnxittue2i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1xzm2qr/"
+  },
+  {
+    "id": "reddit-assholedesign-1xzucbz",
+    "file": "reddit-assholedesign-1xzucbz.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "YouTube’s wildly garish and off the mark recommendations",
+    "url": "https://i.redd.it/m9r39rozhg2i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1xzucbz/"
+  },
+  {
+    "id": "reddit-assholedesign-1y1fdmh",
+    "file": "reddit-assholedesign-1y1fdmh.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "Apple Photos won't let you sort or filter by size making it incredibly difficult to reduce iCloud storage",
+    "url": "https://i.redd.it/yjixt3b74u2i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y1fdmh/"
+  },
+  {
+    "id": "reddit-assholedesign-1y3kphg",
+    "file": "reddit-assholedesign-1y3kphg.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "Hyatt Hotels Wants to Steal Your Info",
+    "url": "https://i.redd.it/z6siq1qeod3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y3kphg/"
+  },
+  {
+    "id": "reddit-assholedesign-1y3s62g",
+    "file": "reddit-assholedesign-1y3s62g.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "The Extra step to prevent you from claiming your reward",
+    "url": "https://i.redd.it/4y4ig8q21f3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y3s62g/"
+  },
+  {
+    "id": "reddit-assholedesign-1y4or28",
+    "file": "reddit-assholedesign-1y4or28.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "This site won’t let you browse unless you install their app",
+    "url": "https://i.redd.it/pqunxmszjm3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y4or28/"
+  },
+  {
+    "id": "reddit-assholedesign-1y4t980",
+    "file": "reddit-assholedesign-1y4t980.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "This podcast will self destruct.",
+    "url": "https://i.redd.it/jlr3a1g5jn3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y4t980/"
+  },
+  {
+    "id": "reddit-assholedesign-1y575qh",
+    "file": "reddit-assholedesign-1y575qh.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "Corn Snacks Misrepresented as Lentil-Based",
+    "url": "https://i.redd.it/jy4flvpoer3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y575qh/"
+  },
+  {
+    "id": "reddit-assholedesign-1y5crsk",
+    "file": "reddit-assholedesign-1y5crsk.png",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "bill.com hides the funds you have been sent, and makes it very difficult to find how to get that money out",
+    "url": "https://i.redd.it/sczcpafdjs3i1.png",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y5crsk/"
+  },
+  {
+    "id": "reddit-assholedesign-1y5hzul",
+    "file": "reddit-assholedesign-1y5hzul.jpg",
+    "source": "r/assholedesign",
+    "hint": "app screenshots",
+    "title": "This took longer than it should’ve and was annoying the entire time",
+    "url": "https://i.redd.it/ps0ptimyjt3i1.jpeg",
+    "page": "https://www.reddit.com/r/assholedesign/comments/1y5hzul/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y4db0b",
+    "file": "reddit-BlackPeopleTwitter-1y4db0b.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Thanksgiving Tip (You're welcome!)",
+    "url": "https://i.redd.it/0g4vtlthbk3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y4db0b/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y4fle8",
+    "file": "reddit-BlackPeopleTwitter-1y4fle8.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "The type of assumptions that says more about the speaker than the people they're talking about",
+    "url": "https://i.redd.it/2u0jclbhsk3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y4fle8/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y4rd55",
+    "file": "reddit-BlackPeopleTwitter-1y4rd55.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Him and Grandad Freeman prove silver foxes are menaces",
+    "url": "https://i.redd.it/h6m6umjt3n3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y4rd55/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y4t7m7",
+    "file": "reddit-BlackPeopleTwitter-1y4t7m7.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "I blame Amazon",
+    "url": "https://i.redd.it/7ox9lvvrin3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y4t7m7/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y4v3z4",
+    "file": "reddit-BlackPeopleTwitter-1y4v3z4.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Now that’s some real malicious stuff",
+    "url": "https://i.redd.it/kjlr9h1dzn3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y4v3z4/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y59fht",
+    "file": "reddit-BlackPeopleTwitter-1y59fht.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Systemic racism from top to bottom",
+    "url": "https://i.redd.it/c4hphm7hwr3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y59fht/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5abvr",
+    "file": "reddit-BlackPeopleTwitter-1y5abvr.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Jensen Huang All Day Therapy To Pardon, Before Getting Charged!",
+    "url": "https://i.redd.it/xubz2eir2s3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5abvr/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5bin5",
+    "file": "reddit-BlackPeopleTwitter-1y5bin5.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Have some class and order the steak medium rare 🤔",
+    "url": "https://i.redd.it/7bv7nn1zas3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5bin5/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5g9h8",
+    "file": "reddit-BlackPeopleTwitter-1y5g9h8.png",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Ugandan Knuckles was highkey racist",
+    "url": "https://i.redd.it/st8hoanc7t3i1.png",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5g9h8/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5i7rb",
+    "file": "reddit-BlackPeopleTwitter-1y5i7rb.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "He thought \"buss down\" meant something else",
+    "url": "https://i.redd.it/420vu8gmlt3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5i7rb/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5k5tj",
+    "file": "reddit-BlackPeopleTwitter-1y5k5tj.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "White supremacy self L",
+    "url": "https://i.redd.it/1nj2y84g0u3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5k5tj/"
+  },
+  {
+    "id": "reddit-BlackPeopleTwitter-1y5mt6c",
+    "file": "reddit-BlackPeopleTwitter-1y5mt6c.jpg",
+    "source": "r/BlackPeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Your days are numbered friend",
+    "url": "https://i.redd.it/gmzxbv3zlu3i1.jpeg",
+    "page": "https://www.reddit.com/r/BlackPeopleTwitter/comments/1y5mt6c/"
+  },
+  {
+    "id": "reddit-civ-1ydjj9c",
+    "file": "reddit-civ-1ydjj9c.jpg",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "My friend found a bug?",
+    "url": "https://i.redd.it/e7nv51as7r5i1.jpeg",
+    "page": "https://www.reddit.com/r/civ/comments/1ydjj9c/"
+  },
+  {
+    "id": "reddit-civ-1ydlyxh",
+    "file": "reddit-civ-1ydlyxh.jpg",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "Winning Economy before mass production",
+    "url": "https://i.redd.it/6wahvn0gpr5i1.jpeg",
+    "page": "https://www.reddit.com/r/civ/comments/1ydlyxh/"
+  },
+  {
+    "id": "reddit-civ-1ydwbwq",
+    "file": "reddit-civ-1ydwbwq.png",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "Forget about the throne room, advisors, or costume changes from earlier games, this is the feature I really want to make a comeback.",
+    "url": "https://i.redd.it/au4z4dwx0u5i1.png",
+    "page": "https://www.reddit.com/r/civ/comments/1ydwbwq/"
+  },
+  {
+    "id": "reddit-civ-1ydybwv",
+    "file": "reddit-civ-1ydybwv.jpg",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "When you declare war to prevent the AI from a science victory",
+    "url": "https://i.redd.it/1sxn8axrju5i1.jpeg",
+    "page": "https://www.reddit.com/r/civ/comments/1ydybwv/"
+  },
+  {
+    "id": "reddit-civ-1ydzw11",
+    "file": "reddit-civ-1ydzw11.png",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "Might be the best desert city I've ever had",
+    "url": "https://i.redd.it/5cvvgi24yu5i1.png",
+    "page": "https://www.reddit.com/r/civ/comments/1ydzw11/"
+  },
+  {
+    "id": "reddit-civ-1ye5q5q",
+    "file": "reddit-civ-1ye5q5q.png",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "I love CIV VI",
+    "url": "https://i.redd.it/uewqerg1nw5i1.png",
+    "page": "https://www.reddit.com/r/civ/comments/1ye5q5q/"
+  },
+  {
+    "id": "reddit-civ-1ye9vb3",
+    "file": "reddit-civ-1ye9vb3.jpg",
+    "source": "r/civ",
+    "hint": "Civilization screenshots",
+    "title": "Anyone have new Civ 7 cover art ideas?",
+    "url": "https://i.redd.it/pzwsgmb6wx5i1.jpeg",
+    "page": "https://www.reddit.com/r/civ/comments/1ye9vb3/"
+  },
+  {
+    "id": "reddit-comics-1y5i8h1",
+    "file": "reddit-comics-1y5i8h1.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[OC] Dear far right \"Believers\"",
+    "url": "https://i.redd.it/n70r20trlt3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5i8h1/"
+  },
+  {
+    "id": "reddit-comics-1y5ilsg",
+    "file": "reddit-comics-1y5ilsg.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "It's raining, it's pouring [OC]",
+    "url": "https://i.redd.it/31wjbfahot3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5ilsg/"
+  },
+  {
+    "id": "reddit-comics-1y5istw",
+    "file": "reddit-comics-1y5istw.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "Thanksgiving dinner smoked with Iowa’s aged lead azide. Mmmm tasty.",
+    "url": "https://i.redd.it/n3ymdlyomt3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5istw/"
+  },
+  {
+    "id": "reddit-comics-1y5jhca",
+    "file": "reddit-comics-1y5jhca.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "<3 ✨ [oc]",
+    "url": "https://i.redd.it/2oima2j5vt3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5jhca/"
+  },
+  {
+    "id": "reddit-comics-1y5jm1y",
+    "file": "reddit-comics-1y5jm1y.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[OC] Robot:Rebirth #17 - Get in the Mech, Robot",
+    "url": "https://i.redd.it/0mt0cfx0wt3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5jm1y/"
+  },
+  {
+    "id": "reddit-comics-1y5k55a",
+    "file": "reddit-comics-1y5k55a.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "Experienced With 8 Balls [oc]",
+    "url": "https://i.redd.it/tc9wtasa0u3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5k55a/"
+  },
+  {
+    "id": "reddit-comics-1y5kvpk",
+    "file": "reddit-comics-1y5kvpk.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[OC] Raw scans of today’s WIP, finished pencils on the pencils.  On the on hand, the contempt of Lily’s eye roll is so thick you could cut with a knife.  On the other, there aren’t exactly any bad guys in the room.",
+    "url": "https://i.redd.it/y429k3tz5u3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5kvpk/"
+  },
+  {
+    "id": "reddit-comics-1y5la6n",
+    "file": "reddit-comics-1y5la6n.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "Nancy Bushmiller Remixed",
+    "url": "https://i.redd.it/xmquyxkchp3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5la6n/"
+  },
+  {
+    "id": "reddit-comics-1y5mlro",
+    "file": "reddit-comics-1y5mlro.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[OC] being a woman/mother",
+    "url": "https://i.redd.it/dslxmf8mku3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5mlro/"
+  },
+  {
+    "id": "reddit-comics-1y5mz8s",
+    "file": "reddit-comics-1y5mz8s.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[oc] Amber Sorenson Is Not Dead - 9",
+    "url": "https://i.redd.it/lhha167cnu3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5mz8s/"
+  },
+  {
+    "id": "reddit-comics-1y5npwm",
+    "file": "reddit-comics-1y5npwm.jpg",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "[OC] Meeps & Bats: Bats might have a point on this one...",
+    "url": "https://i.redd.it/rabwwzbptu3i1.jpeg",
+    "page": "https://www.reddit.com/r/comics/comments/1y5npwm/"
+  },
+  {
+    "id": "reddit-comics-1y5p0w3",
+    "file": "reddit-comics-1y5p0w3.png",
+    "source": "r/comics",
+    "hint": "comics",
+    "title": "(OC) Free Cat",
+    "url": "https://i.redd.it/ufeskdna5v3i1.png",
+    "page": "https://www.reddit.com/r/comics/comments/1y5p0w3/"
+  },
+  {
+    "id": "reddit-coolguides-1y3x7p4",
+    "file": "reddit-coolguides-1y3x7p4.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide for safe or unsafe conversation this year. Namaste.",
+    "url": "https://i.redd.it/c4zk84pr1g3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y3x7p4/"
+  },
+  {
+    "id": "reddit-coolguides-1y43acz",
+    "file": "reddit-coolguides-1y43acz.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "actors and their roles",
+    "url": "https://i.redd.it/jybf0a8ehh3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y43acz/"
+  },
+  {
+    "id": "reddit-coolguides-1y43b5c",
+    "file": "reddit-coolguides-1y43b5c.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to actors and their roles",
+    "url": "https://i.redd.it/ku5opj1mhh3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y43b5c/"
+  },
+  {
+    "id": "reddit-coolguides-1y4bxtu",
+    "file": "reddit-coolguides-1y4bxtu.png",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to how early Christmas films take over the Netflix Top 10",
+    "url": "https://i.redd.it/243t0a49zj3i1.png",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y4bxtu/"
+  },
+  {
+    "id": "reddit-coolguides-1y4c8yq",
+    "file": "reddit-coolguides-1y4c8yq.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A Cool Guide to Cool Guides for Cool Guides for Cool Guides",
+    "url": "https://i.redd.it/hsyuifb92k3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y4c8yq/"
+  },
+  {
+    "id": "reddit-coolguides-1y4j0zv",
+    "file": "reddit-coolguides-1y4j0zv.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to the busiest U.S. airports by takeoffs and landings",
+    "url": "https://i.redd.it/sthakrjuie3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y4j0zv/"
+  },
+  {
+    "id": "reddit-coolguides-1y4lgm9",
+    "file": "reddit-coolguides-1y4lgm9.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide how to get rid of stains.",
+    "url": "https://i.redd.it/1ar8susexl3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y4lgm9/"
+  },
+  {
+    "id": "reddit-coolguides-1y4ya7f",
+    "file": "reddit-coolguides-1y4ya7f.png",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to history of numbers & information",
+    "url": "https://i.redd.it/l6ksnpolso3i1.png",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y4ya7f/"
+  },
+  {
+    "id": "reddit-coolguides-1y55qk2",
+    "file": "reddit-coolguides-1y55qk2.png",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to Black Friday: 175 products tracked for a year, not one was at its cheapest on the day",
+    "url": "https://i.redd.it/he9jiztl1r3i1.png",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y55qk2/"
+  },
+  {
+    "id": "reddit-coolguides-1y5d7gm",
+    "file": "reddit-coolguides-1y5d7gm.jpg",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to the Skydance  media empire",
+    "url": "https://i.redd.it/arfxotohms3i1.jpeg",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y5d7gm/"
+  },
+  {
+    "id": "reddit-coolguides-1y5gfks",
+    "file": "reddit-coolguides-1y5gfks.png",
+    "source": "r/coolguides",
+    "hint": "infographics",
+    "title": "A cool guide to what income puts you in the top 1%, 5% and 10% in each Canadian province",
+    "url": "https://i.redd.it/vz97vxpo8t3i1.png",
+    "page": "https://www.reddit.com/r/coolguides/comments/1y5gfks/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5d8ou",
+    "file": "reddit-dataisbeautiful-1y5d8ou.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] Six new objects beyond Neptune, found by re-searching 109,878 archival telescope images",
+    "url": "https://i.redd.it/u6lc6xnmms3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5d8ou/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5gywf",
+    "file": "reddit-dataisbeautiful-1y5gywf.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] Is your sports league monopolized? The last 25 championships in 61 leagues, ranked by the antitrust concentration index",
+    "url": "https://i.redd.it/6m6hnsoect3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5gywf/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5h7re",
+    "file": "reddit-dataisbeautiful-1y5h7re.jpg",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] Deepseek's Inference Framework is beautifully modularized",
+    "url": "https://i.redd.it/x193i15aet3i1.jpeg",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5h7re/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5he4o",
+    "file": "reddit-dataisbeautiful-1y5he4o.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "Today was Very Hot [OC]",
+    "url": "https://i.redd.it/r7tombdjft3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5he4o/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5iuot",
+    "file": "reddit-dataisbeautiful-1y5iuot.jpg",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] US median first-time homebuyer age reached 40 (up from the late 20s in the 1980s), while 49% of renters are cost-burdened",
+    "url": "https://i.redd.it/1lw6j3l6qt3i1.jpeg",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5iuot/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5jwlv",
+    "file": "reddit-dataisbeautiful-1y5jwlv.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] The Airbnb ocean-view markup",
+    "url": "https://i.redd.it/2g6lwimgxt3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5jwlv/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5kxw5",
+    "file": "reddit-dataisbeautiful-1y5kxw5.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] Median weekly earnings of full-time workers (Core Anglosphere)",
+    "url": "https://i.redd.it/t9vxdem84u3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5kxw5/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5l7jv",
+    "file": "reddit-dataisbeautiful-1y5l7jv.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] I built an interactive GPA forecaster — test your semester before you live it",
+    "url": "https://i.redd.it/kkqx8cgv8u3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5l7jv/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5lcf6",
+    "file": "reddit-dataisbeautiful-1y5lcf6.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "Did TSLA jump before the news? [OC]",
+    "url": "https://i.redd.it/ugofnl7x9u3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5lcf6/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5mvv9",
+    "file": "reddit-dataisbeautiful-1y5mvv9.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] People screened at US airport security every day, one row per year: the Sunday after Thanksgiving vs summer, Christmas and the rest of the year (2019–2026)",
+    "url": "https://i.redd.it/sjd8de6bmu3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5mvv9/"
+  },
+  {
+    "id": "reddit-dataisbeautiful-1y5o8qt",
+    "file": "reddit-dataisbeautiful-1y5o8qt.png",
+    "source": "r/dataisbeautiful",
+    "hint": "charts",
+    "title": "[OC] South Korea's #1 baby names by year, 2008–2025: Min-jun and Seo-yeon gave way to Do-yun, I-jun and Seo-a",
+    "url": "https://i.redd.it/qb4c4g6byu3i1.png",
+    "page": "https://www.reddit.com/r/dataisbeautiful/comments/1y5o8qt/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y57uvh",
+    "file": "reddit-EarthPorn-1y57uvh.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Egilsstadir, Iceland [OC] [3042x4032]",
+    "url": "https://i.redd.it/kdejpyjgkr3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y57uvh/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y59gxb",
+    "file": "reddit-EarthPorn-1y59gxb.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Forestset, Kawawachikamach, Quebec [OC] [1500x844]",
+    "url": "https://i.redd.it/7i1e7waqwr3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y59gxb/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5a4ij",
+    "file": "reddit-EarthPorn-1y5a4ij.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Hornocal, Argentina [3340x2505] (OP)",
+    "url": "https://i.redd.it/0gb99xab1s3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5a4ij/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5b5tq",
+    "file": "reddit-EarthPorn-1y5b5tq.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Mt Iliamna in Lake Clark National Park, AK (OC) [7964 x 4724]",
+    "url": "https://i.redd.it/75wwpb468s3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5b5tq/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5d3rn",
+    "file": "reddit-EarthPorn-1y5d3rn.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Like lovers embraced, forever watching the sunset. Lovell Canyon, NV [OC][4059x2706]",
+    "url": "https://i.redd.it/mzxtvl6tls3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5d3rn/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5fn7r",
+    "file": "reddit-EarthPorn-1y5fn7r.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Bathed in gold during sunset on the Oregon Coast [OC][1798x1198]",
+    "url": "https://i.redd.it/gsxsmkx63t3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5fn7r/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5fvpc",
+    "file": "reddit-EarthPorn-1y5fvpc.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Potato River Falls in Northern Wisconsin [OC] [6000 x 4000]",
+    "url": "https://i.redd.it/l9gu5vfu4t3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5fvpc/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5km6q",
+    "file": "reddit-EarthPorn-1y5km6q.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Mesa Arch, Canyonlands NP [OC] [5486x7144]",
+    "url": "https://i.redd.it/nzuc2a1y3u3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5km6q/"
+  },
+  {
+    "id": "reddit-EarthPorn-1y5mmh2",
+    "file": "reddit-EarthPorn-1y5mmh2.jpg",
+    "source": "r/EarthPorn",
+    "hint": "landscape photos",
+    "title": "Wildfire moving through the Ochoco National Forest in eastern Oregon (OC) [5330x3103]",
+    "url": "https://i.redd.it/c1v5iqlohu3i1.jpeg",
+    "page": "https://www.reddit.com/r/EarthPorn/comments/1y5mmh2/"
+  },
+  {
+    "id": "reddit-factorio-1ydwt1l",
+    "file": "reddit-factorio-1ydwt1l.png",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "Wrecked, checked, and redecked, here's my sub-100t Fulgora-proof Space Courier!",
+    "url": "https://i.redd.it/1h4n158i0u5i1.png",
+    "page": "https://www.reddit.com/r/factorio/comments/1ydwt1l/"
+  },
+  {
+    "id": "reddit-factorio-1ydzo4g",
+    "file": "reddit-factorio-1ydzo4g.jpg",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "CNSim - Factorio circuit network simulator & debugger",
+    "url": "https://i.redd.it/4s0q4066wu5i1.jpeg",
+    "page": "https://www.reddit.com/r/factorio/comments/1ydzo4g/"
+  },
+  {
+    "id": "reddit-factorio-1ydzqaz",
+    "file": "reddit-factorio-1ydzqaz.png",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "My Interplanetary Shipper",
+    "url": "https://i.redd.it/tf57t246wu5i1.png",
+    "page": "https://www.reddit.com/r/factorio/comments/1ydzqaz/"
+  },
+  {
+    "id": "reddit-factorio-1ye1j2r",
+    "file": "reddit-factorio-1ye1j2r.jpg",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "Simple Circutless Kovarex Setup",
+    "url": "https://i.redd.it/kzj5guke9v5i1.jpeg",
+    "page": "https://www.reddit.com/r/factorio/comments/1ye1j2r/"
+  },
+  {
+    "id": "reddit-factorio-1ye32fk",
+    "file": "reddit-factorio-1ye32fk.png",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "I have gone full beacon!",
+    "url": "https://i.redd.it/z7021ml9tv5i1.png",
+    "page": "https://www.reddit.com/r/factorio/comments/1ye32fk/"
+  },
+  {
+    "id": "reddit-factorio-1ye3v6c",
+    "file": "reddit-factorio-1ye3v6c.png",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "There is a \"no-item\" filter for splitters. Available in base game + Space Age",
+    "url": "https://i.redd.it/q2ngx9am1w5i1.png",
+    "page": "https://www.reddit.com/r/factorio/comments/1ye3v6c/"
+  },
+  {
+    "id": "reddit-factorio-1yeb31q",
+    "file": "reddit-factorio-1yeb31q.jpg",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "SE: Satelite telemetry not landing on landing pad",
+    "url": "https://i.redd.it/uixk59s46y5i1.jpeg",
+    "page": "https://www.reddit.com/r/factorio/comments/1yeb31q/"
+  },
+  {
+    "id": "reddit-factorio-1yeczkz",
+    "file": "reddit-factorio-1yeczkz.png",
+    "source": "r/factorio",
+    "hint": "Factorio screenshots",
+    "title": "New player - Automated red and green science.",
+    "url": "https://i.redd.it/9fepa8b7my5i1.png",
+    "page": "https://www.reddit.com/r/factorio/comments/1yeczkz/"
+  },
+  {
+    "id": "reddit-generative-1yc0e56",
+    "file": "reddit-generative-1yc0e56.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "\"glarea\" (kotlin code)",
+    "url": "https://i.redd.it/i7jw0h5tsd5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1yc0e56/"
+  },
+  {
+    "id": "reddit-generative-1ycmc8a",
+    "file": "reddit-generative-1ycmc8a.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "\"Ordo\" (kotlin code)",
+    "url": "https://i.redd.it/p6aloxyp7j5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1ycmc8a/"
+  },
+  {
+    "id": "reddit-generative-1ycn9b0",
+    "file": "reddit-generative-1ycn9b0.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "Decayed shrine",
+    "url": "https://i.redd.it/cjnsjo1pgj5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1ycn9b0/"
+  },
+  {
+    "id": "reddit-generative-1ycon00",
+    "file": "reddit-generative-1ycon00.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "When you push the slider too far and accidentally summon a wooden triangle apocalypse",
+    "url": "https://i.redd.it/u2pg20mhsj5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1ycon00/"
+  },
+  {
+    "id": "reddit-generative-1ydg6kq",
+    "file": "reddit-generative-1ydg6kq.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "Inject Billion",
+    "url": "https://i.redd.it/drq8eqsodq5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1ydg6kq/"
+  },
+  {
+    "id": "reddit-generative-1ydgfba",
+    "file": "reddit-generative-1ydgfba.jpg",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "Colour scheming",
+    "url": "https://i.redd.it/zk2jeid2gq5i1.jpeg",
+    "page": "https://www.reddit.com/r/generative/comments/1ydgfba/"
+  },
+  {
+    "id": "reddit-generative-1ye7xmp",
+    "file": "reddit-generative-1ye7xmp.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "Furnace of the Elder Deep",
+    "url": "https://i.redd.it/5zhb5cc7cx5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1ye7xmp/"
+  },
+  {
+    "id": "reddit-generative-1yed4u7",
+    "file": "reddit-generative-1yed4u7.png",
+    "source": "r/generative",
+    "hint": "generative art, random colours",
+    "title": "Fractal flame.",
+    "url": "https://i.redd.it/u7rxjfsany5i1.png",
+    "page": "https://www.reddit.com/r/generative/comments/1yed4u7/"
+  },
+  {
+    "id": "reddit-glitch_art-1yde9xl",
+    "file": "reddit-glitch_art-1yde9xl.png",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "b5c18f8a",
+    "url": "https://i.redd.it/bmpmh0n8sp5i1.png",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1yde9xl/"
+  },
+  {
+    "id": "reddit-glitch_art-1ydihpe",
+    "file": "reddit-glitch_art-1ydihpe.jpg",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "Amber Pipes [OC, Digital glitch – Scanography]",
+    "url": "https://i.redd.it/m0ujh45dzq5i1.jpeg",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1ydihpe/"
+  },
+  {
+    "id": "reddit-glitch_art-1ydrog3",
+    "file": "reddit-glitch_art-1ydrog3.png",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "Eigengrau",
+    "url": "https://i.redd.it/5u04g4ndys5i1.png",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1ydrog3/"
+  },
+  {
+    "id": "reddit-glitch_art-1ydxxc5",
+    "file": "reddit-glitch_art-1ydxxc5.jpg",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "Patch",
+    "url": "https://i.redd.it/mk605n1yfu5i1.jpeg",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1ydxxc5/"
+  },
+  {
+    "id": "reddit-glitch_art-1ydype1",
+    "file": "reddit-glitch_art-1ydype1.jpg",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "‘I do’ on LCD",
+    "url": "https://i.redd.it/el251z2anu5i1.jpeg",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1ydype1/"
+  },
+  {
+    "id": "reddit-glitch_art-1ye1bo0",
+    "file": "reddit-glitch_art-1ye1bo0.png",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "68dc5eef",
+    "url": "https://i.redd.it/o79sa4xgcv5i1.png",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1ye1bo0/"
+  },
+  {
+    "id": "reddit-glitch_art-1yebvo5",
+    "file": "reddit-glitch_art-1yebvo5.png",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "Streetlight",
+    "url": "https://i.redd.it/j1zp7ptjdy5i1.png",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1yebvo5/"
+  },
+  {
+    "id": "reddit-glitch_art-1yedf76",
+    "file": "reddit-glitch_art-1yedf76.png",
+    "source": "r/glitch_art",
+    "hint": "distorted, glitched images",
+    "title": "672e43b6",
+    "url": "https://i.redd.it/pdbtkrbhpy5i1.png",
+    "page": "https://www.reddit.com/r/glitch_art/comments/1yedf76/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1ye7cix",
+    "file": "reddit-Jigsawpuzzles-1ye7cix.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "sebastian mon, stationary traveler ii; good loot, 1000 pieces.",
+    "url": "https://i.redd.it/c668e80t5x5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1ye7cix/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1ye902l",
+    "file": "reddit-Jigsawpuzzles-1ye902l.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "St Patrick’s Cathedral (art by Michael Storrings), Galison, 1000 pieces",
+    "url": "https://i.redd.it/0cplubnwnx5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1ye902l/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1ye9qbe",
+    "file": "reddit-Jigsawpuzzles-1ye9qbe.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "birth-venus-botticelli",
+    "url": "https://i.redd.it/p6u4d31xux5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1ye9qbe/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1ye9wr8",
+    "file": "reddit-Jigsawpuzzles-1ye9wr8.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "Kurt Swinghammer, Custom made, 1008 Pieces",
+    "url": "https://i.redd.it/b6hd9lbjwx5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1ye9wr8/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1yeaflm",
+    "file": "reddit-Jigsawpuzzles-1yeaflm.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "Recent Home Goods haul",
+    "url": "https://i.redd.it/g7tc4dl91y5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1yeaflm/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1yebdur",
+    "file": "reddit-Jigsawpuzzles-1yebdur.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "Sea Anemones by Ernst Haeckel, Pomegranate 500 pc",
+    "url": "https://i.redd.it/keg9q1gc9y5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1yebdur/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1yedsos",
+    "file": "reddit-Jigsawpuzzles-1yedsos.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "Holiday Baking - Villager, 500 pieces",
+    "url": "https://i.redd.it/ugaikdx9sy5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1yedsos/"
+  },
+  {
+    "id": "reddit-Jigsawpuzzles-1yeeaeh",
+    "file": "reddit-Jigsawpuzzles-1yeeaeh.jpg",
+    "source": "r/Jigsawpuzzles",
+    "hint": "jigsaw puzzle photos",
+    "title": "Snow City by Magnolia puzzles 1000 pieces",
+    "url": "https://i.redd.it/w7ig60duvy5i1.jpeg",
+    "page": "https://www.reddit.com/r/Jigsawpuzzles/comments/1yeeaeh/"
+  },
+  {
+    "id": "reddit-logodesign-1y4wgwu",
+    "file": "reddit-logodesign-1y4wgwu.jpg",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Cybersigualism for the 1st time how did I do?",
+    "url": "https://i.redd.it/csqxmhsibo3i1.jpeg",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y4wgwu/"
+  },
+  {
+    "id": "reddit-logodesign-1y4y5dw",
+    "file": "reddit-logodesign-1y4y5dw.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "🚀 Introducing PrimeVista Enterprises Pvt. Ltd. – A New Era of Corporate Branding! A professional and modern brand identity designed with a bold red, black, and white color palette. This branding concept represents innovation, trust, quality, and excellence. From logo design and business cards to",
+    "url": "https://i.redd.it/21su8wbdro3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y4y5dw/"
+  },
+  {
+    "id": "reddit-logodesign-1y4zc33",
+    "file": "reddit-logodesign-1y4zc33.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Logo concept for a sports website",
+    "url": "https://i.redd.it/letby1b22p3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y4zc33/"
+  },
+  {
+    "id": "reddit-logodesign-1y51tuu",
+    "file": "reddit-logodesign-1y51tuu.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Help, not a designer.",
+    "url": "https://i.redd.it/8atlecf4tp3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y51tuu/"
+  },
+  {
+    "id": "reddit-logodesign-1y5611b",
+    "file": "reddit-logodesign-1y5611b.jpg",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Kraken vs. burning ship: bandana design in 3 colors, all vector",
+    "url": "https://i.redd.it/derp79z74r3i1.jpeg",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y5611b/"
+  },
+  {
+    "id": "reddit-logodesign-1y56ahc",
+    "file": "reddit-logodesign-1y56ahc.jpg",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "I need help",
+    "url": "https://i.redd.it/i6p3yptw6r3i1.jpeg",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y56ahc/"
+  },
+  {
+    "id": "reddit-logodesign-1y57fc5",
+    "file": "reddit-logodesign-1y57fc5.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Hey guys I'm a new YouTuber! Is my branding on point or a bit shitty? Just wondering if the design is good or not",
+    "url": "https://i.redd.it/4u66nmwmgr3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y57fc5/"
+  },
+  {
+    "id": "reddit-logodesign-1y5agaa",
+    "file": "reddit-logodesign-1y5agaa.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "An esports team",
+    "url": "https://i.redd.it/1jhd93sl3s3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y5agaa/"
+  },
+  {
+    "id": "reddit-logodesign-1y5g674",
+    "file": "reddit-logodesign-1y5g674.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "Biomedical Engineering subreddit logo design (No brief)",
+    "url": "https://i.redd.it/qhsht1qn6t3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y5g674/"
+  },
+  {
+    "id": "reddit-logodesign-1y5j6t5",
+    "file": "reddit-logodesign-1y5j6t5.jpg",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "New Amstel rebranding",
+    "url": "https://i.redd.it/b924vndqrt3i1.jpeg",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y5j6t5/"
+  },
+  {
+    "id": "reddit-logodesign-1y5migv",
+    "file": "reddit-logodesign-1y5migv.png",
+    "source": "r/logodesign",
+    "hint": "logos",
+    "title": "tried doing a full prototype logo design and brand sprint in one day with a bit of ai tools, what held up in figma and what still needed manual fixes",
+    "url": "https://i.redd.it/b74q5z6qju3i1.png",
+    "page": "https://www.reddit.com/r/logodesign/comments/1y5migv/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5gaft",
+    "file": "reddit-MapPorn-1y5gaft.jpg",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Best tips for region guessing Poland?",
+    "url": "https://i.redd.it/fqxhm9m5yr3i1.jpeg",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5gaft/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5ge00",
+    "file": "reddit-MapPorn-1y5ge00.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "During 2025, the foreign resident population in Spain increased from every country in the world except two",
+    "url": "https://i.redd.it/35wk74d38t3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5ge00/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5gych",
+    "file": "reddit-MapPorn-1y5gych.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Muggy hours by county",
+    "url": "https://i.redd.it/znu6afuxbt3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5gych/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5hdh9",
+    "file": "reddit-MapPorn-1y5hdh9.jpg",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Help me decide on a style?",
+    "url": "https://i.redd.it/zdt59vdvet3i1.jpeg",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5hdh9/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5hiq3",
+    "file": "reddit-MapPorn-1y5hiq3.jpg",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "How to say ceiling in different European languages",
+    "url": "https://i.redd.it/dm70va0lgt3i1.jpeg",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5hiq3/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5hu1p",
+    "file": "reddit-MapPorn-1y5hu1p.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "The birth province of Buddha has 407 times more Madrasas than Buddhist place of learning.",
+    "url": "https://i.redd.it/90k9mepoit3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5hu1p/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5jiew",
+    "file": "reddit-MapPorn-1y5jiew.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Interactive Map Of Morocco's megaprojects in 3D: transport, water, energy, industry and the World Cup stadiums",
+    "url": "https://i.redd.it/y1z8q3d8vt3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5jiew/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5jnf1",
+    "file": "reddit-MapPorn-1y5jnf1.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Where wires run throughout the world",
+    "url": "https://i.redd.it/ntve91m6wt3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5jnf1/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5jx43",
+    "file": "reddit-MapPorn-1y5jx43.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "The geography of Thanksgiving: Which states lead America in producing six holiday staples? (2025 USDA data)",
+    "url": "https://i.redd.it/erb7xiemyt3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5jx43/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5jy0v",
+    "file": "reddit-MapPorn-1y5jy0v.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Likelihood to protest across Europe based on strikes, mass demonstrations, and cultural attitudes",
+    "url": "https://i.redd.it/kvdj0bjryt3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5jy0v/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5nega",
+    "file": "reddit-MapPorn-1y5nega.jpg",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Cyprus 315 BC divided during the wars of the diadochi",
+    "url": "https://i.redd.it/ycskgdx3ru3i1.jpeg",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5nega/"
+  },
+  {
+    "id": "reddit-MapPorn-1y5ofpv",
+    "file": "reddit-MapPorn-1y5ofpv.png",
+    "source": "r/MapPorn",
+    "hint": "maps",
+    "title": "Map of All Occupied Lands of The Central Powers During WW1",
+    "url": "https://i.redd.it/j6yruzaqzu3i1.png",
+    "page": "https://www.reddit.com/r/MapPorn/comments/1y5ofpv/"
+  },
+  {
+    "id": "reddit-me_irl-1y5i2y7",
+    "file": "reddit-me_irl-1y5i2y7.jpg",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me irl",
+    "url": "https://i.redd.it/mpxija8dkt3i1.jpeg",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5i2y7/"
+  },
+  {
+    "id": "reddit-me_irl-1y5km7c",
+    "file": "reddit-me_irl-1y5km7c.jpg",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me irl",
+    "url": "https://i.redd.it/me0v6wuy3u3i1.jpeg",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5km7c/"
+  },
+  {
+    "id": "reddit-me_irl-1y5ldlb",
+    "file": "reddit-me_irl-1y5ldlb.jpg",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me_irl",
+    "url": "https://i.redd.it/adnbjb6bau3i1.jpeg",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5ldlb/"
+  },
+  {
+    "id": "reddit-me_irl-1y5lkhl",
+    "file": "reddit-me_irl-1y5lkhl.jpg",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me_irl",
+    "url": "https://i.redd.it/3zen49fsbu3i1.jpeg",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5lkhl/"
+  },
+  {
+    "id": "reddit-me_irl-1y5lknn",
+    "file": "reddit-me_irl-1y5lknn.png",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me_irl",
+    "url": "https://i.redd.it/7a2ryzkpbu3i1.png",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5lknn/"
+  },
+  {
+    "id": "reddit-me_irl-1y5miqo",
+    "file": "reddit-me_irl-1y5miqo.jpg",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "Me_irl",
+    "url": "https://i.redd.it/r69kmyltju3i1.jpeg",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5miqo/"
+  },
+  {
+    "id": "reddit-me_irl-1y5o9mq",
+    "file": "reddit-me_irl-1y5o9mq.png",
+    "source": "r/me_irl",
+    "hint": "memes",
+    "title": "me_irl",
+    "url": "https://i.redd.it/mh2bhejnyu3i1.png",
+    "page": "https://www.reddit.com/r/me_irl/comments/1y5o9mq/"
+  },
+  {
+    "id": "reddit-memes-1y5km3x",
+    "file": "reddit-memes-1y5km3x.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "Made by me as a shower thought lol",
+    "url": "https://i.redd.it/nvkhmbgw3u3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5km3x/"
+  },
+  {
+    "id": "reddit-memes-1y5kudv",
+    "file": "reddit-memes-1y5kudv.png",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "Gotcha haha",
+    "url": "https://i.redd.it/gxcguh9r5u3i1.png",
+    "page": "https://www.reddit.com/r/memes/comments/1y5kudv/"
+  },
+  {
+    "id": "reddit-memes-1y5m1n5",
+    "file": "reddit-memes-1y5m1n5.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "Boomer sense of humour need to be studied",
+    "url": "https://i.redd.it/y7tbkw6ofu3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5m1n5/"
+  },
+  {
+    "id": "reddit-memes-1y5m3dr",
+    "file": "reddit-memes-1y5m3dr.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "What is it then?",
+    "url": "https://i.redd.it/saemr7o1gu3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5m3dr/"
+  },
+  {
+    "id": "reddit-memes-1y5nckw",
+    "file": "reddit-memes-1y5nckw.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "“So comfy”",
+    "url": "https://i.redd.it/yf4qo9ifqu3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5nckw/"
+  },
+  {
+    "id": "reddit-memes-1y5ntyd",
+    "file": "reddit-memes-1y5ntyd.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "make me into a meme make me into a good one at that",
+    "url": "https://i.redd.it/ujibotlwuu3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5ntyd/"
+  },
+  {
+    "id": "reddit-memes-1y5o7xa",
+    "file": "reddit-memes-1y5o7xa.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "The greatest creation",
+    "url": "https://i.redd.it/b0w1k3a4yu3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5o7xa/"
+  },
+  {
+    "id": "reddit-memes-1y5oguc",
+    "file": "reddit-memes-1y5oguc.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "At the most random times",
+    "url": "https://i.redd.it/rsh2bf6f0v3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5oguc/"
+  },
+  {
+    "id": "reddit-memes-1y5orzd",
+    "file": "reddit-memes-1y5orzd.jpg",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "I made this",
+    "url": "https://i.redd.it/6j0f7uxa3v3i1.jpeg",
+    "page": "https://www.reddit.com/r/memes/comments/1y5orzd/"
+  },
+  {
+    "id": "reddit-memes-1y5oyq9",
+    "file": "reddit-memes-1y5oyq9.png",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "It's not marriage, stop sabotaging yourselves",
+    "url": "https://i.redd.it/uybghfj05v3i1.png",
+    "page": "https://www.reddit.com/r/memes/comments/1y5oyq9/"
+  },
+  {
+    "id": "reddit-memes-1y5p1v4",
+    "file": "reddit-memes-1y5p1v4.png",
+    "source": "r/memes",
+    "hint": "captioned memes",
+    "title": "new mantra",
+    "url": "https://i.redd.it/2vvqbxxu5v3i1.png",
+    "page": "https://www.reddit.com/r/memes/comments/1y5p1v4/"
+  },
+  {
+    "id": "reddit-MinimalistPhotography-1y7qqhf",
+    "file": "reddit-MinimalistPhotography-1y7qqhf.jpeg",
+    "source": "r/MinimalistPhotography",
+    "hint": "flat pastel photo",
+    "title": "Stork on a roof",
+    "url": "https://i.redd.it/2u4minc6wd4i1.jpeg",
+    "page": "https://www.reddit.com/r/MinimalistPhotography/comments/1y7qqhf/"
+  },
+  {
+    "id": "reddit-MinimalistPhotography-1ycby2p",
+    "file": "reddit-MinimalistPhotography-1ycby2p.jpeg",
+    "source": "r/MinimalistPhotography",
+    "hint": "flat pastel photo",
+    "title": "The beach in Chicago",
+    "url": "https://i.redd.it/3g0wmidw8g5i1.jpeg",
+    "page": "https://www.reddit.com/r/MinimalistPhotography/comments/1ycby2p/"
+  },
+  {
+    "id": "reddit-nonograms-1yag17n",
+    "file": "reddit-nonograms-1yag17n.jpg",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "november's nonogram postcard + january sign-up dates + thank you + apology!",
+    "url": "https://i.redd.it/16htse2ll05i1.jpeg",
+    "page": "https://www.reddit.com/r/nonograms/comments/1yag17n/"
+  },
+  {
+    "id": "reddit-nonograms-1yatz63",
+    "file": "reddit-nonograms-1yatz63.png",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "A 10×10 browser Nonogram: are the clues easy to read on mobile?",
+    "url": "https://i.redd.it/o0as47mc445i1.png",
+    "page": "https://www.reddit.com/r/nonograms/comments/1yatz63/"
+  },
+  {
+    "id": "reddit-nonograms-1yb5cy7",
+    "file": "reddit-nonograms-1yb5cy7.jpg",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "Help with Mega Picross",
+    "url": "https://i.redd.it/89b83326p65i1.jpeg",
+    "page": "https://www.reddit.com/r/nonograms/comments/1yb5cy7/"
+  },
+  {
+    "id": "reddit-nonograms-1ybxgn7",
+    "file": "reddit-nonograms-1ybxgn7.jpg",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "Easy puzzle am stuck",
+    "url": "https://i.redd.it/pyxfe8sa9d5i1.jpeg",
+    "page": "https://www.reddit.com/r/nonograms/comments/1ybxgn7/"
+  },
+  {
+    "id": "reddit-nonograms-1ycizz7",
+    "file": "reddit-nonograms-1ycizz7.jpg",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "What is wrong?",
+    "url": "https://i.redd.it/h91p2euu5i5i1.jpeg",
+    "page": "https://www.reddit.com/r/nonograms/comments/1ycizz7/"
+  },
+  {
+    "id": "reddit-nonograms-1yd50ow",
+    "file": "reddit-nonograms-1yd50ow.png",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "What am I missing",
+    "url": "https://i.redd.it/tinduprz6n5i1.png",
+    "page": "https://www.reddit.com/r/nonograms/comments/1yd50ow/"
+  },
+  {
+    "id": "reddit-nonograms-1ydk6pp",
+    "file": "reddit-nonograms-1ydk6pp.png",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "Help with this nonogram!!",
+    "url": "https://i.redd.it/pau62uqpcr5i1.png",
+    "page": "https://www.reddit.com/r/nonograms/comments/1ydk6pp/"
+  },
+  {
+    "id": "reddit-nonograms-1ydp028",
+    "file": "reddit-nonograms-1ydp028.png",
+    "source": "r/nonograms",
+    "hint": "nonogram grids",
+    "title": "A half-solved and a finished Christmas nonogram from a set of 44 I made",
+    "url": "https://i.redd.it/jbmqwrfqds5i1.png",
+    "page": "https://www.reddit.com/r/nonograms/comments/1ydp028/"
+  },
+  {
+    "id": "reddit-pics-1y5kwil",
+    "file": "reddit-pics-1y5kwil.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "(OC)The MGM Grand and New York New York in Vegas (Nov 24th, 2026)",
+    "url": "https://i.redd.it/egzzy5qc6u3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5kwil/"
+  },
+  {
+    "id": "reddit-pics-1y5kzwq",
+    "file": "reddit-pics-1y5kzwq.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "Busot castle (Castell de Busot), a hilltop fortress of unknown origin date in Busot, Spain",
+    "url": "https://i.redd.it/3t620lyy6u3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5kzwq/"
+  },
+  {
+    "id": "reddit-pics-1y5l1dr",
+    "file": "reddit-pics-1y5l1dr.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "[OC] Busot castle (Castell de Busot), a hilltop fortress of unknown origin date in Busot, Spain",
+    "url": "https://i.redd.it/z3wpjv5g7u3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5l1dr/"
+  },
+  {
+    "id": "reddit-pics-1y5l370",
+    "file": "reddit-pics-1y5l370.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "(OC) Went too far at Round1, (3 trip haul) 😅",
+    "url": "https://i.redd.it/0evzzqzv7u3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5l370/"
+  },
+  {
+    "id": "reddit-pics-1y5m6jc",
+    "file": "reddit-pics-1y5m6jc.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "[OC] Trying to maximize Halloween overspending by making a Holiday Tree",
+    "url": "https://i.redd.it/9zf6de5tgu3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5m6jc/"
+  },
+  {
+    "id": "reddit-pics-1y5n9fv",
+    "file": "reddit-pics-1y5n9fv.jpg",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "[OC] The moonshine looks like an eye",
+    "url": "https://i.redd.it/ytfce8expu3i1.jpeg",
+    "page": "https://www.reddit.com/r/pics/comments/1y5n9fv/"
+  },
+  {
+    "id": "reddit-pics-1y5nuwg",
+    "file": "reddit-pics-1y5nuwg.png",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "Lava lamp",
+    "url": "https://i.redd.it/vslrj335vu3i1.png",
+    "page": "https://www.reddit.com/r/pics/comments/1y5nuwg/"
+  },
+  {
+    "id": "reddit-pics-1y5nyhw",
+    "file": "reddit-pics-1y5nyhw.png",
+    "source": "r/pics",
+    "hint": "photos",
+    "title": "[OC] Lava lamp",
+    "url": "https://i.redd.it/xwd1krawvu3i1.png",
+    "page": "https://www.reddit.com/r/pics/comments/1y5nyhw/"
+  },
+  {
+    "id": "reddit-pixelart-1ye85op",
+    "file": "reddit-pixelart-1ye85op.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Arcanine and its trainer!",
+    "url": "https://i.redd.it/g3ng5lquex5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1ye85op/"
+  },
+  {
+    "id": "reddit-pixelart-1ye8n3p",
+    "file": "reddit-pixelart-1ye8n3p.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "quit my minimum wage burger job to save the world.",
+    "url": "https://i.redd.it/5e9ua84zjx5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1ye8n3p/"
+  },
+  {
+    "id": "reddit-pixelart-1ye9fa0",
+    "file": "reddit-pixelart-1ye9fa0.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Link of Zelda: Time for Ocarina",
+    "url": "https://i.redd.it/up17hy15sx5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1ye9fa0/"
+  },
+  {
+    "id": "reddit-pixelart-1yearhm",
+    "file": "reddit-pixelart-1yearhm.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Eye of Sauron (LotR)",
+    "url": "https://i.redd.it/4dndd8y01y5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1yearhm/"
+  },
+  {
+    "id": "reddit-pixelart-1yecbu3",
+    "file": "reddit-pixelart-1yecbu3.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Little Sheep",
+    "url": "https://i.redd.it/ftq0ldj0hy5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1yecbu3/"
+  },
+  {
+    "id": "reddit-pixelart-1yecqnq",
+    "file": "reddit-pixelart-1yecqnq.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Big Trouble in Little China - ordered dithering (bayer matrix)",
+    "url": "https://i.redd.it/8mhhffh6ky5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1yecqnq/"
+  },
+  {
+    "id": "reddit-pixelart-1yed9ho",
+    "file": "reddit-pixelart-1yed9ho.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Una torre",
+    "url": "https://i.redd.it/j110052coy5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1yed9ho/"
+  },
+  {
+    "id": "reddit-pixelart-1yeeb7c",
+    "file": "reddit-pixelart-1yeeb7c.png",
+    "source": "r/pixelart",
+    "hint": "pixel art",
+    "title": "Fan art of Chara to the hit indie title undertale",
+    "url": "https://i.redd.it/qp1sb3zvvy5i1.png",
+    "page": "https://www.reddit.com/r/pixelart/comments/1yeeb7c/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y4wlwm",
+    "file": "reddit-ProgrammerHumor-1y4wlwm.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "sometimesVScodeThinksThatStandardPythonFunctionsAndKeywordsArentDefined",
+    "url": "https://i.redd.it/7n5pgmkjco3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y4wlwm/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y5021z",
+    "file": "reddit-ProgrammerHumor-1y5021z.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "itsOverGuys",
+    "url": "https://i.redd.it/qx3boz9oap3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y5021z/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y507pk",
+    "file": "reddit-ProgrammerHumor-1y507pk.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "devAndProject",
+    "url": "https://i.redd.it/6necvnddcp3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y507pk/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y557cw",
+    "file": "reddit-ProgrammerHumor-1y557cw.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "getsBetterEveryHourIRefresh",
+    "url": "https://i.redd.it/sj3zl7x8wq3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y557cw/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y56a13",
+    "file": "reddit-ProgrammerHumor-1y56a13.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "diffVsCodeReviewNowadaysDotMD",
+    "url": "https://i.redd.it/ts8yatkr6r3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y56a13/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y58vju",
+    "file": "reddit-ProgrammerHumor-1y58vju.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "nothingIsMorePermanentThanATemporaryFix",
+    "url": "https://i.redd.it/unfdlds1sr3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y58vju/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y59j8p",
+    "file": "reddit-ProgrammerHumor-1y59j8p.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "theNumberOfAiSlopAppsCloggingAppStoreIsTooDamnHigh",
+    "url": "https://i.redd.it/ivyre6s2xr3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y59j8p/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y59oah",
+    "file": "reddit-ProgrammerHumor-1y59oah.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "theOfficialWebsiteOfGTA6UsesJSONasAReferenceToOneOfItsCharactersBeingNamedJason",
+    "url": "https://i.redd.it/q5z7xpv1yr3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y59oah/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y5azz6",
+    "file": "reddit-ProgrammerHumor-1y5azz6.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "needToMergeButGitHubHasOtherIdeas",
+    "url": "https://i.redd.it/3oxeau797s3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y5azz6/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y5ehbi",
+    "file": "reddit-ProgrammerHumor-1y5ehbi.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "approvedLgtm",
+    "url": "https://i.redd.it/e3qxiueyus3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y5ehbi/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y5ekws",
+    "file": "reddit-ProgrammerHumor-1y5ekws.png",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "itWillAllWorkFineImSure",
+    "url": "https://i.redd.it/42e5415sus3i1.png",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y5ekws/"
+  },
+  {
+    "id": "reddit-ProgrammerHumor-1y5kii1",
+    "file": "reddit-ProgrammerHumor-1y5kii1.jpg",
+    "source": "r/ProgrammerHumor",
+    "hint": "memes, code screenshots",
+    "title": "itSucksToBeACompilerDev",
+    "url": "https://i.redd.it/zfvsx7ay2u3i1.jpeg",
+    "page": "https://www.reddit.com/r/ProgrammerHumor/comments/1y5kii1/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5g86f",
+    "file": "reddit-softwaregore-1y5g86f.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Omnipod 5 thinks I should take negative insulin",
+    "url": "https://i.redd.it/ypmecbma7t3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5g86f/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5ge2m",
+    "file": "reddit-softwaregore-1y5ge2m.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Samsung is giving me two status bars",
+    "url": "https://i.redd.it/cp7z3k2j8t3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5ge2m/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5grr0",
+    "file": "reddit-softwaregore-1y5grr0.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Not sure if this is software gore but",
+    "url": "https://i.redd.it/5hrha949bt3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5grr0/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5ia86",
+    "file": "reddit-softwaregore-1y5ia86.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "What happened to my friends Peacock?",
+    "url": "https://i.redd.it/gfjb2qg4mt3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5ia86/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5ii2q",
+    "file": "reddit-softwaregore-1y5ii2q.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Very good correction Google. 👏👏👏",
+    "url": "https://i.redd.it/aa6mga8pnt3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5ii2q/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5iiwk",
+    "file": "reddit-softwaregore-1y5iiwk.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Uhh I guess my .pkg isn't compatible with your .pkg reader",
+    "url": "https://i.redd.it/tvwec340ot3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5iiwk/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5ij7j",
+    "file": "reddit-softwaregore-1y5ij7j.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Thanks Docs.👏👏👏",
+    "url": "https://i.redd.it/btt9xbt1ot3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5ij7j/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5isbf",
+    "file": "reddit-softwaregore-1y5isbf.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "war thunder cant make up if it wants to be 2d or 3d",
+    "url": "https://i.redd.it/gz4f75gspt3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5isbf/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5iydj",
+    "file": "reddit-softwaregore-1y5iydj.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "YOU LITERALLY CAN PLAY GIFS",
+    "url": "https://i.redd.it/g9ezsmk2rt3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5iydj/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5jtq7",
+    "file": "reddit-softwaregore-1y5jtq7.png",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "uh, yeah, sure. why not",
+    "url": "https://i.redd.it/1v93sg8wxt3i1.png",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5jtq7/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5lc8k",
+    "file": "reddit-softwaregore-1y5lc8k.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "That's a big Art piece right there",
+    "url": "https://i.redd.it/pu4t02b0au3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5lc8k/"
+  },
+  {
+    "id": "reddit-softwaregore-1y5mz02",
+    "file": "reddit-softwaregore-1y5mz02.jpg",
+    "source": "r/softwaregore",
+    "hint": "screenshots, photos of screens",
+    "title": "Weird IOS",
+    "url": "https://i.redd.it/3c4psfqdnu3i1.jpeg",
+    "page": "https://www.reddit.com/r/softwaregore/comments/1y5mz02/"
+  },
+  {
+    "id": "reddit-sudoku-1ydi7ip",
+    "file": "reddit-sudoku-1ydi7ip.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Question about why a certain # couldn’t go here",
+    "url": "https://i.redd.it/0t4qj0x2xq5i1.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ydi7ip/"
+  },
+  {
+    "id": "reddit-sudoku-1ydi8fb",
+    "file": "reddit-sudoku-1ydi8fb.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Why aren’t these candidates valid?",
+    "url": "https://i.redd.it/60ukhyhaxq5i1.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ydi8fb/"
+  },
+  {
+    "id": "reddit-sudoku-1ydlxl5",
+    "file": "reddit-sudoku-1ydlxl5.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Sudoku games became Vermeer's Girl with a Pearl Earring",
+    "url": "https://i.redd.it/rjjhup0cqr5i1.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ydlxl5/"
+  },
+  {
+    "id": "reddit-sudoku-1ydme76",
+    "file": "reddit-sudoku-1ydme76.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Stuck",
+    "url": "https://i.redd.it/n0ed8zjytr5i1.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ydme76/"
+  },
+  {
+    "id": "reddit-sudoku-1ye8kwz",
+    "file": "reddit-sudoku-1ye8kwz.png",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "I'm stuck on this one",
+    "url": "https://i.redd.it/17l3a0bijx5i1.png",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ye8kwz/"
+  },
+  {
+    "id": "reddit-sudoku-1ye99iy",
+    "file": "reddit-sudoku-1ye99iy.png",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Junior Exocet",
+    "url": "https://i.redd.it/pn2audr5qx5i1.png",
+    "page": "https://www.reddit.com/r/sudoku/comments/1ye99iy/"
+  },
+  {
+    "id": "reddit-sudoku-1yea4t5",
+    "file": "reddit-sudoku-1yea4t5.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "Bloquée…",
+    "url": "https://i.redd.it/5jwqfezkyx5i1.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1yea4t5/"
+  },
+  {
+    "id": "reddit-sudoku-1yebbvv",
+    "file": "reddit-sudoku-1yebbvv.jpg",
+    "source": "r/sudoku",
+    "hint": "sudoku grids",
+    "title": "MahjongDoku: Sets & Pairs Sudoku:",
+    "url": "https://cdn.content360.io/919f7b8b-9a8e-4228-b770-0ae091154372/uploads/11-2026/80d987a2fdbd48e1fc1ba18d0ff203cb1e42b283.jpeg",
+    "page": "https://www.reddit.com/r/sudoku/comments/1yebbvv/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5i20j",
+    "file": "reddit-WhitePeopleTwitter-1y5i20j.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "The Cruelty of Fascists Knows No Bounds",
+    "url": "https://i.redd.it/n7qtl2jckt3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5i20j/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5i6k2",
+    "file": "reddit-WhitePeopleTwitter-1y5i6k2.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "You're probably not ready to learn the reason for wars.",
+    "url": "https://i.redd.it/6jfse1hclt3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5i6k2/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5ibuw",
+    "file": "reddit-WhitePeopleTwitter-1y5ibuw.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "So it wasn’t a controlled detonation!",
+    "url": "https://i.redd.it/4gtinougmt3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5ibuw/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5jv5m",
+    "file": "reddit-WhitePeopleTwitter-1y5jv5m.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Obama definitely had a word with this AIPAC stooge",
+    "url": "https://i.redd.it/9lum4123yt3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5jv5m/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5kvb5",
+    "file": "reddit-WhitePeopleTwitter-1y5kvb5.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Tax them!",
+    "url": "https://i.redd.it/yon1zjc26u3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5kvb5/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5l165",
+    "file": "reddit-WhitePeopleTwitter-1y5l165.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "So let it be written, so let it be done.",
+    "url": "https://i.redd.it/r8qb0r2f7u3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5l165/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5l2bj",
+    "file": "reddit-WhitePeopleTwitter-1y5l2bj.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Trump isnt gay",
+    "url": "https://i.redd.it/jk4tslno7u3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5l2bj/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5m5op",
+    "file": "reddit-WhitePeopleTwitter-1y5m5op.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Why does it look like she used an obituary template?",
+    "url": "https://i.redd.it/bbf4zpdlgu3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5m5op/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5nkpn",
+    "file": "reddit-WhitePeopleTwitter-1y5nkpn.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Kilmar Abrego Garcia is now free",
+    "url": "https://i.redd.it/gczdlv0msu3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5nkpn/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5nmup",
+    "file": "reddit-WhitePeopleTwitter-1y5nmup.png",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "Turns out, setting up the economy so a large swath of it can function only if one man is deeply involved was a really, really bad idea",
+    "url": "https://i.redd.it/zv5rsdtzsu3i1.png",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5nmup/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5nvhz",
+    "file": "reddit-WhitePeopleTwitter-1y5nvhz.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "James Comer might be one of the dumbest humans to ever exist",
+    "url": "https://i.redd.it/r1a9zfcavu3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5nvhz/"
+  },
+  {
+    "id": "reddit-WhitePeopleTwitter-1y5od3p",
+    "file": "reddit-WhitePeopleTwitter-1y5od3p.jpg",
+    "source": "r/WhitePeopleTwitter",
+    "hint": "tweet screenshots",
+    "title": "\"It was a PERFECT poison plume! Nobody poisons Americans like Trump! Just like my PERFECT phone call to Zelenskyy!\"",
+    "url": "https://i.redd.it/2uyzz4zizu3i1.jpeg",
+    "page": "https://www.reddit.com/r/WhitePeopleTwitter/comments/1y5od3p/"
+  },
+  {
     "id": "synth-hue-sweep",
     "file": "synth-hue-sweep.png",
     "source": "synthetic",
@@ -43,5 +3543,148 @@
     "title": "sine-warped hue stripes with noise",
     "url": null,
     "page": null
+  },
+  {
+    "id": "x-avatar-mrHAHBkI",
+    "file": "x-avatar-mrHAHBkI.jpg",
+    "source": "x.com",
+    "hint": "duotone portrait, white shirt touching the border",
+    "title": "Profile picture: half the shirt turned black (fa2ce9f)",
+    "url": "https://pbs.twimg.com/profile_images/2054278130517319680/mrHAHBkI_400x400.jpg"
+  },
+  {
+    "id": "x-BarbudoLibertad-HYsUiROWAAATJcz",
+    "file": "x-BarbudoLibertad-HYsUiROWAAATJcz.png",
+    "source": "x.com",
+    "hint": "grey text screenshot",
+    "title": "Grey text turned bluish (6cd8f1a)",
+    "url": "https://pbs.twimg.com/media/HYsUiROWAAATJcz.png",
+    "page": "https://x.com/BarbudoLibertad/status/2128818336993579452"
+  },
+  {
+    "id": "x-DanHollick-HYHcdjyWUAExpl9",
+    "file": "x-DanHollick-HYHcdjyWUAExpl9.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (4/12)",
+    "url": "https://pbs.twimg.com/media/HYHcdjyWUAExpl9.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHcgZnXsAA0izc",
+    "file": "x-DanHollick-HYHcgZnXsAA0izc.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (3/12)",
+    "url": "https://pbs.twimg.com/media/HYHcgZnXsAA0izc.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHclERXcAAN1pM",
+    "file": "x-DanHollick-HYHclERXcAAN1pM.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (7/12)",
+    "url": "https://pbs.twimg.com/media/HYHclERXcAAN1pM.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHcQiHW4AAFSCd",
+    "file": "x-DanHollick-HYHcQiHW4AAFSCd.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (6/12)",
+    "url": "https://pbs.twimg.com/media/HYHcQiHW4AAFSCd.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHcWOWWMAAxccr",
+    "file": "x-DanHollick-HYHcWOWWMAAxccr.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (9/12)",
+    "url": "https://pbs.twimg.com/media/HYHcWOWWMAAxccr.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHcZ-YWYAA-ttH",
+    "file": "x-DanHollick-HYHcZ-YWYAA-ttH.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (2/12)",
+    "url": "https://pbs.twimg.com/media/HYHcZ-YWYAA-ttH.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHdjA2XcAAthum",
+    "file": "x-DanHollick-HYHdjA2XcAAthum.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (11/12)",
+    "url": "https://pbs.twimg.com/media/HYHdjA2XcAAthum.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHdkcoXEAAO59D",
+    "file": "x-DanHollick-HYHdkcoXEAAO59D.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (5/12)",
+    "url": "https://pbs.twimg.com/media/HYHdkcoXEAAO59D.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHdnYwXoAAhc8H",
+    "file": "x-DanHollick-HYHdnYwXoAAhc8H.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (12/12)",
+    "url": "https://pbs.twimg.com/media/HYHdnYwXoAAhc8H.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHdrYhXsAA2F98",
+    "file": "x-DanHollick-HYHdrYhXsAA2F98.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (10/12)",
+    "url": "https://pbs.twimg.com/media/HYHdrYhXsAA2F98.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHgKdbXoAAnwyR",
+    "file": "x-DanHollick-HYHgKdbXoAAnwyR.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (8/12)",
+    "url": "https://pbs.twimg.com/media/HYHgKdbXoAAnwyR.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-DanHollick-HYHlgkxXcAAOC01",
+    "file": "x-DanHollick-HYHlgkxXcAAOC01.png",
+    "source": "x.com article",
+    "hint": "article illustrations",
+    "title": "What happens if P = NP? (1/12)",
+    "url": "https://pbs.twimg.com/media/HYHlgkxXcAAOC01.png",
+    "page": "https://x.com/DanHollick/status/2126247678971437136"
+  },
+  {
+    "id": "x-FlavioCorpa-HQbjbMnXgAA-gyF",
+    "file": "x-FlavioCorpa-HQbjbMnXgAA-gyF.jpg",
+    "source": "x.com",
+    "hint": "illustrated poster, navy title",
+    "title": "Navy title unreadable, light rim (a07a770) 1/2",
+    "url": "https://pbs.twimg.com/media/HQbjbMnXgAA-gyF.jpg",
+    "page": "https://x.com/FlavioCorpa/status/2091609497491873877"
+  },
+  {
+    "id": "x-FlavioCorpa-HQbjpKqWUAAGdp-",
+    "file": "x-FlavioCorpa-HQbjpKqWUAAGdp-.jpg",
+    "source": "x.com",
+    "hint": "poster with navy text on white",
+    "title": "Navy text unreadable, light rim (a07a770) 2/2",
+    "url": "https://pbs.twimg.com/media/HQbjpKqWUAAGdp-.jpg",
+    "page": "https://x.com/FlavioCorpa/status/2091609497491873877"
   }
 ]
