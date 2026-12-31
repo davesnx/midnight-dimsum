@@ -286,6 +286,21 @@ impl Bits {
         self.words.extend(below.words);
     }
 
+    /// The bytes that are not 0.
+    pub(crate) fn of_bytes(mask: &[u8], w: usize, h: usize) -> Self {
+        let mut out = Bits::new(w, h);
+        for (y, row) in mask.chunks_exact(w.max(1)).enumerate() {
+            for (word, px) in out.row_mut(y).iter_mut().zip(row.chunks(64)) {
+                let mut lanes = [0; 64];
+                for (lane, &v) in lanes.iter_mut().zip(px) {
+                    *lane = u8::from(v != 0);
+                }
+                *word = packed(lanes);
+            }
+        }
+        out
+    }
+
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
         let mut out = vec![0; self.w * self.h];
         for (y, row) in out.chunks_exact_mut(self.w.max(1)).enumerate() {
@@ -475,20 +490,68 @@ mod tests {
         }
     }
 
+    /// What `mask::dilate` and `mask::erode` did byte by byte.
+    fn morph(src: &[u8], w: usize, h: usize, r: usize, is_max: bool) -> Vec<u8> {
+        let (outside, init, stop) = if is_max { (0, 0, 1) } else { (1, 1, 0) };
+        let better = |s: u8, v: u8| if is_max { s > v } else { s < v };
+        let r = r as isize;
+        let mut tmp = vec![0u8; w * h];
+        let mut out = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let mut v = init;
+                for d in -r..=r {
+                    let xx = x as isize + d;
+                    let s = if xx < 0 || xx >= w as isize {
+                        outside
+                    } else {
+                        src[y * w + xx as usize]
+                    };
+                    if better(s, v) {
+                        v = s;
+                    }
+                    if v == stop {
+                        break;
+                    }
+                }
+                tmp[y * w + x] = v;
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let mut v = init;
+                for d in -r..=r {
+                    let yy = y as isize + d;
+                    let s = if yy < 0 || yy >= h as isize {
+                        outside
+                    } else {
+                        tmp[yy as usize * w + x]
+                    };
+                    if better(s, v) {
+                        v = s;
+                    }
+                    if v == stop {
+                        break;
+                    }
+                }
+                out[y * w + x] = v;
+            }
+        }
+        out
+    }
+
     #[test]
     fn grow_and_shrink_match_the_byte_morphology() {
         for (w, h) in [(1, 1), (5, 3), (64, 9), (131, 40)] {
-            for r in 0..4 {
+            for r in 0..5 {
                 let bits = noise(w, h, 9);
                 let bytes = bits.to_bytes();
-                assert_eq!(
-                    bits.grow(r).to_bytes(),
-                    crate::mask::dilate(&bytes, w, h, r)
-                );
+                assert_eq!(Bits::of_bytes(&bytes, w, h), bits);
+                assert_eq!(bits.grow(r).to_bytes(), morph(&bytes, w, h, r, true));
                 let holes = bits.not();
                 assert_eq!(
                     holes.shrink(r).to_bytes(),
-                    crate::mask::erode(&holes.to_bytes(), w, h, r)
+                    morph(&holes.to_bytes(), w, h, r, false)
                 );
             }
         }

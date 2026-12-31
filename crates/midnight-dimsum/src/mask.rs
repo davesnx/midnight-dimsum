@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 
+use crate::bits::Bits;
 use crate::color::{length, linear_to_lab, on_white};
 use crate::image::{Planes, Rgba, shrink};
 use crate::page::{self, Scene};
@@ -347,63 +348,15 @@ pub(crate) fn neighbours(i: usize, w: usize, n: usize) -> [(bool, usize); 4] {
     ]
 }
 
-/// Square structuring element, separable. Outside the image counts as "set"
-/// for erosion so that a region touching the border does not shrink there.
-fn morph(src: &[u8], w: usize, h: usize, r: usize, is_max: bool) -> Vec<u8> {
-    let (outside, init, stop) = if is_max { (0, 0, 1) } else { (1, 1, 0) };
-    let better = |s: u8, v: u8| if is_max { s > v } else { s < v };
-    let r = r as isize;
-    let mut tmp = vec![0u8; w * h];
-    let mut out = vec![0u8; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let mut v = init;
-            for d in -r..=r {
-                let xx = x as isize + d;
-                let s = if xx < 0 || xx >= w as isize {
-                    outside
-                } else {
-                    src[y * w + xx as usize]
-                };
-                if better(s, v) {
-                    v = s;
-                }
-                if v == stop {
-                    break;
-                }
-            }
-            tmp[y * w + x] = v;
-        }
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let mut v = init;
-            for d in -r..=r {
-                let yy = y as isize + d;
-                let s = if yy < 0 || yy >= h as isize {
-                    outside
-                } else {
-                    tmp[yy as usize * w + x]
-                };
-                if better(s, v) {
-                    v = s;
-                }
-                if v == stop {
-                    break;
-                }
-            }
-            out[y * w + x] = v;
-        }
-    }
-    out
-}
-
+/// `m` with everything up to `r` px around it, in a square.
 pub fn dilate(m: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
-    morph(m, w, h, r, true)
+    Bits::of_bytes(m, w, h).grow(r).to_bytes()
 }
 
+/// `m` without everything up to `r` px from its outside. Outside the image
+/// counts as "set", so that a region touching the border does not shrink there.
 pub fn erode(m: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
-    morph(m, w, h, r, false)
+    Bits::of_bytes(m, w, h).shrink(r).to_bytes()
 }
 
 /// Two box blurs of radius r: a soft matte from a binary mask.
