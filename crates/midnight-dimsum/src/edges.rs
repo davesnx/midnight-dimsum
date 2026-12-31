@@ -209,7 +209,7 @@ fn candidates(img: Rgba<'_>, label: &[u32]) -> Vec<u8> {
 /// sRGB). Where the colour of the pixel goes on to one side, that neighbour is
 /// the side: the pale fill under a line is also a mix of the line and white.
 /// Any other side is [`flat`]. With `joint`, a pixel does not take after a side
-/// of its own colour that is inverted in another way.
+/// of its own colour on an inverted surface that it is not part of.
 pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32], joint: bool) -> Planes {
     let (w, n) = (out.width as usize, label.len());
     let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
