@@ -174,6 +174,21 @@ impl Bits {
         bits & !(!0 << (2 * r + 1))
     }
 
+    /// The pixels `64 * k..` of row `y`, each as the one `dx` px (63 at most)
+    /// to its right and `dy` px below it; the outside is not set.
+    #[inline]
+    pub(crate) fn moved(&self, k: usize, y: usize, (dx, dy): (isize, isize)) -> u64 {
+        let Some(y) = y.checked_add_signed(dy).filter(|&y| y < self.h) else {
+            return 0;
+        };
+        let row = self.row(y);
+        match dx {
+            0 => row[k],
+            1.. => row[k] >> dx | row.get(k + 1).map_or(0, |v| v << (64 - dx)),
+            _ => row[k] << -dx | k.checked_sub(1).map_or(0, |k| row[k] >> (64 + dx)),
+        }
+    }
+
     pub(crate) fn zip(&self, other: &Bits, f: impl Fn(u64, u64) -> u64) -> Bits {
         let words = self.words.iter().zip(&other.words);
         Bits {

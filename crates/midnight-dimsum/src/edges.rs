@@ -6,7 +6,7 @@
 //! them and gets the same mix of their outputs; a pixel that is no mix is
 //! part of a shape or a line and is treated as that.
 
-use crate::bits::Bits;
+use crate::bits::{Bits, ones};
 use crate::color::{ENCODED, Memo, linear_to_srgb, srgb_to_linear};
 use crate::context::Context;
 use crate::elevation::Rules;
@@ -27,6 +27,11 @@ const LEAST: i32 = (STEP * STEP * 255.0 * 255.0) as i32 + 1;
 /// `4 * REACH` steps to the right or down apart, so one of these steps is as
 /// large as this.
 const CHANGE: u8 = 3;
+/// Two sides are at most `2 * REACH` steps apart, so one of these changes a
+/// colour channel by this or more.
+const LEAP: u8 = 6;
+/// The directions of [`lines`].
+const DIRECTIONS: [(isize, isize); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
 /// Most an edge pixel may stray (per channel) from the mix of its sides, as a
 /// share of the distance between them. Resampling overshoots next to a thin
 /// line; a pale line between two pale colours is no mix.
@@ -235,6 +240,90 @@ pub(crate) fn candidates(img: Rgba<'_>, label: &[u32], r: usize, least: u8) -> B
     near(&inverted).zip(&near(&steps), |a, b| a & b)
 }
 
+/// Per direction, the pixels from which the colour goes on to the next one,
+/// and those from which it changes by [`LEAP`] or more.
+struct Steps {
+    same: [Bits; 4],
+    leap: [Bits; 4],
+    inside: Bits,
+}
+
+/// Of 64 pixels, those whose neighbours at a distance of 1 and 2 px can be
+/// the sides of an edge (see [`blend`]), before and after them on a line.
+struct Ends {
+    before: [u64; REACH],
+    after: [u64; REACH],
+}
+
+impl Steps {
+    /// The steps on the lines through `near`, within [`REACH`] and one px more.
+    fn new(img: Rgba<'_>, near: &Bits, same: impl Fn(usize, usize) -> bool) -> Self {
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let none = || [(); 4].map(|()| Bits::new(w, h));
+        let (mut goes_on, mut leap) = (none(), none());
+        let far = |a: [u8; 4], b: [u8; 4]| (0..3).any(|q| a[q].abs_diff(b[q]) >= LEAP);
+        let close = near.grow(REACH + 1);
+        for y in 0..h {
+            let rows = DIRECTIONS.map(|(_, dy)| y.checked_add_signed(dy).filter(|&y| y < h));
+            for (k, &word) in close.row(y).iter().enumerate() {
+                let mut found = [[0u64; 2]; 4];
+                for bit in ones(word) {
+                    let (x, i) = (64 * k + bit, y * w + 64 * k + bit);
+                    for q in 0..4 {
+                        let x = x + DIRECTIONS[q].0 as usize;
+                        let Some(y) = rows[q].filter(|_| x < w) else {
+                            continue;
+                        };
+                        let j = y * w + x;
+                        found[q][0] |= u64::from(same(i, j)) << bit;
+                        found[q][1] |= u64::from(far(img.px(i), img.px(j))) << bit;
+                    }
+                }
+                for (q, [same, far]) in found.into_iter().enumerate() {
+                    goes_on[q].row_mut(y)[k] = same;
+                    leap[q].row_mut(y)[k] = far;
+                }
+            }
+        }
+        Steps {
+            same: goes_on,
+            leap,
+            inside: Bits::new(w, h).not(),
+        }
+    }
+
+    /// Per direction, of the pixels `near` among `64 * k..` of row `y` those
+    /// with a possible side on both ends of a line that has a leap.
+    fn ends(&self, k: usize, y: usize, near: u64) -> [Ends; 4] {
+        core::array::from_fn(|q| {
+            let (dx, dy) = DIRECTIONS[q];
+            let at = |m: &Bits, t: isize| m.moved(k, y, (t * dx, t * dy));
+            let same = |t: isize| at(&self.same[q], t);
+            let inside = |t: isize| at(&self.inside, t);
+            let side = |s: usize, next: u64, goes_on: u64| match s {
+                0 => next | goes_on,
+                _ => !next & goes_on,
+            };
+            let before: [u64; REACH] = core::array::from_fn(|s| {
+                let t = -1 - s as isize;
+                inside(t) & side(s, same(-1), same(t - 1) | !inside(t - 1))
+            });
+            let after: [u64; REACH] = core::array::from_fn(|s| {
+                let t = 1 + s as isize;
+                inside(t) & side(s, same(0), same(t) | !inside(t + 1))
+            });
+            let reach = REACH as isize;
+            let leap = (-reach..reach).fold(0, |any, t| any | at(&self.leap[q], t));
+            let any = |ends: &[u64]| ends.iter().fold(0, |any, end| any | end);
+            let found = near & leap & any(&before) & any(&after);
+            Ends {
+                before: before.map(|end| end & found),
+                after: after.map(|end| end & found),
+            }
+        })
+    }
+}
+
 /// Turns each edge pixel next to an inverted one (`label`) into the mix of
 /// the outputs of its two sides that its input is of their inputs (in sRGB).
 /// Where the colour of the pixel goes on to one side, that neighbour is the
@@ -246,65 +335,75 @@ pub(crate) fn candidates(img: Rgba<'_>, label: &[u32], r: usize, least: u8) -> B
 pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &mut Planes, label: &[u32], joint: bool) {
     let (w, n) = (out.width as usize, label.len());
     let encoded = &*ENCODED;
-    let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.px(i)[q] as usize]);
+    let srgb = |v: [u8; 4]| [0, 1, 2].map(|q| encoded[v[q] as usize]);
     let same = |i: usize, j: usize| img.px(i) == img.px(j) || same(lab, i, j);
-    let (encode, decode) = (Memo::new(linear_to_srgb), Memo::new(srgb_to_linear));
-    let mut mixes: Vec<(usize, [f32; 3])> = Vec::new();
-    for i in candidates(img, label, REACH, CHANGE).each() {
-        let v = srgb(i);
+    let sides = |i: usize, bit: usize, ends: &[Ends; 4]| {
+        let own = img.px(i);
+        let v = srgb(own);
+        let set = |word: u64| word >> bit & 1 != 0;
         let mut best: Option<(usize, usize, f64)> = None;
         let (mut widest, mut least) = (STEP * STEP, LEAST);
-        for line in lines(i, w, n) {
-            let mut next = (i, i);
+        for (line, ends) in lines(i, w, n).into_iter().zip(ends) {
+            if !ends.before.iter().any(|&end| set(end)) {
+                continue;
+            }
             for (s, t, a, b) in line.sides(i) {
-                if (s, t) == (1, 1) {
-                    next = (a, b);
+                if !(set(ends.before[s - 1]) && set(ends.after[t - 1])) {
+                    continue;
                 }
-                let [own, pa, pb] = [i, a, b].map(|j| img.px(j).map(i32::from));
-                let apart: i32 = (0..3).map(|q| (pb[q] - pa[q]) * (pb[q] - pa[q])).sum();
-                let along: i32 = (0..3).map(|q| (own[q] - pa[q]) * (pb[q] - pa[q])).sum();
+                let (pa, pb) = (img.px(a), img.px(b));
+                let step = [0, 1, 2].map(|q| i32::from(pb[q]) - i32::from(pa[q]));
+                let apart: i32 = step.iter().map(|s| s * s).sum();
+                let along: i32 = (0..3)
+                    .map(|q| (i32::from(own[q]) - i32::from(pa[q])) * step[q])
+                    .sum();
                 if apart < least
                     || !(0..=apart).contains(&along)
-                    || [i, a, b].iter().all(|&j| label[j] == NONE)
                     || pa[3].min(pb[3]) < 128
+                    || [i, a, b].iter().all(|&j| label[j] == NONE)
                 {
                     continue;
                 }
-                let (va, vb) = (srgb(a), srgb(b));
+                let (va, vb) = (srgb(pa), srgb(pb));
                 let step = [0, 1, 2].map(|q| vb[q] - va[q]);
                 let wide: f64 = step.iter().map(|s| s * s).sum();
                 let f = (0..3).map(|q| (v[q] - va[q]) * step[q]).sum::<f64>() / wide;
-                let strays =
-                    |side: usize| label[side] != NONE && label[side] != label[i] && same(i, side);
-                if wide <= widest || joint && (strays(a) || strays(b)) {
-                    continue;
-                }
                 let fits = (0..3)
                     .all(|q| (v[q] - va[q] - f * step[q]).abs() <= NOISE + TOLERANCE * wide.sqrt());
-                if !(0.0..=1.0).contains(&f) || !fits {
-                    continue;
-                }
-                let goes_on = |side: usize, step: isize| same(side, side.wrapping_add_signed(step));
-                let before = if same(i, next.0) {
-                    s == 1
-                } else {
-                    s == line.before || goes_on(a, -line.step)
-                };
-                let after = if same(i, next.1) {
-                    t == 1
-                } else {
-                    t == line.after || goes_on(b, line.step)
-                };
-                if before && after {
+                let strays =
+                    |side: usize| label[side] != NONE && label[side] != label[i] && same(i, side);
+                if wide > widest
+                    && (0.0..=1.0).contains(&f)
+                    && fits
+                    && !(joint && (strays(a) || strays(b)))
+                {
                     (best, widest, least) = (Some((a, b, f)), wide, apart);
                 }
             }
         }
-        if let Some((a, b, f)) = best {
-            let shown = |j: usize| [out.r[j], out.g[j], out.b[j]].map(|v| encode.of(v as f64));
-            let (oa, ob) = (shown(a), shown(b));
-            let mix = [0, 1, 2].map(|q| decode.of(oa[q] + f * (ob[q] - oa[q])) as f32);
-            mixes.push((i, mix));
+        best
+    };
+    let near = candidates(img, label, REACH, CHANGE);
+    let steps = Steps::new(img, &near, same);
+    let (encode, decode) = (Memo::new(linear_to_srgb), Memo::new(srgb_to_linear));
+    let mut mixes: Vec<(usize, [f32; 3])> = Vec::new();
+    for y in 0..n / w {
+        for (k, &word) in near.row(y).iter().enumerate() {
+            if word == 0 {
+                continue;
+            }
+            let ends = steps.ends(k, y, word);
+            let any = ends.iter().flat_map(|e| e.before).fold(0, |a, b| a | b);
+            for bit in ones(any) {
+                let i = y * w + 64 * k + bit;
+                let Some((a, b, f)) = sides(i, bit, &ends) else {
+                    continue;
+                };
+                let shown = |j: usize| [out.r[j], out.g[j], out.b[j]].map(|v| encode.of(v as f64));
+                let (oa, ob) = (shown(a), shown(b));
+                let mix = [0, 1, 2].map(|q| decode.of(oa[q] + f * (ob[q] - oa[q])) as f32);
+                mixes.push((i, mix));
+            }
         }
     }
     for (i, [r, g, b]) in mixes {
@@ -351,6 +450,47 @@ mod tests {
                 let edge = pairs
                     .any(|(_, _, a, b)| far(a, b) && [i, a, b].iter().any(|&j| label[j] != NONE));
                 assert!(!edge || found.get(i % w, i / w), "pixel {i} of {w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn sides_are_neighbours_of_the_same_colour_or_colours_that_go_on() {
+        let mut seed = 1u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % 3
+        };
+        for (w, h) in [(9, 7), (12, 1), (1, 12), (131, 5)].repeat(20) {
+            let n = w * h;
+            let grey: Vec<u8> = (0..n).map(|_| 120 * next() as u8).collect();
+            let data: Vec<u8> = grey.iter().flat_map(|&v| [v, v, v, 255]).collect();
+            let img = Rgba::new(w as u32, h as u32, &data).unwrap();
+            let same = |i: usize, j: usize| grey[i] == grey[j];
+            let near = Bits::new(w, h).not();
+            let steps = Steps::new(img, &near, same);
+            for i in 0..n {
+                let (x, y) = (i % w, i / w);
+                let ends = steps.ends(x / 64, y, near.row(y)[x / 64]);
+                for (line, ends) in lines(i, w, n).into_iter().zip(ends) {
+                    let at = |t: isize| i.wrapping_add_signed(t * line.step);
+                    let side = |t: usize, last: usize, way: isize| {
+                        let t = t as isize;
+                        if same(i, at(way)) {
+                            t == 1
+                        } else {
+                            t == last as isize || same(at(way * t), at(way * (t + 1)))
+                        }
+                    };
+                    for (s, t, a, b) in line.sides(i).filter(|&(_, _, a, b)| !same(a, b)) {
+                        let set = |word: u64| word >> (x % 64) & 1 != 0;
+                        assert_eq!(
+                            set(ends.before[s - 1]) && set(ends.after[t - 1]),
+                            side(s, line.before, -1) && side(t, line.after, 1),
+                            "pixels {a} and {b} around {i} of {w}x{h}"
+                        );
+                    }
+                }
             }
         }
     }

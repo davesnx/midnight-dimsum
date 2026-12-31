@@ -1567,7 +1567,7 @@ fn unmix(
     let (encode, decode) = (Memo::new(linear_to_srgb), Memo::new(srgb_to_linear));
     let surface = |j: usize| label[j] != NONE && c.kind[cell[j]] == Kind::Surface;
     let mut mixes: Vec<(usize, [f32; 3])> = Vec::new();
-    let (mut last, mut paper_in) = (usize::MAX, [0f64; 3]);
+    let (mut last, mut paper_in) = ([f64::NAN; 3], [0f64; 3]);
     for i in candidates(img, label, UNMIX_RADIUS, 1).each() {
         if surface(i) {
             continue;
@@ -1587,10 +1587,10 @@ fn unmix(
         let Some(from) = from else {
             continue;
         };
-        if last != papers[from] {
-            last = papers[from];
-            let [l, a, b] = paper_at(c, last);
-            paper_in = oklab_to_linear(toe_inv(l), a, b).map(linear_to_srgb);
+        let paper = paper_at(c, papers[from]);
+        if last != paper {
+            last = paper;
+            paper_in = oklab_to_linear(toe_inv(paper[0]), paper[1], paper[2]).map(|v| encode.of(v));
         }
         let si = srgb(i);
         let di: [f64; 3] = [0, 1, 2].map(|q| si[q] - paper_in[q]);
