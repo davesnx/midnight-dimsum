@@ -1259,28 +1259,40 @@ pub fn smart_with(
     };
     let mut scratch = DimScratch::default();
     let mut dimmed = Planes::default();
+    let mut inv = Planes::default();
+    inv.reset_like(p);
+    let mut weight = vec![0f32; n];
     let fill = fills(c);
     let mut host = vec![NONE; c.surfaces];
-    let mut eff = c.clone();
+    let mut absorbed = None;
     let mut rim = None;
     let photo = c.kind.iter().filter(|&&k| k == Kind::Photo).count() as f64 / (sw * sh) as f64;
     loop {
         if !invert.contains(&true) {
             return dim_whole(p, ctx, (light_share, level), photo);
         }
-        let (mut label, mut ink) = labels(&eff, &invert, &fill, &cell, lab, w, h, rules);
-        let mut inv = Planes::default();
-        inv.reset_like(p);
-        let mut weight = vec![0f32; n];
+        let eff = absorbed.as_ref().unwrap_or(c);
+        let (mut label, mut ink) = labels(eff, &invert, &fill, &cell, lab, w, h, rules);
         let mut fixed = 0f64;
+        let mut plain = None;
         for i in 0..n {
             let a = p.a[i] as f64;
-            fixed += (1.0 - a) * ctx3.y_bg;
+            if a != 1.0 {
+                fixed += (1.0 - a) * ctx3.y_bg;
+            }
             if label[i] == NONE {
-                weight[i] = a as f32;
+                weight[i] = p.a[i];
                 continue;
             }
-            let rgb = inverted(i, paper_at(&eff, cell[i]), ink[i]);
+            weight[i] = 0.0;
+            let v = [lab.l[i], lab.a[i], lab.b[i]].map(f32::to_bits);
+            let rgb = match plain {
+                Some((u, rgb)) if u == v && !ink[i] => rgb,
+                _ => inverted(i, paper_at(eff, cell[i]), ink[i]),
+            };
+            if !ink[i] && layer == Layer::Oklab {
+                plain = Some((v, rgb));
+            }
             (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
             fixed += a * ctx3.lum(rgb[0], rgb[1], rgb[2]);
         }
@@ -1357,12 +1369,12 @@ pub fn smart_with(
         let next = hosts(rims, &invert, &fill, &host, lost);
         if next != host {
             host = next;
-            eff = absorb(c, &host, &fill);
+            absorbed = Some(absorb(c, &host, &fill));
             invert.clone_from(&decided);
             continue;
         }
         for i in one_treatment(
-            &eff,
+            eff,
             &invert,
             &cell,
             lab,
@@ -1370,11 +1382,11 @@ pub fn smart_with(
             (&mut label, &mut ink),
             rules.joint,
         ) {
-            let rgb = inverted(i, paper_at(&eff, cell[i]), ink[i]);
+            let rgb = inverted(i, paper_at(eff, cell[i]), ink[i]);
             (inv.r[i], inv.g[i], inv.b[i]) = (rgb[0] as f32, rgb[1] as f32, rgb[2] as f32);
         }
-        let papers = papers(&eff, &label, &cell, lab, w);
-        let paper_of = |i: usize| paper_at(&eff, papers[i]);
+        let papers = papers(eff, &label, &cell, lab, w);
+        let paper_of = |i: usize| paper_at(eff, papers[i]);
         let dims = |i: usize, s: u32| {
             let like = |&t: &u32| {
                 let t = &fill[t as usize];
@@ -1386,7 +1398,7 @@ pub fn smart_with(
                     .iter()
                     .any(|t| !invert[*t as usize] && like(t))
         };
-        let fills = flat_shapes(&eff, &mut label, &cell, &papers, lab, w, dims);
+        let fills = flat_shapes(eff, &mut label, &cell, &papers, lab, w, dims);
         if rules.joint {
             let mut seen = vec![NONE; n];
             let dark = |i: usize| {
@@ -1432,8 +1444,8 @@ pub fn smart_with(
             share += 1.0;
         }
         if rules.on() {
-            let pan = panels(&eff, &invert);
-            let (px, shade) = pixels(&pan, &eff, &cell, &label, lab, w);
+            let pan = panels(eff, &invert);
+            let (px, shade) = pixels(&pan, eff, &cell, &label, lab, w);
             let lum3 = |v: [f64; 3]| ctx3.lum(v[0], v[1], v[2]);
             let mode_out: Vec<[f64; 3]> = pan.mode.iter().map(|&m| surface_out(m)).collect();
             let fit = |v: [f64; 3], i: usize, shading: Option<[f64; 3]>| {
@@ -1451,10 +1463,10 @@ pub fn smart_with(
                 (out.r[i], out.g[i], out.b[i]) = (v[0] as f32, v[1] as f32, v[2] as f32);
             }
             let paper_out = |i: usize| fit(surface_out(paper_of(i)), i, Some(paper_of(i)));
-            unmix(cache.img, &mut out, &label, &eff, &cell, &papers, paper_out);
+            unmix(cache.img, &mut out, &label, eff, &cell, &papers, paper_out);
         } else {
             let paper_out = |i: usize| surface_out(paper_of(i));
-            unmix(cache.img, &mut out, &label, &eff, &cell, &papers, paper_out);
+            unmix(cache.img, &mut out, &label, eff, &cell, &papers, paper_out);
         }
         if rules.two_sided {
             blend(cache.img, lab, &mut out, &label, rules.joint);
