@@ -6,6 +6,7 @@
 //! The JS computes in f64 (`Math`) and stores in `Float32Array`. Do the same
 //! here: f64 maths, f32 storage, or the output drifts.
 
+use std::cell::Cell;
 use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
@@ -63,8 +64,33 @@ pub static DECODE: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f64 / 255.0) as f32));
 
 /// `linear_to_srgb` of `DECODE`.
-static ENCODED: LazyLock<[f64; 256]> =
+pub(crate) static ENCODED: LazyLock<[f64; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| linear_to_srgb(DECODE[i] as f64)));
+
+/// A function of one number with the results of its latest calls.
+pub(crate) struct Memo {
+    f: fn(f64) -> f64,
+    slots: Vec<Cell<(u64, f64)>>,
+}
+
+impl Memo {
+    pub(crate) fn new(f: fn(f64) -> f64) -> Self {
+        let slots = vec![Cell::new((0f64.to_bits(), f(0.0))); 4096];
+        Self { f, slots }
+    }
+
+    pub(crate) fn of(&self, v: f64) -> f64 {
+        let key = v.to_bits();
+        let slot = &self.slots[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 52) as usize];
+        let (known, value) = slot.get();
+        if known == key {
+            return value;
+        }
+        let value = (self.f)(v);
+        slot.set((key, value));
+        value
+    }
+}
 
 /// Linear value to 0..=255, clamped (`encode8`).
 pub fn encode8(c: f64) -> u8 {

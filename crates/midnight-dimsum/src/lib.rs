@@ -220,7 +220,8 @@ pub struct Job<'a, 's> {
     img: Rgba<'a>,
     ctx: Context,
     s: &'s mut Scratch,
-    planes_due: bool,
+    /// The transform whose planes [`Job::metrics`] still has to make.
+    planes_due: Option<Transform>,
 }
 
 impl<'a, 's> Job<'a, 's> {
@@ -236,7 +237,7 @@ impl<'a, 's> Job<'a, 's> {
             img,
             ctx: Context::new(settings),
             s: scratch,
-            planes_due: false,
+            planes_due: None,
         }
     }
 
@@ -297,19 +298,56 @@ impl<'a, 's> Job<'a, 's> {
         }
         if transform == Transform::TextInvert {
             if let Some(outcome) = self.text_invert(out) {
-                self.planes_due = true;
+                self.planes_due = Some(transform);
                 return Ok(outcome);
             }
         }
-        self.planes_due = false;
+        if let Some(t) = transform.treatment(&self.ctx) {
+            return Ok(self.treat(transform, &t, out));
+        }
         let o = self.run(transform);
+        Ok(self.write(o, out))
+    }
+
+    fn write(&mut self, o: transforms::Output, out: &mut [u8]) -> Outcome {
         image::encode(&o.planes, out);
         self.s.out = o.planes;
-        Ok(Outcome {
+        self.planes_due = None;
+        Outcome {
             cap: o.cap,
             gain: o.gain,
             note: o.note,
-        })
+        }
+    }
+
+    /// `v0010` to `v0013`, from bytes to bytes when no surface is inverted.
+    fn treat(&mut self, transform: Transform, t: &pieces::Treatment, out: &mut [u8]) -> Outcome {
+        let img = self.img;
+        let (c, photo) = t.layer_one(img, || {
+            let mut planes = image::Planes::default();
+            image::decode(img, &mut planes);
+            planes
+        });
+        if let Some(c) = c {
+            self.ensure_lab();
+            if let Some(o) = t.invert(&self.s.input, self.cache(), &c) {
+                return self.write(o, out);
+            }
+        }
+        let threads = threads::threads(img.pixels(), self.ctx.settings.max_threads);
+        let dimmed = direct::photo(img, &t.ctx, threads, out);
+        self.planes_due = Some(transform);
+        Outcome {
+            cap: Some(dimmed.white_y),
+            gain: Some(dimmed.gain),
+            note: Some(Note::Smart {
+                surfaces: 0,
+                inverted: 0.0,
+                photo,
+                light_share: dimmed.light_share,
+                level: dimmed.level,
+            }),
+        }
     }
 
     /// `textInvert` from bytes to bytes, or `None` when only the planes give
@@ -342,21 +380,24 @@ impl<'a, 's> Job<'a, 's> {
         } else {
             self.ensure_input();
         }
-        let s = &*self.s;
-        let cache = s.lab_ready.then_some(transforms::Cache {
+        let cache = self.s.lab_ready.then(|| self.cache());
+        transforms::run(transform, &self.s.input, &self.ctx, cache)
+    }
+
+    fn cache(&self) -> transforms::Cache<'_> {
+        transforms::Cache {
             img: self.img,
-            lab: &s.lab,
-            region: s.region.as_ref(),
-            inverted: &s.inverted,
-        });
-        transforms::run(transform, &s.input, &self.ctx, cache)
+            lab: &self.s.lab,
+            region: self.s.region.as_ref(),
+            inverted: &self.s.inverted,
+        }
     }
 
     /// Scores the last [`Job::dim`] output as shown on the page;
     /// `area_frac` is the share of the viewport the image covers.
     pub fn metrics(&mut self, area_frac: f64) -> metrics::Metrics {
-        if std::mem::take(&mut self.planes_due) {
-            self.s.out = self.run(Transform::TextInvert).planes;
+        if let Some(transform) = self.planes_due.take() {
+            self.s.out = self.run(transform).planes;
         }
         self.ensure_lab();
         metrics::metrics(&self.s.out, &self.s.lab, &self.ctx, area_frac)

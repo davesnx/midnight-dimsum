@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use crate::elevation::Rules;
 use crate::mask::{Lab, Region, RegionStats};
+use crate::pieces::Treatment;
 use crate::smart::{Layer, smart};
 use crate::soft_white::{SoftWhiteParams, soft_white};
 
@@ -176,6 +177,17 @@ impl Transform {
                 | Transform::Rolloff
                 | Transform::Grey
         )
+    }
+
+    /// How `v0010` to `v0013` treat an image.
+    pub(crate) fn treatment(self, ctx: &Context) -> Option<Treatment> {
+        match self {
+            Transform::V0010 => Some(Treatment::v0010(ctx)),
+            Transform::V0011 => Some(Treatment::v0011(ctx)),
+            Transform::V0012 => Some(Treatment::v0012(ctx)),
+            Transform::V0013 => Some(Treatment::v0013(ctx)),
+            _ => None,
+        }
     }
 }
 
@@ -1075,7 +1087,7 @@ pub struct DimScratch {
     whole: Vec<f64>,
 }
 
-fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
+pub(crate) fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
     let mut out = Planes::default();
     let r = dim(p, ctx, opt, &mut DimScratch::default(), &mut out);
     Output {
@@ -1087,6 +1099,9 @@ fn dim_output(p: &Planes, ctx: &Context, opt: DimOpts<'_>) -> Output {
     }
 }
 
+/// Lowering the gain for T2 starts here, even when `max_gain` is less.
+const LEAST_GAIN: f64 = 0.02;
+
 /// The tone mapping of `dim`: one gain, then a shoulder on luminance.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Exposure {
@@ -1095,6 +1110,23 @@ pub(crate) struct Exposure {
 }
 
 impl Exposure {
+    /// A factor that `dim` never exceeds, whatever the image: neither the
+    /// shoulder nor the channel cap raises a colour. NaN when a level is
+    /// negative or NaN.
+    pub(crate) fn most(ctx: &Context) -> f64 {
+        let levels = [
+            ctx.max_y,
+            ctx.white_y,
+            ctx.settings.white_mostly,
+            ctx.max_gain,
+        ];
+        if levels.iter().all(|&v| v >= 0.0) {
+            ctx.max_gain.max(LEAST_GAIN)
+        } else {
+            f64::NAN
+        }
+    }
+
     /// The gain that lands the 99th percentile of `whole` (of `hist` when
     /// `None`) at `white_y`, lowered for T2, and that percentile. The mean
     /// counts `hist` and `fixed_sum` over `n` pixels.
@@ -1134,7 +1166,7 @@ impl Exposure {
         let surely_within = curve.span >= 0.0
             && (fixed_sum + gain * unshouldered) / n as f64 <= ctx.max_mean * (1.0 - 1e-9);
         if !surely_within && mean_for(gain) > ctx.max_mean {
-            let (mut lo, mut hi) = (0.02, gain);
+            let (mut lo, mut hi) = (LEAST_GAIN, gain);
             for _ in 0..24 {
                 let mid = (lo + hi) / 2.0;
                 if mean_for(mid) <= ctx.max_mean {

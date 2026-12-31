@@ -151,6 +151,14 @@ impl Bits {
         })
     }
 
+    /// The indices of the set pixels, row by row.
+    pub(crate) fn each(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.h).flat_map(move |y| {
+            let words = self.row(y).iter().enumerate();
+            words.flat_map(move |(k, &word)| ones(word).map(move |x| y * self.w + 64 * k + x))
+        })
+    }
+
     /// The bits of row `y` within `r` of `x`, that of `x - r` lowest; the
     /// outside is not set.
     #[inline]
@@ -164,6 +172,21 @@ impl Bits {
             row[k] >> shift | after
         };
         bits & !(!0 << (2 * r + 1))
+    }
+
+    /// The pixels `64 * k..` of row `y`, each as the one `dx` px (63 at most)
+    /// to its right and `dy` px below it; the outside is not set.
+    #[inline]
+    pub(crate) fn moved(&self, k: usize, y: usize, (dx, dy): (isize, isize)) -> u64 {
+        let Some(y) = y.checked_add_signed(dy).filter(|&y| y < self.h) else {
+            return 0;
+        };
+        let row = self.row(y);
+        match dx {
+            0 => row[k],
+            1.. => row[k] >> dx | row.get(k + 1).map_or(0, |v| v << (64 - dx)),
+            _ => row[k] << -dx | k.checked_sub(1).map_or(0, |k| row[k] >> (64 + dx)),
+        }
     }
 
     pub(crate) fn zip(&self, other: &Bits, f: impl Fn(u64, u64) -> u64) -> Bits {
