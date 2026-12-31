@@ -1,5 +1,6 @@
 //! The work on one image, shared between threads.
 
+use std::ops::Range;
 use std::panic::resume_unwind;
 use std::sync::{LazyLock, Mutex};
 use std::thread;
@@ -25,6 +26,12 @@ pub(crate) fn portion(n: usize, threads: usize) -> usize {
         return n;
     }
     n.div_ceil(4 * threads)
+}
+
+/// The rows of an image of height `h`, as they are given out.
+pub(crate) fn bands(h: usize, threads: usize) -> impl Iterator<Item = Range<usize>> + Send {
+    let rows = portion(h, threads);
+    (0..h).step_by(rows).map(move |y| y..h.min(y + rows))
 }
 
 /// Does the `jobs` on `threads` threads, one of them the caller's. Each has

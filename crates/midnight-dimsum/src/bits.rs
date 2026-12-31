@@ -220,18 +220,18 @@ impl Bits {
         self.not().grow(r).not()
     }
 
-    /// The mask at a larger size: interpolated linearly, then cut at a half.
-    pub(crate) fn scaled(&self, w: usize, h: usize) -> Bits {
-        let taps = |len: usize, out: usize| -> Vec<(usize, usize, f32)> {
-            (0..out)
-                .map(|x| {
-                    let u = ((x as f64 + 0.5) * len as f64 / out as f64 - 0.5).max(0.0);
-                    let from = (u as usize).min(len - 1);
-                    (from, (from + 1).min(len - 1), (u - from as f64) as f32)
-                })
-                .collect()
+    /// Some rows of the mask at a larger size: interpolated linearly, then cut
+    /// at a half.
+    pub(crate) fn scaled(&self, w: usize, h: usize, rows: Range<usize>) -> Bits {
+        let taps = |len: usize, out: usize, some: Range<usize>| -> Vec<(usize, usize, f32)> {
+            some.map(|x| {
+                let u = ((x as f64 + 0.5) * len as f64 / out as f64 - 0.5).max(0.0);
+                let from = (u as usize).min(len - 1);
+                (from, (from + 1).min(len - 1), (u - from as f64) as f32)
+            })
+            .collect()
         };
-        let (xs, ys) = (taps(self.w, w), taps(self.h, h));
+        let (xs, ys) = (taps(self.w, w, 0..w), taps(self.h, h, rows));
         let mut starts = vec![0; self.w + 1];
         for &(from, ..) in &xs {
             starts[from + 1] += 1;
@@ -248,7 +248,7 @@ impl Bits {
             };
             row[k] >> 1 | after | last
         };
-        let mut out = Bits::new(w, h);
+        let mut out = Bits::new(w, ys.len());
         for (y, &(top, bottom, fy)) in ys.iter().enumerate() {
             let (a, b) = (self.row(top), self.row(bottom));
             for k in 0..self.stride {
@@ -278,6 +278,12 @@ impl Bits {
             }
         }
         out
+    }
+
+    /// Adds the rows of a mask of the same width below its own.
+    pub(crate) fn append(&mut self, below: Bits) {
+        self.h += below.h;
+        self.words.extend(below.words);
     }
 
     pub(crate) fn to_bytes(&self) -> Vec<u8> {

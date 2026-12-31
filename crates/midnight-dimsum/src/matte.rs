@@ -3,6 +3,8 @@
 //! one colour sharing its result.
 
 use std::cell::{Cell, OnceCell};
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bits::{Bits, Blobs, Run, lowest, ones, passing, spans};
 use crate::color::{
@@ -13,7 +15,8 @@ use crate::context::Context;
 use crate::direct::{Census, Dimmed, Luma, Tone, opacity};
 use crate::image::Rgba;
 use crate::mask::{SEAM, SEAM_CHROMA, SEAM_DARK};
-use crate::page::{Found, Page, Scene};
+use crate::page::{Found, Page, Scene, lengths};
+use crate::threads::{self, bands, parallel, portion};
 use crate::transforms::{
     Exposure, NEUTRAL, PAPER_BAND, PAPER_RADIUS, TINT_RAMP, UNMIX_RADIUS, UNMIX_TOLERANCE,
     invert_pixel, keep_weight, text_invert_context,
@@ -97,7 +100,6 @@ struct Rim {
     x: usize,
     y: usize,
     soft: f32,
-    inverted: [f32; 3],
 }
 
 /// Pixels are RGBA8 in little-endian order; those from here on are opaque.
@@ -147,56 +149,41 @@ const _: () = assert!(UNMIX_RADIUS == 1, "`Painter::ink` looks one pixel far");
 /// written for it: half a level near white.
 const MIX_SLACK: f64 = 0.0045;
 
-struct Painter<'a> {
-    scene: &'a Scene,
-    found: &'a Found,
-    ctx: Context,
-    /// The page background, in sRGB.
-    bg: [f64; 3],
-    /// How much of its light solid ink keeps.
-    lowered: f64,
-    luma: Luma,
-    depth: [f32; 256],
-    own: Memo<[f64; 3]>,
-    /// The inverted colours in sRGB.
-    inks: Memo<[f64; 3]>,
-    floors: OnceCell<Vec<u8>>,
-    near_paper: OnceCell<Bits>,
-    diluted: OnceCell<Bits>,
+/// Where a page is itself, where it meets a photo, and where the photos are.
+struct Zones {
+    inside: Bits,
+    seam: Bits,
+    photo: Bits,
 }
 
-impl<'a> Painter<'a> {
-    fn new(page: &'a Page, ctx: Context) -> Self {
-        let s = &ctx.settings;
-        Painter {
-            scene: &page.scene,
-            found: &page.found,
-            bg: ctx.bg_lin.map(linear_to_srgb),
-            lowered: srgb_to_linear(s.white_mostly) / srgb_to_linear(s.brightness),
-            luma: Luma::new(&ctx),
-            depth: std::array::from_fn(|c| 1.0 - c as f32 / 255.0),
-            own: Memo::new(page.scene.px.len(), 12),
-            inks: Memo::new(page.scene.px.len(), 10),
-            floors: OnceCell::new(),
-            near_paper: OnceCell::new(),
-            diluted: OnceCell::new(),
-            ctx,
+impl Zones {
+    fn of(closed: &Bits) -> Self {
+        let (grown, inside) = (closed.grow(SEAM), closed.shrink(SEAM));
+        Zones {
+            seam: grown.zip(&inside, |g, i| g & !i),
+            photo: grown.not(),
+            inside,
         }
     }
+}
 
-    fn px(&self, x: usize, y: usize) -> u32 {
-        self.scene.px[y * self.scene.w + x]
-    }
+/// The words that `runs` touch, each with the bits they have inside.
+fn words(runs: &[Run]) -> impl Iterator<Item = (usize, usize, u64)> {
+    runs.iter().flat_map(|r| {
+        let y = r.y as usize;
+        spans(r.from as usize, r.to as usize).map(move |(k, inside)| (y, k, inside))
+    })
+}
 
-    fn lum(&self, rgb: [f32; 3]) -> f64 {
-        let [r, g, b] = rgb.map(f64::from);
-        self.ctx.lum(r, g, b)
-    }
+fn size(runs: &[Run]) -> u32 {
+    runs.iter().map(|r| r.to - r.from).sum()
+}
 
+impl Scene {
     /// OKLab of a pixel whatever its alpha.
     fn lab(&self, px: u32) -> [f64; 3] {
         if px >= OPAQUE {
-            return self.scene.of(px).lab.map(f64::from);
+            return self.of(px).lab.map(f64::from);
         }
         let [r, g, b, _] = px.to_le_bytes().map(|c| DECODE[c as usize] as f64);
         linear_to_lab(r, g, b).map(f64::from)
@@ -215,57 +202,232 @@ impl<'a> Painter<'a> {
         spread(px) >= TINTED_SPREAD || self.chroma(px) > SEAM_CHROMA
     }
 
-    /// The inverted colour, before it is unmixed from the paper.
-    fn own(&self, px: u32, tinted: bool) -> [f64; 3] {
-        self.own.get(px & !OPAQUE | (tinted as u32) << 24, || {
-            let [l, a, b] = self.lab(px);
-            let paper = if tinted {
-                smoothstep((l - self.ctx.text_lab[0]) / TINT_RAMP)
-            } else {
-                0.0
-            };
-            invert_pixel(
-                l,
-                a,
-                b,
-                (1.0 - paper) * keep_weight(length(a, b)),
-                &self.ctx,
-            )
-        })
-    }
-
-    /// The pixels with paper within `PAPER_RADIUS`.
-    fn near_paper(&self) -> &Bits {
-        self.near_paper.get_or_init(|| {
-            let (s, edge) = (self.scene, &self.found.edge);
-            let veiled = s.px.iter().fold(!0, |all, px| all & px) < OPAQUE;
-            let (mut sum, mut count) = (0.0, 0.0);
-            for y in 0..s.h {
-                s.lengths(edge, y, 0, s.w, |px, len| {
-                    let a = opacity((px >> 24) as u8);
-                    let darkness = self.depth[floor(px) as usize] as f64;
-                    let (times, len) = if veiled { (len, 1) } else { (1, len) };
-                    for _ in 0..times {
-                        sum += len as f64 * (a * darkness);
-                        count += len as f64 * a;
+    /// The pixels of `among` that pass `test`.
+    fn sift(
+        &self,
+        threads: usize,
+        among: &Bits,
+        test: impl Fn(&Scene, u32) -> bool + Sync,
+    ) -> Bits {
+        let sift = |scene: &Scene, _: &mut (), rows: Range<usize>| {
+            let mut out = Bits::new(scene.w, rows.len());
+            for (i, y) in rows.enumerate() {
+                let px = scene.px[y * scene.w..][..scene.w].chunks(64);
+                let words = out.row_mut(i).iter_mut().zip(among.row(y));
+                for ((out, &word), px) in words.zip(px) {
+                    for x in ones(word) {
+                        *out |= (test(scene, px[x]) as u64) << x;
                     }
-                });
-            }
-            let dark = if count > 0.0 {
-                (sum / count) as f32
-            } else {
-                0.0
-            } + PAPER_BAND;
-            let paper = self.depth.partition_point(|&d| d > dark);
-            let mut near = edge.clone();
-            for (y, row) in s.px.chunks_exact(s.w).enumerate() {
-                let words = near.row_mut(y).iter_mut().zip(s.left.row(y));
-                for ((word, &same), px) in words.zip(row.chunks(64)) {
-                    *word |= passing(px, same, |px| floor(px) as usize >= paper);
                 }
             }
-            near.grow(PAPER_RADIUS)
-        })
+            out
+        };
+        let parts = self.parallel(threads, bands(self.h, threads), || (), sift);
+        let join = |mut all: Bits, below: Bits| {
+            all.append(below);
+            all
+        };
+        parts.into_iter().reduce(join).expect("a page has rows")
+    }
+
+    /// Whether the photo in `area`, a part of `open`, is tinted on average.
+    /// Whole numbers add up to the same in any order, but each is cut a bit
+    /// short; next to the limit, `f64`s in order decide.
+    fn is_tinted_area(&self, threads: usize, open: &Bits, area: &[Run]) -> bool {
+        const ONE: f64 = (1u64 << 36) as f64;
+        let limit = (SEAM_CHROMA * size(area) as f64 * ONE) as u64;
+        let near = limit >> 20;
+        let threads = threads::threads(size(area) as usize, threads);
+        let sum = AtomicU64::new(0);
+        let parts = area.chunks(portion(area.len(), threads));
+        let add = |scene: &Scene, _: &mut (), runs: &[Run]| {
+            for r in runs {
+                if sum.load(Ordering::Relaxed) > limit + near {
+                    break;
+                }
+                let (from, to, mut own) = (r.from as usize, r.to as usize, 0);
+                scene.lengths(open, r.y as usize, from, to, |px, len| {
+                    own += len as u64 * (scene.chroma(px) * ONE) as u64;
+                });
+                sum.fetch_add(own, Ordering::Relaxed);
+            }
+        };
+        self.parallel(threads, parts, || (), add);
+        let sum = sum.into_inner();
+        if sum.abs_diff(limit) > near {
+            return sum > limit;
+        }
+        let mut sum = 0.0;
+        for r in area {
+            let (from, to) = (r.from as usize, r.to as usize);
+            self.lengths(open, r.y as usize, from, to, |px, len| {
+                sum += len as f64 * self.chroma(px);
+            });
+        }
+        sum / size(area) as f64 > SEAM_CHROMA
+    }
+
+    /// The near-neutral photo pixels of `seam` that are paper mixed with a
+    /// pale tinted photo (see `transforms::diluted_rims`).
+    fn diluted(&self, threads: usize, closed: &Bits, seam: &Bits) -> Bits {
+        let open = closed.not();
+        let both = |a: &Bits, b: &Bits| a.zip(b, |a, b| a & b);
+        let pale = self.sift(threads, &both(seam, &open), |s, px| !s.is_tinted(px));
+        let beside = both(&pale.grow(SEAM), &open);
+        let tinted = self.sift(threads, &beside, Scene::is_tinted);
+        let mixed = both(&pale, &tinted.grow(SEAM));
+        let dark = self.sift(threads, &mixed.grow(SEAM), |s, px| s.lab(px)[0] < SEAM_DARK);
+        let mixed = mixed.zip(&dark.grow(SEAM), |m, d| m & !d);
+
+        let mut out = Bits::new(self.w, self.h);
+        for stretch in Blobs::of(&pale, 1).iter() {
+            let mixed = words(stretch).map(|(y, k, inside)| mixed.row(y)[k] & inside);
+            if 2 * mixed.map(u64::count_ones).sum::<u32>() > size(stretch) {
+                for (y, k, inside) in words(stretch) {
+                    out.row_mut(y)[k] |= inside;
+                }
+            }
+        }
+        if out.total() == 0 {
+            return out;
+        }
+        for area in Blobs::of(&open, 1).iter() {
+            let has_any = words(area).any(|(y, k, inside)| out.row(y)[k] & inside != 0);
+            if has_any && !self.is_tinted_area(threads, &open, area) {
+                for (y, k, inside) in words(area) {
+                    out.row_mut(y)[k] &= !inside;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// What the painters of a page share.
+struct Canvas<'a> {
+    found: &'a Found,
+    zones: Zones,
+    ctx: &'a Context,
+    tone: Tone,
+    /// The page background, in sRGB.
+    bg: [f64; 3],
+    /// How much of its light solid ink keeps.
+    lowered: f64,
+    luma: Luma,
+    /// How far the levels of a channel are from white.
+    depth: [f32; 256],
+    /// Pixels whose lowest channel is at least this are paper.
+    paper: usize,
+}
+
+/// What a thread has worked out about the colours of a page.
+struct Colours {
+    own: Memo<[f64; 3]>,
+    /// The inverted colours in sRGB.
+    inks: Memo<[f64; 3]>,
+    dimmed: Memo<[f32; 3]>,
+    entries: Vec<Cell<Entry>>,
+}
+
+impl Colours {
+    /// For a page of `n` pixels.
+    fn new(n: usize) -> Self {
+        let entries = (n / 32).next_power_of_two().clamp(1 << 8, 1 << 14);
+        Colours {
+            own: Memo::new(n, 12),
+            inks: Memo::new(n, 10),
+            dimmed: Memo::new(n, 10),
+            entries: vec![Cell::default(); entries],
+        }
+    }
+}
+
+/// What painted rows weigh.
+struct Painted {
+    /// Luminance of the page in them, before `lower_solid`.
+    light: f64,
+    /// How far off that can be.
+    off: f64,
+    /// How many of the pixels the tone caps, by alpha.
+    capped: f64,
+    /// Seam pixels painted as photo that are this unless they are diluted.
+    pale: Vec<(usize, usize, [u8; 4])>,
+}
+
+/// Paints some rows of a page.
+struct Painter<'a> {
+    scene: &'a Scene,
+    canvas: &'a Canvas<'a>,
+    colours: &'a Colours,
+    found: &'a Found,
+    ctx: &'a Context,
+    rows: Range<usize>,
+    floors: OnceCell<Vec<u8>>,
+    near_paper: OnceCell<Bits>,
+}
+
+impl<'a> Painter<'a> {
+    fn new(
+        scene: &'a Scene,
+        canvas: &'a Canvas<'a>,
+        colours: &'a Colours,
+        rows: Range<usize>,
+    ) -> Self {
+        Painter {
+            scene,
+            canvas,
+            colours,
+            found: canvas.found,
+            ctx: canvas.ctx,
+            rows,
+            floors: OnceCell::new(),
+            near_paper: OnceCell::new(),
+        }
+    }
+
+    fn px(&self, x: usize, y: usize) -> u32 {
+        self.scene.px[y * self.scene.w + x]
+    }
+
+    fn lum(&self, rgb: [f32; 3]) -> f64 {
+        let [r, g, b] = rgb.map(f64::from);
+        self.ctx.lum(r, g, b)
+    }
+
+    /// The inverted colour, before it is unmixed from the paper.
+    fn own(&self, px: u32, tinted: bool) -> [f64; 3] {
+        self.colours
+            .own
+            .get(px & !OPAQUE | (tinted as u32) << 24, || {
+                let [l, a, b] = self.scene.lab(px);
+                let paper = if tinted {
+                    smoothstep((l - self.ctx.text_lab[0]) / TINT_RAMP)
+                } else {
+                    0.0
+                };
+                invert_pixel(l, a, b, (1.0 - paper) * keep_weight(length(a, b)), self.ctx)
+            })
+    }
+
+    /// The pixels of row `y` with paper within `PAPER_RADIUS`.
+    fn near_paper(&self, y: usize) -> &[u64] {
+        let from = self.rows.start.saturating_sub(PAPER_RADIUS);
+        let near = self.near_paper.get_or_init(|| {
+            let (s, edge) = (self.scene, &self.found.edge);
+            let to = s.h.min(self.rows.end + PAPER_RADIUS);
+            let mut paper = Bits::new(s.w, to - from);
+            for y in from..to {
+                let words = paper.row_mut(y - from).iter_mut();
+                let known = edge.row(y).iter().zip(s.left.row(y));
+                let px = s.px[y * s.w..][..s.w].chunks(64);
+                for ((word, (&edge, &same)), px) in words.zip(known).zip(px) {
+                    let is_paper = |px| floor(px) as usize >= self.canvas.paper;
+                    *word = edge | passing(px, same, is_paper);
+                }
+            }
+            paper.grow(PAPER_RADIUS)
+        });
+        near.row(y - from)
     }
 
     /// The lowest channels of `N` pixels from the one before `x` on, in the
@@ -274,16 +436,18 @@ impl<'a> Painter<'a> {
     fn floors<const N: usize>(&self, x: usize, y: usize) -> [&[u8; N]; 3] {
         let (s, stride) = (self.scene, self.scene.w.next_multiple_of(64) + 2);
         let floors = self.floors.get_or_init(|| {
-            let mut out = vec![u8::MAX; stride * (s.h + 2)];
-            let rows = out.chunks_exact_mut(stride).skip(1);
-            for (row, px) in rows.zip(s.px.chunks_exact(s.w)) {
-                for (c, &px) in row[1..].iter_mut().zip(px) {
-                    *c = floor(px);
+            let mut out = vec![u8::MAX; stride * (self.rows.len() + 2)];
+            for (below, row) in (self.rows.start..).zip(out.chunks_exact_mut(stride)) {
+                if (1..=s.h).contains(&below) {
+                    for (c, &px) in row[1..].iter_mut().zip(&s.px[(below - 1) * s.w..][..s.w]) {
+                        *c = floor(px);
+                    }
                 }
             }
             out
         });
-        [y, y + 1, y + 2].map(|y| {
+        let above = y - self.rows.start;
+        [above, above + 1, above + 2].map(|y| {
             let row = floors[y * stride + x..].first_chunk();
             row.expect("rows are framed")
         })
@@ -313,8 +477,8 @@ impl<'a> Painter<'a> {
 
     /// How much of `ink` over paper makes `px`, if any amount does.
     fn share(&self, px: u32, ink: u32) -> Option<f32> {
-        let depth = |px: u32| px.to_le_bytes().map(|c| self.depth[c as usize]);
-        let share = self.depth[floor(px) as usize] / self.depth[floor(ink) as usize];
+        let depth = |px: u32| px.to_le_bytes().map(|c| self.canvas.depth[c as usize]);
+        let share = self.canvas.depth[floor(px) as usize] / self.canvas.depth[floor(ink) as usize];
         let (px, d) = (depth(px), depth(ink));
         (ink >= 128 << 24 && (0..3).all(|c| (px[c] - share * d[c]).abs() <= UNMIX_TOLERANCE))
             .then_some(share)
@@ -354,14 +518,15 @@ impl<'a> Painter<'a> {
         let (px, tinted, share) = (self.px(x, y), self.found.tinted.get(x, y), share as f64);
         let key = px & !OPAQUE | (tinted as u32) << 24;
         let inked = self
+            .colours
             .inks
             .get(key, || self.own(px, tinted).map(linear_to_srgb));
-        Some([0, 1, 2].map(|c| self.bg[c] + share * (inked[c] - self.bg[c])))
+        Some([0, 1, 2].map(|c| self.canvas.bg[c] + share * (inked[c] - self.canvas.bg[c])))
     }
 
     fn inverted(&self, x: usize, y: usize) -> [f32; 3] {
         let px = self.px(x, y);
-        let mixed = (self.is_hued(px) && self.near_paper().get(x, y))
+        let mixed = (self.scene.is_hued(px) && self.near_paper(y)[x / 64] >> (x % 64) & 1 != 0)
             .then(|| self.unmixed(x, y))
             .flatten();
         match mixed {
@@ -374,47 +539,50 @@ impl<'a> Painter<'a> {
         let mut rgb = rgb;
         if solid {
             for (c, bg) in rgb.iter_mut().zip(self.ctx.bg_lin) {
-                *c = (bg + self.lowered * (*c as f64 - bg)) as f32;
+                *c = (bg + self.canvas.lowered * (*c as f64 - bg)) as f32;
             }
         }
         let [r, g, b] = rgb.map(encode8_f32);
         [r, g, b, alpha]
     }
 
-    fn entry(&self, px: u32, flags: u32, tone: &Tone) -> Entry {
+    fn entry(&self, px: u32, flags: u32) -> Entry {
         let rgb = self.own(px, flags & TINTED != 0).map(|c| c as f32);
         let bytes = px.to_le_bytes();
         let a = opacity(bytes[3]);
         let y = a * self.lum(rgb) + (1.0 - a) * self.ctx.y_bg;
         Entry {
             px,
-            flags: flags | if tone.caps(bytes) { CAPPED } else { 0 },
+            flags: flags
+                | if self.canvas.tone.caps(bytes) {
+                    CAPPED
+                } else {
+                    0
+                },
             out: u32::from_le_bytes(self.encoded(rgb, flags & SOLID != 0, bytes[3])),
             light: (y * Y_ONE).round() as i32,
         }
     }
 
-    /// Writes the page pixels away from its seams. Returns their luminance
-    /// with how far off it can be, and how many of them the tone would cap,
-    /// by alpha.
-    fn inside(&self, inside: &Bits, tone: &Tone, out: &mut [u8]) -> ([f64; 2], f64) {
+    /// Writes the page pixels of its band that are away from the seams.
+    fn inside(&self, out: &mut [u8]) -> Painted {
         let (s, found) = (self.scene, self.found);
-        let bits = (s.w * s.h / 32).next_power_of_two().ilog2().clamp(8, 14);
-        let mut known = vec![Entry::default(); 1 << bits];
-        let mut entry = |px: u32, flags: u32| {
-            let slot = &mut known[(px.wrapping_mul(0x9e37_79b1) >> (32 - bits)) as usize];
-            if slot.px != px || slot.flags & (KNOWN | TINTED | SOLID) != flags {
-                *slot = self.entry(px, flags, tone);
+        let shift = 32 - self.colours.entries.len().ilog2();
+        let entry = |px: u32, flags: u32| {
+            let slot = &self.colours.entries[(px.wrapping_mul(0x9e37_79b1) >> shift) as usize];
+            let mut entry = slot.get();
+            if entry.px != px || entry.flags & (KNOWN | TINTED | SOLID) != flags {
+                entry = self.entry(px, flags);
+                slot.set(entry);
             }
-            *slot
+            entry
         };
         let (mut light, mut capped) = (0i64, 0u64);
         let (mut mixed, mut mixes, mut veiled) = (0.0, 0u32, 0.0);
-        for y in 0..s.h {
+        for (y, out) in self.rows.clone().zip(out.chunks_exact_mut(4 * s.w)) {
             let px = s.px[y * s.w..][..s.w].chunks(64);
-            let dst = out[4 * y * s.w..][..4 * s.w].chunks_mut(256);
-            for (k, (px, dst)) in px.zip(dst).enumerate() {
-                let word = inside.row(y)[k];
+            for (k, (px, dst)) in px.zip(out.chunks_mut(256)).enumerate() {
+                let word = self.canvas.zones.inside.row(y)[k];
                 if word == 0 {
                     continue;
                 }
@@ -423,13 +591,13 @@ impl<'a> Painter<'a> {
                 let mut rest = word;
                 let mut hued = word & passing(px, same, |px| (px ^ px >> 8) & 0xffff != 0);
                 if hued != 0 {
-                    hued &= self.near_paper().row(y)[k];
+                    hued &= self.near_paper(y)[k];
                 }
                 if hued != 0 {
                     hued &= self.beside_ink(y, k);
                 }
                 for x in ones(hued) {
-                    if !self.is_hued(px[x]) {
+                    if !self.scene.is_hued(px[x]) {
                         continue;
                     }
                     let Some(rgb) = self.unmixed(64 * k + x, y) else {
@@ -442,7 +610,7 @@ impl<'a> Painter<'a> {
                     let codes = if solid { [None; 3] } else { rgb.map(code) };
                     let (rgba, y) = if let [Some(r), Some(g), Some(b)] = codes {
                         let rgba = [r, g, b, bytes[3]];
-                        (rgba, self.luma.of(rgba))
+                        (rgba, self.canvas.luma.of(rgba))
                     } else {
                         let rgb = rgb.map(decode_f32);
                         (self.encoded(rgb, solid, bytes[3]), self.lum(rgb))
@@ -450,7 +618,7 @@ impl<'a> Painter<'a> {
                     mixed += a * y + (1.0 - a) * self.ctx.y_bg;
                     mixes += 1;
                     dst[4 * x..][..4].copy_from_slice(&rgba);
-                    if tone.caps(bytes) {
+                    if self.canvas.tone.caps(bytes) {
                         capped += 1;
                         veiled += 1.0 - a;
                     }
@@ -480,92 +648,87 @@ impl<'a> Painter<'a> {
                 }
             }
         }
-        let sum = light as f64 / Y_ONE + mixed;
-        let off = (s.w * s.h) as f64 / Y_ONE + mixes as f64 * MIX_SLACK;
-        ([sum, off], capped as f64 - veiled)
-    }
-
-    fn is_tinted_area(&self, open: &Bits, area: &[Run]) -> bool {
-        let len: u32 = area.iter().map(|r| r.to - r.from).sum();
-        let mut sum = 0.0;
-        for r in area {
-            let (from, to) = (r.from as usize, r.to as usize);
-            self.scene.lengths(open, r.y as usize, from, to, |px, len| {
-                sum += len as f64 * self.chroma(px);
-            });
-            if sum > SEAM_CHROMA * (1.0 + 1e-9) * len as f64 {
-                break;
-            }
+        Painted {
+            light: light as f64 / Y_ONE + mixed,
+            off: (s.w * self.rows.len()) as f64 / Y_ONE + mixes as f64 * MIX_SLACK,
+            capped: capped as f64 - veiled,
+            pale: Vec::new(),
         }
-        sum / len as f64 > SEAM_CHROMA
     }
 
-    /// The near-neutral photo pixels of the seam that are paper mixed with a
-    /// pale tinted photo (see `transforms::diluted_rims`).
-    fn diluted(&self, seam: &[Rim]) -> &Bits {
-        self.diluted.get_or_init(|| {
-            let (s, open) = (self.scene, self.found.closed.not());
-            let mut pale = Bits::new(s.w, s.h);
-            for r in seam {
-                if open.get(r.x, r.y) && !self.is_tinted(self.px(r.x, r.y)) {
-                    pale.fill(r.y, r.x, r.x + 1);
-                }
-            }
-            let mut rims = Bits::new(s.w, s.h);
-            for area in Blobs::of(&open, 1).iter() {
-                let words = || {
-                    area.iter().flat_map(|r: &Run| {
-                        spans(r.from as usize, r.to as usize)
-                            .map(|(k, span)| (r.y as usize, k, pale.row(r.y as usize)[k] & span))
-                    })
-                };
-                if words().all(|(.., pale)| pale == 0) || !self.is_tinted_area(&open, area) {
-                    continue;
-                }
-                for (y, k, pale) in words() {
-                    rims.row_mut(y)[k] |= pale;
-                }
-            }
-            let mixed = |x: usize, y: usize| {
-                let near = |f: &dyn Fn(usize, usize) -> bool| {
-                    (y.saturating_sub(SEAM)..(y + SEAM + 1).min(s.h))
-                        .any(|y| (x.saturating_sub(SEAM)..(x + SEAM + 1).min(s.w)).any(|x| f(x, y)))
-                };
-                near(&|x, y| open.get(x, y) && self.is_tinted(self.px(x, y)))
-                    && !near(&|x, y| self.lab(self.px(x, y))[0] < SEAM_DARK)
-            };
-            let mut out = Bits::new(s.w, s.h);
-            for stretch in Blobs::of(&rims, 1).iter() {
-                let len: u32 = stretch.iter().map(|r| r.to - r.from).sum();
-                let of_mix = stretch
-                    .iter()
-                    .flat_map(|r| (r.from..r.to).map(|x| (x as usize, r.y as usize)))
-                    .filter(|&(x, y)| mixed(x, y))
-                    .count();
-                if 2 * of_mix > len as usize {
-                    for r in stretch {
-                        out.fill(r.y as usize, r.from as usize, r.to as usize);
-                    }
-                }
-            }
-            out
+    /// The colour as a photo pixel.
+    fn dimmed(&self, px: u32) -> [f32; 3] {
+        self.colours.dimmed.get(px, || {
+            let [r, g, b, _] = px.to_le_bytes().map(|c| DECODE[c as usize] as f64);
+            let y = self.ctx.lum(r, g, b) as f32 as f64;
+            let (k, _) = self.canvas.tone.light.at(r, g, b, y, true);
+            [r, g, b].map(|c| (c * k) as f32)
         })
     }
 
-    /// Luminance of the page in raster order, as `matte` adds it up.
-    fn fixed_sum(&self, inside: &Bits, seam: &[Rim]) -> f64 {
-        let s = self.scene;
-        let mut seam = seam.iter().peekable();
+    /// Writes its band, `src` before, with `rims` in the seam.
+    fn paint(&self, rims: &[Rim], src: &[u8], out: &mut [u8]) -> Painted {
+        let (w, photo) = (self.scene.w, &self.canvas.zones.photo);
+        let mut painted = self.inside(out);
+        let rows = src.chunks_exact(4 * w).zip(out.chunks_exact_mut(4 * w));
+        for (y, (src, dst)) in self.rows.clone().zip(rows) {
+            for run in photo.runs(y) {
+                let at = 4 * run.start..4 * run.end;
+                painted.capped += self.canvas.tone.apply(&src[at.clone()], &mut dst[at]);
+            }
+        }
+        for &Rim { x, y, soft } in rims {
+            let (px, inverted) = (self.px(x, y), self.inverted(x, y));
+            let bytes = px.to_le_bytes();
+            let (a, own) = (opacity(bytes[3]), self.lum(inverted));
+            painted.light += soft as f64 * a * own;
+            if self.canvas.tone.caps(bytes) {
+                painted.capped += a;
+            }
+            let dimmed = self.dimmed(px);
+            let least = self.lum(dimmed);
+            let beside = (least > 0.0).then(|| nearest(photo, x, y)).flatten();
+            let beside = beside.map(|(x, y)| self.dimmed(self.px(x, y)));
+            let solid = self.found.solid.get(x, y);
+            let darker = |rgb: [f32; 3], least: f64| {
+                let other = beside.filter(|&other| self.lum(other) < least);
+                self.encoded(other.unwrap_or(rgb), solid, bytes[3])
+            };
+            let rgba = if own > least {
+                darker(dimmed, least)
+            } else if self.found.closed.get(x, y) {
+                darker(inverted, own)
+            } else {
+                let (page, photo) = (darker(inverted, own), darker(dimmed, least));
+                if page != photo && !self.scene.is_tinted(px) {
+                    painted.pale.push((x, y, page));
+                }
+                photo
+            };
+            out[4 * ((y - self.rows.start) * w + x)..][..4].copy_from_slice(&rgba);
+        }
+        painted
+    }
+
+    /// Luminance of the page in raster order, as `matte` adds it up. Its band
+    /// has to be all rows.
+    fn fixed_sum<'r>(&self, rims: impl Iterator<Item = &'r Rim>) -> f64 {
+        let (s, inside) = (self.scene, &self.canvas.zones.inside);
+        let mut rims = rims.peekable();
         let mut sum = 0.0;
         for y in 0..s.h {
             for x in 0..s.w {
                 let a = opacity((self.px(x, y) >> 24) as u8);
-                let (soft, rgb) = if inside.get(x, y) {
-                    (1.0, self.inverted(x, y))
-                } else if let Some(r) = seam.next_if(|r| (r.x, r.y) == (x, y)) {
-                    (r.soft as f64, r.inverted)
+                let soft = if inside.get(x, y) {
+                    1.0
                 } else {
-                    (0.0, [0.0; 3])
+                    let rim = rims.next_if(|r| (r.x, r.y) == (x, y));
+                    rim.map_or(0.0, |r| r.soft as f64)
+                };
+                let rgb = if soft > 0.0 {
+                    self.inverted(x, y)
+                } else {
+                    [0.0; 3]
                 };
                 sum += soft * a * self.lum(rgb) + (1.0 - a) * self.ctx.y_bg;
             }
@@ -617,114 +780,132 @@ fn nearest(photo: &Bits, x: usize, y: usize) -> Option<(usize, usize)> {
 }
 
 /// `textInvert` of an image with a page, or `None` when the settings leave
-/// the range where the photo's light is finite.
-pub(crate) fn page(img: Rgba<'_>, page: &Page, ctx: &Context, out: &mut [u8]) -> Option<Dimmed> {
-    let (w, h, n) = (page.scene.w, page.scene.h, img.pixels());
-    let closed = &page.found.closed;
-    let (grown, inside) = (closed.grow(SEAM), closed.shrink(SEAM));
-    let (seam, photo) = (grown.zip(&inside, |g, i| g & !i), grown.not());
+/// the range where the photo's light is finite. An image with partly
+/// transparent pixels stays on one thread, as how their sums round depends on
+/// the order.
+pub(crate) fn page(
+    img: Rgba<'_>,
+    page: &Page,
+    ctx: &Context,
+    threads: usize,
+    out: &mut [u8],
+) -> Option<Dimmed> {
+    let Page { scene, found } = page;
+    let (w, h, n, is_partly) = (scene.w, scene.h, img.pixels(), scene.is_partly());
+    let threads = if is_partly { 1 } else { threads };
 
-    let mut census = Census::new(ctx);
-    let soft = Soft {
-        closed,
+    let zones = Zones::of(&found.closed);
+    let depth: [f32; 256] = std::array::from_fn(|c| 1.0 - c as f32 / 255.0);
+    let (px, left) = (&scene.px[..], &*scene.left);
+    let soft = || Soft {
+        closed: &found.closed,
         known: Memo::new(n, 10),
     };
-    let mut rims: Vec<Rim> = Vec::new();
-    for y in 0..h {
-        let row = &img.data()[4 * y * w..][..4 * w];
-        for run in photo.runs(y) {
-            census.add_all(&row[4 * run.start..4 * run.end]);
-        }
-        for (k, &word) in seam.row(y).iter().enumerate() {
-            for x in ones(word).map(|bit| k * 64 + bit) {
-                let soft = soft.at(x, y);
-                census.add(page.scene.px[y * w + x].to_le_bytes(), 1.0 - soft as f64);
-                rims.push(Rim {
-                    x,
-                    y,
-                    soft,
-                    inverted: [0.0; 3],
-                });
+    let count = |soft: &mut Soft<'_>, rows: Range<usize>| {
+        let (mut census, mut edge, mut rims) = (Census::new(ctx), [0.0; 2], Vec::new());
+        for y in rows {
+            let (px, data) = (&px[y * w..][..w], &img.data()[4 * y * w..][..4 * w]);
+            for run in zones.photo.runs(y) {
+                census.add_all(&data[4 * run.start..4 * run.end]);
             }
-        }
-    }
-    let tally = census.finish();
-    let ctx = text_invert_context(ctx, tally.white_y);
-    let solve =
-        |fixed_sum: f64| Exposure::solve(&tally.hist, None, fixed_sum, n, tally.white_y, &ctx).0;
-    let mut light = solve(0.0);
-    let bounded = |v: f64| v >= 0.0 && v.is_finite();
-    if !bounded(light.gain) || !bounded(light.curve.knee()) {
-        return None;
-    }
-
-    let painter = Painter::new(page, ctx);
-    let mut rim_light = 0.0;
-    for r in &mut rims {
-        r.inverted = painter.inverted(r.x, r.y);
-        let a = opacity((painter.px(r.x, r.y) >> 24) as u8);
-        rim_light += r.soft as f64 * a * painter.lum(r.inverted);
-    }
-    let (tone, mut capped) = loop {
-        let tone = Tone::new(light, &ctx);
-        let ([inner, off], capped) = painter.inside(&inside, &tone, out);
-        let sum = tally.veil + rim_light + inner;
-        let slack = off + 1e-9 * sum.abs();
-        let [most, least] = [sum - slack, sum + slack].map(solve);
-        let exact = if most.gain == least.gain {
-            most
-        } else {
-            solve(painter.fixed_sum(&inside, &rims))
-        };
-        if exact.gain == light.gain {
-            break (tone, capped);
-        }
-        light = exact;
-    };
-    for y in 0..h {
-        for run in photo.runs(y) {
-            let at = 4 * (y * w + run.start)..4 * (y * w + run.end);
-            capped += tone.apply(&img.data()[at.clone()], &mut out[at]);
-        }
-    }
-    let dimmed = Memo::new(rims.len(), 10);
-    let dim = |px: u32| {
-        dimmed.get(px, || {
-            let [r, g, b, _] = px.to_le_bytes().map(|c| DECODE[c as usize] as f64);
-            let y = ctx.lum(r, g, b) as f32 as f64;
-            let (k, _) = light.at(r, g, b, y, true);
-            [r, g, b].map(|c| (c * k) as f32)
-        })
-    };
-    for r in &rims {
-        let (x, y) = (r.x, r.y);
-        let px = painter.px(x, y);
-        let (mut rgb, own) = (dim(px), painter.lum(r.inverted));
-        let mut least = painter.lum(rgb);
-        if own <= least
-            && (closed.get(x, y) || !painter.is_tinted(px) && !painter.diluted(&rims).get(x, y))
-        {
-            (rgb, least) = (r.inverted, own);
-        }
-        if least > 0.0 {
-            if let Some((x, y)) = nearest(&photo, x, y) {
-                let other = dim(painter.px(x, y));
-                if painter.lum(other) < least {
-                    rgb = other;
+            for (k, &word) in zones.seam.row(y).iter().enumerate() {
+                for x in ones(word).map(|bit| k * 64 + bit) {
+                    let soft = soft.at(x, y);
+                    census.add(px[x].to_le_bytes(), 1.0 - soft as f64);
+                    rims.push(Rim { x, y, soft });
                 }
             }
+            lengths(px, left.row(y), found.edge.row(y), 0, w, |px, len| {
+                let a = opacity((px >> 24) as u8);
+                let darkness = depth[floor(px) as usize] as f64;
+                let (times, len) = if is_partly { (len, 1) } else { (1, len) };
+                for _ in 0..times {
+                    edge[0] += len as f64 * (a * darkness);
+                    edge[1] += len as f64 * a;
+                }
+            });
         }
-        let px = px.to_le_bytes();
-        if tone.caps(px) {
-            capped += opacity(px[3]);
-        }
-        out[4 * (y * w + x)..][..4].copy_from_slice(&painter.encoded(
-            rgb,
-            page.found.solid.get(x, y),
-            px[3],
-        ));
+        ((census, edge), rims)
+    };
+    let counts = parallel(threads, bands(h, threads), soft, count);
+    let (counts, rims): (Vec<_>, Vec<_>) = counts.into_iter().unzip();
+    let (census, edge) = counts
+        .into_iter()
+        .reduce(|(census, edge), (part, more)| {
+            (census.join(part), [edge[0] + more[0], edge[1] + more[1]])
+        })
+        .expect("a page has rows");
+    let tally = census.finish();
+    let dark = if edge[1] > 0.0 {
+        (edge[0] / edge[1]) as f32
+    } else {
+        0.0
+    } + PAPER_BAND;
+
+    let ctx = &text_invert_context(ctx, tally.white_y);
+    let solve =
+        |fixed_sum: f64| Exposure::solve(&tally.hist, None, fixed_sum, n, tally.white_y, ctx).0;
+    let guess = solve(0.0);
+    let bounded = |v: f64| v >= 0.0 && v.is_finite();
+    if !bounded(guess.gain) || !bounded(guess.curve.knee()) {
+        return None;
     }
-    Some(Dimmed::new(&tally, light, capped, n))
+    let s = &ctx.settings;
+    let mut canvas = Canvas {
+        found,
+        zones,
+        ctx,
+        tone: Tone::new(guess, ctx),
+        bg: ctx.bg_lin.map(linear_to_srgb),
+        lowered: srgb_to_linear(s.white_mostly) / srgb_to_linear(s.brightness),
+        luma: Luma::new(ctx),
+        depth,
+        paper: depth.partition_point(|&d| d > dark),
+    };
+    let part = 4 * w * portion(h, threads);
+    let mut paint = |canvas: &Canvas<'_>| {
+        let pixels = img.data().chunks(part).zip(out.chunks_mut(part));
+        let painted = scene.parallel(
+            threads,
+            bands(h, threads).zip(&rims).zip(pixels),
+            || Colours::new(n),
+            |scene, colours, ((rows, rims), (src, dst))| {
+                Painter::new(scene, canvas, colours, rows).paint(rims, src, dst)
+            },
+        );
+        let add = |mut all: Painted, more: Painted| {
+            all.light += more.light;
+            all.off += more.off;
+            all.capped += more.capped;
+            all.pale.extend(more.pale);
+            all
+        };
+        painted.into_iter().reduce(add).expect("a page has rows")
+    };
+    let mut painted = paint(&canvas);
+    let sum = tally.veil + painted.light;
+    let slack = painted.off + 1e-9 * sum.abs();
+    let [most, least] = [sum - slack, sum + slack].map(solve);
+    let light = if most.gain == least.gain {
+        most
+    } else {
+        let colours = Colours::new(n);
+        let painter = Painter::new(scene, &canvas, &colours, 0..h);
+        solve(painter.fixed_sum(rims.iter().flatten()))
+    };
+    if light.gain != guess.gain {
+        canvas.tone = Tone::new(light, ctx);
+        painted = paint(&canvas);
+    }
+    if !painted.pale.is_empty() {
+        let diluted = scene.diluted(threads, &found.closed, &canvas.zones.seam);
+        for (x, y, rgba) in painted.pale {
+            if !diluted.get(x, y) {
+                out[4 * (y * w + x)..][..4].copy_from_slice(&rgba);
+            }
+        }
+    }
+    Some(Dimmed::new(&tally, light, painted.capped, n))
 }
 
 #[cfg(test)]

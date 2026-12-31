@@ -319,7 +319,7 @@ impl<'a, 's> Job<'a, 's> {
         let detect = || page::Page::of(self.img, &mask::MaskOptions::default(), threads);
         let page = self.s.page.get_or_insert_with(detect).as_ref();
         let dimmed = match page {
-            Some(page) => matte::page(self.img, page, &self.ctx, out)?,
+            Some(page) => matte::page(self.img, page, &self.ctx, threads, out)?,
             None => direct::photo(self.img, &self.ctx, threads, out),
         };
         Some(Outcome {
