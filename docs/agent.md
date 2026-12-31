@@ -6,11 +6,6 @@ Copy this prompt into your coding agent in the app you want to change.
 Integrate midnight-dimsum into this app so bright images are easier to
 read in dark mode.
 
-First confirm with me that I have written permission for the intended
-use, including installation and testing. If permission is missing or
-unclear, stop before downloading or running the library. Keep evaluation
-work local unless the permission explicitly allows deployment.
-
 Ask me: “Should we generate dark versions of images at build time,
 process them at runtime as the app loads them, or do both?” Wait for my
 answer before choosing a library or changing code. If I choose both,
@@ -20,7 +15,7 @@ Find where the chosen pipeline decodes images and where the app defines
 its background and body text colours. If several paths fit, ask which
 one to change. If none fit, explain the mismatch and stop.
 
-Use the authorized source checkout of https://github.com/davesnx/midnight-dimsum
+Use a source checkout of https://github.com/davesnx/midnight-dimsum
 and follow the matching guide at that revision:
 - Node.js: packages/midnight-dimsum/README.md
 - Kotlin on Android: android/lib/README.md
