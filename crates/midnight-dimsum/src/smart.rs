@@ -1157,6 +1157,40 @@ pub fn smart_with(
                     .any(|t| !invert[*t as usize] && like(t))
         };
         let fills = flat_shapes(&eff, &mut label, &cell, &papers, lab, w, dims);
+        if rules.joint {
+            let mut seen = vec![NONE; n];
+            let dark = |i: usize| {
+                cache.img.data()[4 * i + 3] >= 128 && dist(colour(lab, i), [0.0; 3]) <= INK_STEP
+            };
+            for i in 0..n {
+                if seen[i] != NONE || label[i] == NONE || !dark(i) {
+                    continue;
+                }
+                let tip = flood(i, i as u32, &mut seen, w, |j| label[j] != NONE && dark(j));
+                let solid = |&a: &usize| {
+                    [(1, 0), (0, 1), (1, 1)]
+                        .into_iter()
+                        .all(|side| along(a, side, 1, w, n).is_some_and(|b| seen[b] == i as u32))
+                };
+                if tip.len() > PAST_EDGE * PAST_EDGE || tip.iter().any(solid) {
+                    continue;
+                }
+                let joins = |&a: &usize| {
+                    neighbours(a, w, n)
+                        .into_iter()
+                        .any(|(inside, b)| inside && label[b] == NONE && dark(b))
+                };
+                let continues = |&a: &usize| {
+                    [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+                        .into_iter()
+                        .filter_map(|side| along(a, side, 1, w, n))
+                        .any(|b| seen[b] != i as u32 && label[b] != NONE && dark(b))
+                };
+                if tip.iter().any(joins) && !tip.iter().any(continues) {
+                    tip.into_iter().for_each(|a| label[a] = NONE);
+                }
+            }
+        }
         let mut out = dimmed;
         let mut share = 0f64;
         for i in (0..n).filter(|&i| label[i] != NONE) {
@@ -1193,7 +1227,7 @@ pub fn smart_with(
             unmix(cache.img, &out, &label, &eff, &cell, &papers, paper_out)
         };
         let out = if rules.two_sided {
-            blend(cache.img, lab, &out, &label)
+            blend(cache.img, lab, &out, &label, rules.joint)
         } else {
             out
         };

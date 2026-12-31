@@ -208,8 +208,9 @@ fn candidates(img: Rgba<'_>, label: &[u32]) -> Vec<u8> {
 /// of the outputs of its two sides that its input is of their inputs (in
 /// sRGB). Where the colour of the pixel goes on to one side, that neighbour is
 /// the side: the pale fill under a line is also a mix of the line and white.
-/// Any other side is [`flat`].
-pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32]) -> Planes {
+/// Any other side is [`flat`]. With `joint`, a pixel does not take after a side
+/// of its own colour on an inverted surface that it is not part of.
+pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32], joint: bool) -> Planes {
     let (w, n) = (out.width as usize, label.len());
     let encoded = DECODE.map(|v| linear_to_srgb(v as f64));
     let srgb = |i: usize| [0, 1, 2].map(|q| encoded[img.data()[4 * i + q] as usize]);
@@ -235,6 +236,11 @@ pub(crate) fn blend(img: Rgba<'_>, lab: &Lab, out: &Planes, label: &[u32]) -> Pl
                 continue;
             }
             let f = (0..3).map(|q| (v[q] - va[q]) * step[q]).sum::<f64>() / wide;
+            let strays =
+                |side: usize| label[side] != NONE && label[side] != label[i] && same(lab, i, side);
+            if joint && (strays(a) || strays(b)) {
+                continue;
+            }
             let fits = (0..3)
                 .all(|q| (v[q] - va[q] - f * step[q]).abs() <= NOISE + TOLERANCE * wide.sqrt());
             if !(0.0..=1.0).contains(&f) || !fits {
