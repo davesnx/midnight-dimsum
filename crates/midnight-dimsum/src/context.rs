@@ -36,6 +36,9 @@ pub struct Settings {
     pub dark_max: f64,
     /// White level of an image that is (almost) all light, as a brightness() factor.
     pub white_mostly: f64,
+    /// How many threads may work on one image, the caller's included. Small
+    /// images and Wasm only ever use the caller's.
+    pub max_threads: usize,
 }
 
 impl Default for Settings {
@@ -51,6 +54,7 @@ impl Default for Settings {
             brightness: 0.6,
             dark_max: 0.8,
             white_mostly: 0.4,
+            max_threads: usize::MAX,
         }
     }
 }

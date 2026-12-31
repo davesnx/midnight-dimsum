@@ -165,7 +165,10 @@ fn main() {
 }
 
 fn profile(images: &[Pam], iters: usize) {
-    let settings = Settings::default();
+    let settings = Settings {
+        max_threads: 1,
+        ..Settings::default()
+    };
     let mut scratch = Scratch::new();
     let mut out = Vec::new();
     let mut p = Planes::default();

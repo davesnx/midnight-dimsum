@@ -604,7 +604,24 @@ fn text_invert_matches_its_stages() {
             rgb(v, v, v / 2)
         }),
     ];
+    let mut seed = Lcg(9);
+    let barely_tinted = [image(200, 150, |x, y| {
+        let v = ((seed.next() >> 8) % 5) as i32;
+        let written = (10..190).contains(&x) && (5..30).contains(&y) && x % 4 != 0 && y % 8 < 3;
+        let framed = (40..160).contains(&x) && (50..140).contains(&y);
+        let sky = rgb(205 + v, 220 + v, 228 + v);
+        match (x, y) {
+            _ if written => black,
+            _ if !framed => white,
+            (100, 137) => rgb(220, 219, 219),
+            (103, 137) => rgb(202, 215, 225),
+            (_, 50) => sky.map(|c| (255 + c) / 2),
+            (..110, 105..) => rgb(210 + v, 210 + v, 210 + v),
+            _ => sky,
+        }
+    })];
     let pages = reports.iter().chain(&letters).chain(&sparse);
+    let pages = pages.chain(&barely_tinted);
     for theme in [
         x_lights_out(),
         settings([0x15, 0x20, 0x2b], [0xf7, 0xf9, 0xf9]),
@@ -642,6 +659,68 @@ fn text_invert_matches_its_stages() {
                 "image {i}"
             );
         }
+    }
+}
+
+/// textInvert gives the same on one thread as on several
+#[test]
+fn text_invert_does_not_depend_on_threads() {
+    let mut seed = Lcg(5);
+    let mut noise = |below: u32| ((seed.next() >> 8) % below) as i32;
+    let mut scene = |paper: Option<Px>, alpha: fn(u32, u32) -> i32| {
+        image(700, 400, |x, y| {
+            let framed = (20..340).contains(&x) && (200..388).contains(&y);
+            let inner = (21..339).contains(&x) && (201..387).contains(&y);
+            let written = y < 190 && x % 24 < 16;
+            let ink = [rgb(0, 0, 0), rgb(20, 90, 200)][x as usize / 24 % 2];
+            match (paper, (y + x / 8) % 24) {
+                (Some(_), 0 | 9) if written => ink.map(|c| (c + 255) / 2),
+                (Some(_), 1..9) if written => ink,
+                (Some(_), _) if framed && !inner => rgb(205, 205, 205),
+                (Some(paper), _) if !framed => paper,
+                _ => {
+                    let v = 40 + (x + y) as i32 % 120;
+                    [v + noise(90), v + noise(60), v / 2 + noise(60), alpha(x, y)]
+                }
+            }
+        })
+    };
+    let cut = |x, y| match y {
+        300 => 130,
+        201.. if x > 600 => 0,
+        _ => 255,
+    };
+    let images = [
+        (3.0, scene(None, |_, _| 255)),
+        (0.5, scene(None, cut)),
+        (0.5, scene(Some(rgb(255, 255, 255)), |_, _| 255)),
+        (0.5, scene(Some([0, 0, 0, 0]), |_, _| 255)),
+        (0.5, scene(Some([255, 255, 255, 200]), |_, _| 255)),
+    ];
+    for (i, (k, img)) in images.iter().enumerate() {
+        let [one, several] = [1, usize::MAX].map(|max_threads| {
+            let settings = Settings {
+                background: Rgb8([21, 32, 43]),
+                k: *k,
+                max_threads,
+                ..x_lights_out()
+            };
+            let mut out = vec![0; img.data.len()];
+            let outcome = midnight_dimsum::Job::new(img.rgba(), &settings, &mut Scratch::new())
+                .dim(Transform::TextInvert, &mut out)
+                .unwrap();
+            (outcome, out)
+        });
+        let is_page = matches!(
+            one.0.note,
+            Some(Note::TextInvert {
+                text_zone: Some(_),
+                ..
+            })
+        );
+        assert_eq!(is_page, i >= 2, "image {i}");
+        assert_eq!(one.0, several.0, "image {i}");
+        assert!(one.1 == several.1, "the bytes of image {i}");
     }
 }
 

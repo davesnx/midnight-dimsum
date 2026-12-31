@@ -53,6 +53,7 @@ pub mod smart;
 pub mod soft_white;
 #[doc(hidden)]
 pub mod surfaces;
+mod threads;
 #[doc(hidden)]
 pub mod transforms;
 
@@ -314,11 +315,12 @@ impl<'a, 's> Job<'a, 's> {
     /// `textInvert` from bytes to bytes, or `None` when only the planes give
     /// the result.
     fn text_invert(&mut self, out: &mut [u8]) -> Option<Outcome> {
-        let detect = || page::Page::of(self.img, &mask::MaskOptions::default());
+        let threads = threads::threads(self.img.pixels(), self.ctx.settings.max_threads);
+        let detect = || page::Page::of(self.img, &mask::MaskOptions::default(), threads);
         let page = self.s.page.get_or_insert_with(detect).as_ref();
         let dimmed = match page {
-            Some(page) => matte::page(self.img, page, &self.ctx, out)?,
-            None => direct::photo(self.img, &self.ctx, out),
+            Some(page) => matte::page(self.img, page, &self.ctx, threads, out)?,
+            None => direct::photo(self.img, &self.ctx, threads, out),
         };
         Some(Outcome {
             cap: Some(dimmed.white_y),

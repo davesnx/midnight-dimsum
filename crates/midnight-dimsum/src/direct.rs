@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use crate::color::{DECODE, encode8_f32, smoothstep, srgb_to_linear};
 use crate::context::Context;
 use crate::image::Rgba;
+use crate::threads::{parallel, portion};
 use crate::transforms::{BINS, Exposure};
 
 /// The luminance of 8-bit colours.
@@ -38,11 +39,16 @@ pub(crate) struct Census<'a> {
     ctx: &'a Context,
     luma: Luma,
     light_y: f64,
+    /// Whole opaque pixels by luminance, and how many of them are light.
     lanes: Vec<[u32; BINS]>,
+    whole_light: usize,
+    /// The other pixels.
     hist: Vec<f64>,
     veil: f64,
     counted: f64,
     light: f64,
+    /// One less than the lowest alpha above 0 in `add_all`.
+    faintest: u8,
 }
 
 /// The luminance histogram of the photo and the white level it asks for.
@@ -62,19 +68,20 @@ impl<'a> Census<'a> {
             luma: Luma::new(ctx),
             light_y: srgb_to_linear(0.7),
             lanes: Vec::new(),
+            whole_light: 0,
             hist: vec![0.0; BINS],
             veil: 0.0,
             counted: 0.0,
             light: 0.0,
+            faintest: u8::MAX - 1,
         }
     }
 
     /// Adds a pixel of which `share` is photo.
     pub(crate) fn add(&mut self, px: [u8; 4], share: f64) {
         let y = self.luma.of(px);
-        let a = opacity(px[3]);
-        self.hist[bin(y)] += (share * a) as f32 as f64;
-        self.veil += (1.0 - a) * self.ctx.y_bg;
+        self.hist[bin(y)] += (share * opacity(px[3])) as f32 as f64;
+        self.veil += self.behind(px);
         if px[3] >= 128 {
             self.counted += share;
             if y >= self.light_y {
@@ -83,11 +90,45 @@ impl<'a> Census<'a> {
         }
     }
 
+    /// The light of the page background seen through a pixel.
+    fn behind(&self, px: [u8; 4]) -> f64 {
+        (1.0 - opacity(px[3])) * self.ctx.y_bg
+    }
+
+    /// What both have counted.
+    pub(crate) fn join(mut self, other: Self) -> Self {
+        let lanes = self.lanes.len().max(other.lanes.len());
+        self.lanes.resize(lanes, [0; BINS]);
+        for (lane, counts) in self.lanes.iter_mut().zip(&other.lanes) {
+            for (sum, count) in lane.iter_mut().zip(counts) {
+                *sum += count;
+            }
+        }
+        for (sum, weight) in self.hist.iter_mut().zip(&other.hist) {
+            *sum += weight;
+        }
+        self.whole_light += other.whole_light;
+        self.veil += other.veil;
+        self.counted += other.counted;
+        self.light += other.light;
+        self.faintest = self.faintest.min(other.faintest);
+        self
+    }
+
     /// Adds photo pixels (RGBA8).
     pub(crate) fn add_all(&mut self, data: &[u8]) {
-        if !is_opaque(data) {
-            return pixels(data).for_each(|px| self.add(px, 1.0));
+        for block in data.chunks(CHECKED) {
+            if is_opaque(block) {
+                self.add_opaque(block);
+            } else {
+                let less = pixels(block).map(|px| px[3].wrapping_sub(1));
+                self.faintest = less.fold(self.faintest, u8::min);
+                pixels(block).for_each(|px| self.add(px, 1.0));
+            }
         }
+    }
+
+    fn add_opaque(&mut self, data: &[u8]) {
         self.lanes.resize(4, [0; BINS]);
         let mut light = 0usize;
         let mut chunks = data.chunks_exact(16);
@@ -103,18 +144,22 @@ impl<'a> Census<'a> {
             light += (y >= self.light_y) as usize;
             self.lanes[0][bin(y)] += 1;
         }
-        self.counted += (data.len() / 4) as f64;
-        self.light += light as f64;
+        self.whole_light += light;
     }
 
     pub(crate) fn finish(mut self) -> Tally {
+        let mut whole = [0u64; BINS];
         for lane in &self.lanes {
-            for (sum, &count) in self.hist.iter_mut().zip(lane) {
-                *sum += count as f64;
+            for (sum, &count) in whole.iter_mut().zip(lane) {
+                *sum += count as u64;
             }
         }
-        let light_share = if self.counted > 0.0 {
-            self.light / self.counted
+        for (sum, &count) in self.hist.iter_mut().zip(&whole) {
+            *sum += count as f64;
+        }
+        let counted = self.counted + whole.iter().sum::<u64>() as f64;
+        let light_share = if counted > 0.0 {
+            (self.light + self.whole_light as f64) / counted
         } else {
             0.0
         };
@@ -141,9 +186,11 @@ fn pixels(data: &[u8]) -> impl Iterator<Item = [u8; 4]> + '_ {
     data.chunks_exact(4).map(|px| [px[0], px[1], px[2], px[3]])
 }
 
-fn is_opaque(data: &[u8]) -> bool {
-    data.chunks(4096)
-        .all(|chunk| pixels(chunk).fold(u8::MAX, |all, px| all & px[3]) == u8::MAX)
+/// Bytes whose opacity is checked at once.
+const CHECKED: usize = 4096;
+
+fn is_opaque(block: &[u8]) -> bool {
+    pixels(block).fold(u8::MAX, |all, px| all & px[3]) == u8::MAX
 }
 
 #[derive(Clone, Copy, Default)]
@@ -220,7 +267,7 @@ impl Shoulder {
 
 /// The dimmed colour of every photo pixel.
 pub(crate) struct Tone {
-    light: Exposure,
+    pub(crate) light: Exposure,
     luma: Luma,
     luma32: [f32; 3],
     flat: [[u32; 256]; 3],
@@ -365,12 +412,45 @@ impl Dimmed {
     }
 }
 
-pub(crate) fn photo(img: Rgba<'_>, ctx: &Context, out: &mut [u8]) -> Dimmed {
-    let mut census = Census::new(ctx);
-    census.add_all(img.data());
-    let (tally, n) = (census.finish(), img.pixels());
+/// `f32`s add up exactly in `f64`, and so in any order, up to this many times
+/// the smallest of them.
+const EXACT: f64 = (1 << 29) as f64;
+
+/// All of `img` as photo. Sums that could round are added up in order, so
+/// the result does not depend on `threads`.
+pub(crate) fn photo(img: Rgba<'_>, ctx: &Context, threads: usize, out: &mut [u8]) -> Dimmed {
+    let (data, n) = (img.data(), img.pixels());
+    let part = 4 * img.width() as usize * portion(img.height() as usize, threads);
+    let count = |_: &mut (), data: &[u8]| {
+        let mut census = Census::new(ctx);
+        census.add_all(data);
+        census
+    };
+    let parts = parallel(threads, data.chunks(part), || (), count);
+    let census = parts.into_iter().reduce(Census::join);
+    let mut census = census.expect("an image has pixels");
+    if threads > 1 && census.veil > 0.0 {
+        let blocks = data.chunks(CHECKED).filter(|block| !is_opaque(block));
+        census.veil = blocks.flat_map(pixels).map(|px| census.behind(px)).sum();
+    }
+    let exact = EXACT * opacity(census.faintest + 1);
+    let mut tally = census.finish();
+    if tally.hist.iter().any(|&weight| weight > exact) {
+        let mut census = Census::new(ctx);
+        pixels(data).for_each(|px| census.add(px, 1.0));
+        tally = census.finish();
+    }
     let (light, _) = Exposure::solve(&tally.hist, None, tally.veil, n, tally.white_y, ctx);
-    let capped = Tone::new(light, ctx).apply(img.data(), out);
+    let tone = Tone::new(light, ctx);
+    let mut apply = |part: usize| -> f64 {
+        let jobs = data.chunks(part).zip(out.chunks_mut(part));
+        let capped = parallel(threads, jobs, || (), |_, (src, dst)| tone.apply(src, dst));
+        capped.iter().sum()
+    };
+    let mut capped = apply(part);
+    if threads > 1 && capped > exact {
+        capped = apply(data.len());
+    }
     Dimmed::new(&tally, light, capped, n)
 }
 

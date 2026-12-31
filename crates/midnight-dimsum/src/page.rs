@@ -4,11 +4,13 @@
 
 use std::cell::{Cell, OnceCell};
 use std::ops::Range;
+use std::sync::{Arc, Mutex};
 
 use crate::bits::{Bits, Blobs, Run, components, equal, ones, passing, spans};
 use crate::color::{js_round, linear_to_srgb, oklab_to_linear, rgba_to_lab, srgb_to_lab, toe_inv};
 use crate::image::{Rgba, Shrunk};
 use crate::mask::{Lab, MaskOptions, RegionStats, mask_size};
+use crate::threads::{bands, parallel, portion};
 
 /// Bits of `Colour::tag`.
 const KNOWN: u32 = 1;
@@ -240,47 +242,104 @@ enum Bytes {
     /// The pixel values are opaque RGBA.
     Values,
     /// A shrunk or translucent image, over white.
-    Rounded(Vec<u32>),
+    Rounded(Arc<Vec<u32>>),
     /// OKLab planes have none.
     Missing,
 }
 
-/// An image as the detector sees it.
+/// An image as the detector sees it. Clones share the pixels and have a
+/// palette each.
 #[derive(Debug, Clone)]
 pub(crate) struct Scene {
     pub(crate) w: usize,
     pub(crate) h: usize,
     /// RGBA, or places in the palette for a shrunk image or OKLab planes.
-    pub(crate) px: Vec<u32>,
+    pub(crate) px: Arc<Vec<u32>>,
     bytes: Bytes,
     palette: Palette,
     /// The pixels equal to the one on their left.
-    pub(crate) left: Bits,
+    pub(crate) left: Arc<Bits>,
     /// The pixels equal to the one above them.
     up: OnceCell<Bits>,
 }
 
-impl Scene {
-    fn new(w: usize, h: usize, px: Vec<u32>, bytes: Bytes, palette: Palette) -> Self {
-        let mut left = Bits::new(w, h);
-        for (y, row) in px.chunks_exact(w).enumerate() {
-            for (k, (left, px)) in left.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
-                *left = if k == 0 {
-                    equal(&px[1..], px) << 1
-                } else {
-                    equal(px, &row[k * 64 - 1..])
-                };
-            }
+/// The pixels in rows of `w` that equal the one on their left.
+fn same_as_left(px: &[u32], w: usize) -> Bits {
+    let mut left = Bits::new(w, px.len() / w);
+    for (y, row) in px.chunks_exact(w).enumerate() {
+        for (k, (left, px)) in left.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
+            *left = if k == 0 {
+                equal(&px[1..], px) << 1
+            } else {
+                equal(px, &row[k * 64 - 1..])
+            };
         }
+    }
+    left
+}
+
+/// Calls `f` with the values of the pixels of a row that `mask` sets in
+/// `from..to`, and how many pixels in a row have each. `same` has the pixels
+/// equal to the one on their left.
+#[inline]
+pub(crate) fn lengths(
+    px: &[u32],
+    same: &[u64],
+    mask: &[u64],
+    from: usize,
+    to: usize,
+    mut f: impl FnMut(u32, usize),
+) {
+    for (k, inside) in spans(from, to) {
+        let mut word = mask[k] & inside;
+        let same = same[k];
+        while word != 0 {
+            let x = word.trailing_zeros();
+            let len = 1 + ((word & same) >> x >> 1).trailing_ones();
+            f(px[k * 64 + x as usize], len as usize);
+            word &= !(u64::MAX >> (64 - x - len));
+        }
+    }
+}
+
+impl Scene {
+    fn new(w: usize, px: Vec<u32>, left: Bits, bytes: Bytes, palette: Palette) -> Self {
         Scene {
             w,
-            h,
-            px,
+            h: left.h,
+            px: Arc::new(px),
             bytes,
             palette,
-            left,
+            left: Arc::new(left),
             up: OnceCell::new(),
         }
+    }
+
+    /// [`parallel`], where each thread has a scene of its own.
+    pub(crate) fn parallel<J: Send, S, T: Send>(
+        &self,
+        threads: usize,
+        jobs: impl Iterator<Item = J> + Send,
+        start: impl Fn() -> S + Sync,
+        work: impl Fn(&Scene, &mut S, J) -> T + Sync,
+    ) -> Vec<T> {
+        if threads < 2 {
+            let mut state = start();
+            return jobs.map(|job| work(self, &mut state, job)).collect();
+        }
+        let scene = Mutex::new(self.clone());
+        let clone = || scene.lock().expect("cloning does not panic").clone();
+        let start = || (clone(), start());
+        parallel(threads, jobs, start, |(scene, state), job| {
+            work(scene, state, job)
+        })
+    }
+
+    /// Whether some pixels are partly transparent.
+    pub(crate) fn is_partly(&self) -> bool {
+        let is_partly = |px: &u32| ((px >> 24) as u8).wrapping_add(1) > 1;
+        let some = |px: &[u32]| px.iter().fold(false, |some, px| some | is_partly(px));
+        !matches!(self.bytes, Bytes::Values) && self.px.chunks(1 << 10).any(some)
     }
 
     fn up(&self) -> &Bits {
@@ -314,11 +373,14 @@ impl Scene {
             }));
         }
         let palette = Palette::of_places(known, Vec::new(), o);
-        Scene::new(w, h, px, Bytes::Missing, palette)
+        let left = same_as_left(&px, w);
+        Scene::new(w, px, left, Bytes::Missing, palette)
     }
 
     /// A shrunk image, where equal pixels mostly share the place of one.
-    fn of_srgb(srgb: Vec<[f32; 4]>, w: usize, h: usize, o: &MaskOptions) -> Self {
+    /// Several threads work out its light colours ahead, as a page needs
+    /// nearly all of them.
+    fn of_srgb(srgb: Vec<[f32; 4]>, w: usize, o: &MaskOptions, threads: usize) -> Self {
         let mut latest = [0u32; 1 << 10];
         let mut px = Vec::with_capacity(srgb.len());
         for (i, v) in srgb.iter().enumerate() {
@@ -335,32 +397,77 @@ impl Scene {
             let byte = |v: f32| ((a * v + 1.0 - a) * 255.0 + 0.5) as u8;
             u32::from_le_bytes([byte(r), byte(g), byte(b), 255])
         });
-        let bytes = Bytes::Rounded(rounded.collect());
-        let known = vec![Cell::default(); srgb.len()];
-        Scene::new(w, h, px, bytes, Palette::of_places(known, srgb, o))
+        let rounded: Vec<u32> = rounded.collect();
+        let mut known = vec![Cell::default(); srgb.len()];
+        if threads > 1 {
+            let part = portion(known.len(), threads);
+            let jobs = (0..known.len()).step_by(part).zip(known.chunks_mut(part));
+            parallel(
+                threads,
+                jobs,
+                || (),
+                |_, (from, known)| {
+                    for (i, known) in (from..).zip(known) {
+                        if px[i] == i as u32 && may_be_light(rounded[i]) {
+                            known.set((px[i], Colour::new(srgb_to_lab(srgb[i]), o)));
+                        }
+                    }
+                },
+            );
+        }
+        let bytes = Bytes::Rounded(Arc::new(rounded));
+        let left = same_as_left(&px, w);
+        Scene::new(w, px, left, bytes, Palette::of_places(known, srgb, o))
     }
 
-    fn of_image(img: Rgba<'_>, palette: Palette) -> Self {
-        let px: Vec<u32> = img
-            .data()
-            .chunks_exact(4)
-            .map(|px| u32::from_le_bytes([px[0], px[1], px[2], px[3]]))
-            .collect();
-        let bytes = if px.iter().fold(!0, |all, px| all & px) >= 0xff00_0000 {
+    fn of_image(img: Rgba<'_>, palette: Palette, threads: usize) -> Self {
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let part = w * portion(h, threads);
+        let mut px = vec![0; w * h];
+        let jobs = img.data().chunks(4 * part).zip(px.chunks_mut(part));
+        let parts = parallel(
+            threads,
+            jobs,
+            || (),
+            |_, (data, px)| {
+                for (px, v) in px.iter_mut().zip(data.chunks_exact(4)) {
+                    *px = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+                }
+                let all = px.iter().fold(!0, |all, px| all & px);
+                (all >= 0xff00_0000, same_as_left(px, w))
+            },
+        );
+        let below = |(is_opaque, mut left): (bool, Bits), (part, more)| {
+            left.append(more);
+            (is_opaque & part, left)
+        };
+        let (is_opaque, left) = parts.into_iter().reduce(below).expect("an image has rows");
+        let bytes = if is_opaque {
             Bytes::Values
         } else {
-            Bytes::Rounded(px.iter().map(|&px| over_white(px)).collect())
+            let mut bytes = vec![0; px.len()];
+            let jobs = px.chunks(part).zip(bytes.chunks_mut(part));
+            parallel(
+                threads,
+                jobs,
+                || (),
+                |_, (px, bytes)| {
+                    for (bytes, &px) in bytes.iter_mut().zip(px) {
+                        *bytes = over_white(px);
+                    }
+                },
+            );
+            Bytes::Rounded(Arc::new(bytes))
         };
-        let (w, h) = (img.width() as usize, img.height() as usize);
-        Scene::new(w, h, px, bytes, palette)
+        Scene::new(w, px, left, bytes, palette)
     }
 
     /// The bytes of the pixels, when they tell what the options ask.
     fn bytes(&self) -> Option<&[u32]> {
         let (o, usual) = (&self.palette.o, MaskOptions::default());
         let bytes = match &self.bytes {
-            Bytes::Values => &self.px,
-            Bytes::Rounded(bytes) => bytes,
+            Bytes::Values => &self.px[..],
+            Bytes::Rounded(bytes) => &bytes[..],
             Bytes::Missing => return None,
         };
         (o.light_min == usual.light_min && o.chroma_max == usual.chroma_max && o.step >= usual.step)
@@ -378,24 +485,25 @@ impl Scene {
         self.of(self.px[i])
     }
 
-    /// The pixels of `among` (without it, all) whose colour passes `test`.
-    /// It is asked once per run of a colour, and only where the bytes `may`
-    /// pass and do not `surely` pass.
+    /// The pixels of `among` (without it, all) in `rows` whose colour passes
+    /// `test`; both masks have only those rows. It is asked once per run of a
+    /// colour, and only where the bytes `may` pass and do not `surely` pass.
     fn select(
         &self,
+        rows: Range<usize>,
         among: Option<&Bits>,
         may: impl Fn(u32) -> bool,
         surely: impl Fn(u32) -> bool,
         test: impl Fn(Colour) -> bool,
     ) -> Bits {
         let bytes = self.bytes();
-        let mut out = Bits::new(self.w, self.h);
-        for y in 0..self.h {
+        let mut out = Bits::new(self.w, rows.len());
+        for (i, y) in rows.enumerate() {
             let row = &self.px[y * self.w..][..self.w];
             let same = self.left.row(y);
             let (mut was_open, mut was_in) = (0, 0);
-            for (k, (out, px)) in out.row_mut(y).iter_mut().zip(row.chunks(64)).enumerate() {
-                let mut open = among.map_or(!0 >> (64 - px.len()), |a| a.row(y)[k]);
+            for (k, (out, px)) in out.row_mut(i).iter_mut().zip(row.chunks(64)).enumerate() {
+                let mut open = among.map_or(!0 >> (64 - px.len()), |a| a.row(i)[k]);
                 let mut sure = 0;
                 if let Some(bytes) = bytes.filter(|_| open != 0) {
                     let bytes = &bytes[y * self.w + k * 64..][..px.len()];
@@ -416,13 +524,14 @@ impl Scene {
         out
     }
 
-    fn light(&self, among: Option<&Bits>) -> Bits {
-        self.select(among, may_be_light, surely_light, |c| c.is_light())
+    fn light(&self, rows: Range<usize>, among: Option<&Bits>) -> Bits {
+        self.select(rows, among, may_be_light, surely_light, |c| c.is_light())
     }
 
     /// The pixels of `light` within `band` of the lightness `l`.
-    fn like_paper(&self, light: &Bits, l: f64, band: f64) -> Bits {
+    fn like_paper(&self, rows: Range<usize>, light: &Bits, l: f64, band: f64) -> Bits {
         self.select(
+            rows,
             Some(light),
             |_| true,
             |_| false,
@@ -431,7 +540,9 @@ impl Scene {
     }
 
     fn dark(&self, among: &Bits) -> Bits {
-        self.select(Some(among), may_be_dark, surely_dark, |c| c.is_dark())
+        self.select(0..self.h, Some(among), may_be_dark, surely_dark, |c| {
+            c.is_dark()
+        })
     }
 
     /// Calls `f` with the values of the set pixels of `mask` in `from..to`
@@ -443,19 +554,10 @@ impl Scene {
         y: usize,
         from: usize,
         to: usize,
-        mut f: impl FnMut(u32, usize),
+        f: impl FnMut(u32, usize),
     ) {
-        let (row, same) = (mask.row(y), self.left.row(y));
-        for (k, inside) in spans(from, to) {
-            let mut word = row[k] & inside;
-            let same = same[k];
-            while word != 0 {
-                let x = word.trailing_zeros();
-                let len = 1 + ((word & same) >> x >> 1).trailing_ones();
-                f(self.px[y * self.w + k * 64 + x as usize], len as usize);
-                word &= !(u64::MAX >> (64 - x - len));
-            }
-        }
+        let px = &self.px[y * self.w..][..self.w];
+        lengths(px, self.left.row(y), mask.row(y), from, to, f);
     }
 
     /// `lengths` by colour.
@@ -752,7 +854,7 @@ impl Paper {
     fn find(scene: &Scene, frame: Frame, o: &MaskOptions) -> Self {
         let (w, h) = (scene.w, scene.h);
         let Frame { rows, cols, .. } = frame;
-        let light = scene.light(None);
+        let light = scene.light(0..h, None);
         let mut inside = Bits::new(w, h);
         for y in rows.clone() {
             inside.fill(y, cols.start, cols.end);
@@ -795,7 +897,7 @@ impl Paper {
             scene.tally(&edge, y, 0, w, |c, len| levels[c.level()] += len);
         }
         let (share, l) = flat_share(&levels, o.paper_band);
-        let alike = scene.like_paper(&light, l, o.paper_band);
+        let alike = scene.like_paper(0..h, &light, l, o.paper_band);
         let on_edge = edge.zip(&alike, |e, a| e & a);
         let (mut n, mut a, mut b, mut sq) = (0usize, 0f64, 0f64, 0f64);
         for y in rows.clone() {
@@ -878,7 +980,7 @@ pub(crate) struct Page {
 
 impl Page {
     /// Large images are judged as in [`crate::mask::page_region_fixed`].
-    pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions) -> Option<Self> {
+    pub(crate) fn of(img: Rgba<'_>, o: &MaskOptions, threads: usize) -> Option<Self> {
         let palette = Palette::of_image(img.pixels(), o);
         let Some((w, h)) = mask_size(img.width(), img.height()) else {
             let (w, h) = (img.width() as usize, img.height() as usize);
@@ -890,7 +992,7 @@ impl Page {
             if frame.light == 0 {
                 return None;
             }
-            let scene = Scene::of_image(img, palette);
+            let scene = Scene::of_image(img, palette, threads);
             let found = find_page(&scene, frame, o)?;
             return Some(Page { scene, found });
         };
@@ -900,9 +1002,9 @@ impl Page {
         if frame.light == 0 {
             return None;
         }
-        let found = find_page(&Scene::of_srgb(small.all(), w, h, o), frame, o)?;
-        let scene = Scene::of_image(img, palette);
-        let found = found.scaled(&scene, o);
+        let found = find_page(&Scene::of_srgb(small.all(threads), w, o, threads), frame, o)?;
+        let scene = Scene::of_image(img, palette, threads);
+        let found = found.scaled(&scene, o, threads);
         Some(Page { scene, found })
     }
 }
@@ -910,30 +1012,39 @@ impl Page {
 impl Found {
     /// The masks at the size of `scene`, where paper-coloured pixels next
     /// to the paper join it.
-    fn scaled(&self, scene: &Scene, o: &MaskOptions) -> Self {
-        let scaled = |mask: &Bits| mask.scaled(scene.w, scene.h);
-        let (mut edge, mut closed) = (scaled(&self.edge), scaled(&self.closed));
-        let by_edge = scaled(&self.edge.grow(1));
-        let by_closed = scaled(&self.closed.grow(1));
-        let beside = by_closed.zip(&closed, |by, c| by & !c);
-        let light = edge.zip(&by_edge, |e, by| e | by);
-        let light = scene.light(Some(&light.zip(&beside, |l, by| l | by)));
-        edge = edge.zip(&light, |e, l| e & l);
-        let beside = beside.zip(&by_edge.zip(&edge, |by, e| by & !e), |c, e| c | e);
-        let paper = scene.like_paper(
-            &beside.zip(&light, |by, l| by & l),
-            self.stats.paper_l,
-            o.paper_band,
-        );
-        edge = edge.zip(&by_edge.zip(&paper, |by, p| by & p), |e, p| e | p);
-        closed = closed.zip(&by_closed.zip(&paper, |by, p| by & p), |c, p| c | p);
-        Found {
-            edge,
-            closed,
-            solid: scaled(&self.solid),
-            tinted: scaled(&self.tinted),
-            stats: self.stats,
-        }
+    fn scaled(&self, scene: &Scene, o: &MaskOptions, threads: usize) -> Self {
+        let (near_edge, near_closed) = (self.edge.grow(1), self.closed.grow(1));
+        let some = |scene: &Scene, _: &mut (), rows: Range<usize>| {
+            let scaled = |mask: &Bits| mask.scaled(scene.w, scene.h, rows.clone());
+            let (mut edge, mut closed) = (scaled(&self.edge), scaled(&self.closed));
+            let (by_edge, by_closed) = (scaled(&near_edge), scaled(&near_closed));
+            let beside = by_closed.zip(&closed, |by, c| by & !c);
+            let light = edge.zip(&by_edge, |e, by| e | by);
+            let light = light.zip(&beside, |l, by| l | by);
+            let light = scene.light(rows.clone(), Some(&light));
+            edge = edge.zip(&light, |e, l| e & l);
+            let beside = beside.zip(&by_edge.zip(&edge, |by, e| by & !e), |c, e| c | e);
+            let beside = beside.zip(&light, |by, l| by & l);
+            let paper = scene.like_paper(rows.clone(), &beside, self.stats.paper_l, o.paper_band);
+            edge = edge.zip(&by_edge.zip(&paper, |by, p| by & p), |e, p| e | p);
+            closed = closed.zip(&by_closed.zip(&paper, |by, p| by & p), |c, p| c | p);
+            Found {
+                edge,
+                closed,
+                solid: scaled(&self.solid),
+                tinted: scaled(&self.tinted),
+                stats: self.stats,
+            }
+        };
+        let below = |mut all: Found, more: Found| {
+            all.edge.append(more.edge);
+            all.closed.append(more.closed);
+            all.solid.append(more.solid);
+            all.tinted.append(more.tinted);
+            all
+        };
+        let parts = scene.parallel(threads, bands(scene.h, threads), || (), some);
+        parts.into_iter().reduce(below).expect("an image has rows")
     }
 }
 
@@ -1599,7 +1710,7 @@ mod tests {
                 .collect();
             let img = Rgba::new(w as u32, h as u32, &data).unwrap();
             let palette = Palette::of_image(w * h, &MaskOptions::default());
-            let scene = Scene::of_image(img, palette);
+            let scene = Scene::of_image(img, palette, 2);
             for i in 0..w * h {
                 let (x, y) = (i % w, i / w);
                 let right = x + 1 == w || level(x + 1, y) == level(x, y);
@@ -1631,7 +1742,7 @@ mod tests {
         let frame = Frame::of_shrunk(&small, w, h, &o);
         assert_eq!((&frame.rows, &frame.cols), (&(2..316), &(6..472)));
 
-        let scene = Scene::of_srgb(small.all(), w, h, &o);
+        let scene = Scene::of_srgb(small.all(1), w, &o, 1);
         let mut ring = Vec::new();
         for y in 2..316 {
             for x in 6..472 {
