@@ -8,15 +8,13 @@ available for JavaScript, Android and iOS.
 
 Dark mode stops at the edges of an image.
 
-You can turn your screen brightness all the way down, enable dark mode,
+You can turn your screen brightness all the way down, enable all accessibility features on your device
 and still get blinded by a screenshot of a white website while scrolling
-through your feed at night.
+through your feed.
 
 Dimming every image makes photographs too dark. Inverting every image
-turns photographs into negatives. And some images contain both text and
-photographs.
-
-midnight-dimsum handles each of these cases differently.
+turns photographs into negatives and some images contain both text and
+photographs. `midnight-dimsum` handles each of these cases differently.
 
 ## Get started
 
@@ -32,6 +30,7 @@ EXIF orientation. The limits are 16 MiB of input and 4,194,304 pixels.
 
 Use `pixels` for decoded RGBA8. It returns `data`, `width`, `height` and
 diagnostic `info`. Both functions return a result and preserve the input by default.
+In the examples below, `data`, `width` and `height` come from your image decoder.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -55,9 +54,11 @@ when (val result = Dimsum.image(File("input.jpg"), options)) {
     is Dimsum.Ok -> println("${result.value.size} PNG bytes")
     is Dimsum.Error -> println(result.error)
 }
+when (val result = Dimsum.pixels(data, width, height, options)) {
+    is Dimsum.Ok -> println("${result.value.data.size} RGBA bytes")
+    is Dimsum.Error -> println(result.error)
+}
 ```
-
-For decoded pixels, call `Dimsum.pixels(data, width, height, options)`.
 
 ### Swift
 
@@ -79,14 +80,17 @@ switch Dimsum.image(fileURL, options: options) {
 case .success(let png): print("\(png.count) PNG bytes")
 case .failure(let error): print(error)
 }
+switch Dimsum.pixels(data, width: width, height: height, options: options) {
+case .success(let image): print("\(image.data.count) RGBA bytes")
+case .failure(let error): print(error)
+}
 ```
 
 Run both calls off the main thread. `Dimsum.image` returns `Result<Data, Dimsum.Failure>`
 and accepts `Data`, a local file `URL` or a blocking `InputStream`. It closes
 only streams it opens.
 
-For packed, straight-alpha RGBA8 `[UInt8]`, call
-`Dimsum.pixels(data, width: width, height: height, options: options)`.
+`Dimsum.pixels` takes packed, straight-alpha RGBA8 `[UInt8]`.
 The result contains `Dimsum.ProcessedImage` or `Dimsum.Failure`.
 Use `Dimsum.pixels(inPlace: &data, width: width, height: height)` to replace
 the input on success.
@@ -112,10 +116,16 @@ if (result.status === "ok") {
 } else {
   console.error(result.error._tag, result.error.message);
 }
+
+const pixels = Dimsum.pixels(data, { width, height, ...options });
+if (pixels.status === "ok") {
+  console.log(pixels.value.data.length, "RGBA bytes");
+} else {
+  console.error(pixels.error._tag, pixels.error.message);
+}
 ```
 
-For decoded RGBA8 data, `Dimsum.pixels(data, { width, height, ...options })`
-returns a result synchronously. On success, `result.value.data` holds the pixels.
+`Dimsum.pixels` returns its result synchronously.
 
 ### Rust
 
@@ -131,9 +141,10 @@ let options = Settings {
 let input = std::fs::read("input.jpg")?;
 let png = dimsum::image(&input, &options)?;
 println!("{} PNG bytes", png.len());
-```
 
-For decoded pixels, call `dimsum::pixels(&data, width, height, &options)?`.
+let pixels = dimsum::pixels(&data, width, height, &options)?;
+println!("{} RGBA bytes", pixels.data.len());
+```
 
 ## License
 
