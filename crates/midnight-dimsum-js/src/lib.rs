@@ -114,7 +114,8 @@ impl Engine {
     }
 
     /// Transforms `data` (RGBA8, `width * height * 4` bytes) in place.
-    /// `transform` is a transform id; "textInvert" is the algorithm.
+    /// `transform` is a transform id. The package runs "textInvert", the
+    /// extension "latest", the newest version.
     pub fn dim(
         &mut self,
         width: u32,
