@@ -13,6 +13,8 @@
 //!
 //! When the layers are unsure, the result is dimmed, never a negative.
 
+use std::cell::Cell;
+
 use crate::color::{
     DECODE, Gamut, clamp01, linear_to_srgb, oklab_to_linear, oklab_to_linear_clipped, smoothstep,
     srgb_to_linear, toe_inv,
@@ -363,6 +365,37 @@ pub(crate) fn roughness(lab: &Lab, w: usize, h: usize, i: usize) -> f64 {
     r
 }
 
+/// [`roughness`] of all pixels.
+fn all_roughness(lab: &Lab, w: usize, h: usize) -> Vec<f64> {
+    let n = w * h;
+    let inner = |i: usize| {
+        let c = colour(lab, i);
+        let mut most = 0f64;
+        for step in [1, w - 1, w, w + 1] {
+            let (p, q) = (colour(lab, i - step), colour(lab, i + step));
+            let (mut second, mut central) = (0.0, 0.0);
+            for k in 0..3 {
+                let bend = p[k] + q[k] - c[k] - c[k];
+                let slope = p[k] - q[k];
+                second += bend * bend;
+                central += slope * slope;
+            }
+            most = most.max(second).max(central / 4.0);
+        }
+        most.sqrt()
+    };
+    (0..n)
+        .map(|i| {
+            let x = i % w;
+            if x == 0 || x + 1 == w || i < w || i + w >= n {
+                roughness(lab, w, h, i)
+            } else {
+                inner(i)
+            }
+        })
+        .collect()
+}
+
 /// One size of layer 1. Surfaces are smooth components with a core; the
 /// other pixels form pieces, each on the surface it touches most. The paper
 /// of a piece's pixel is the colour of the surfaces near it; with none in
@@ -386,7 +419,7 @@ pub(crate) fn classify(
     lines: bool,
 ) -> Classes {
     let n = w * h;
-    let rough: Vec<f64> = (0..n).map(|i| roughness(lab, w, h, i)).collect();
+    let rough = all_roughness(lab, w, h);
     let smooth: Vec<u8> = rough.iter().map(|&r| u8::from(r <= p.smooth)).collect();
     let core = erode(&smooth, w, h, (thin / 2).max(1));
 
@@ -410,6 +443,7 @@ pub(crate) fn classify(
         }
         surfs.push(s);
     }
+    let means: Vec<[f64; 3]> = surfs.iter().map(Surf::mean).collect();
 
     let on: Vec<f32> = owner.iter().map(|&o| f32::from(o != NONE)).collect();
     let radius = 3 * thin;
@@ -431,27 +465,34 @@ pub(crate) fn classify(
 
     let mut marks = vec![0u8; n];
     let mut pieces: Vec<(Vec<usize>, u32)> = Vec::new();
+    let mut votes = vec![0usize; surfs.len()];
     crate::transforms::components(
         w,
         n,
         |i| owner[i] == NONE,
         |piece| {
-            let mut votes = std::collections::HashMap::<u32, usize>::new();
+            let mut voted: Vec<u32> = Vec::new();
             for &i in piece {
                 for (inside, j) in neighbours(i, w, n) {
                     if inside && owner[j] != NONE {
-                        *votes.entry(owner[j]).or_default() += 1;
+                        if votes[owner[j] as usize] == 0 {
+                            voted.push(owner[j]);
+                        }
+                        votes[owner[j] as usize] += 1;
                     }
                 }
             }
-            let host = votes
+            let host = voted
                 .iter()
-                .max_by_key(|&(&s, &v)| (v, std::cmp::Reverse(s)))
-                .map_or(NONE, |(&s, _)| s);
+                .copied()
+                .max_by_key(|&s| (votes[s as usize], std::cmp::Reverse(s)))
+                .unwrap_or(NONE);
+            voted.iter().for_each(|&s| votes[s as usize] = 0);
+            let in_reach = |i: usize| weight[i] > 0.01;
             let mut queue = std::collections::VecDeque::new();
-            if host != NONE {
-                let mean = surfs[host as usize].mean();
-                let family = |s: u32| dist(surfs[s as usize].mean(), mean) <= p.ink_step / 2.0;
+            if host != NONE && !piece.iter().all(|&i| in_reach(i)) {
+                let mean = means[host as usize];
+                let family = |s: u32| dist(means[s as usize], mean) <= p.ink_step / 2.0;
                 for &i in piece {
                     let seed = neighbours(i, w, n)
                         .into_iter()
@@ -471,13 +512,13 @@ pub(crate) fn classify(
                 }
             }
             for &i in piece {
-                let local = if weight[i] > 0.01 {
+                let local = if in_reach(i) {
                     [0, 1, 2].map(|k| blurred[k][i] / weight[i])
                 } else if nearest[i] != NONE {
                     let j = nearest[i] as usize;
                     [lab.l[j], lab.a[j], lab.b[j]]
                 } else if host != NONE {
-                    surfs[host as usize].mean().map(|v| v as f32)
+                    means[host as usize].map(|v| v as f32)
                 } else {
                     [lab.l[i], lab.a[i], lab.b[i]]
                 };
@@ -497,7 +538,7 @@ pub(crate) fn classify(
     let thick = erode(&marks, w, h, thin);
     let mut parent: Vec<u32> = (0..surfs.len() as u32).collect();
     for &(a, b) in &followed.met {
-        if dist(surfs[a as usize].mean(), surfs[b as usize].mean()) <= p.ink_step / 2.0 {
+        if dist(means[a as usize], means[b as usize]) <= p.ink_step / 2.0 {
             let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
             parent[rb as usize] = ra;
         }
@@ -533,12 +574,12 @@ pub(crate) fn classify(
                 piece.iter().for_each(|&i| photo[i] = true);
                 continue;
             }
-            let mean = surfs[*host as usize].mean();
+            let mean = means[*host as usize];
             let other = piece.iter().any(|&i| {
                 neighbours(i, w, n).into_iter().any(|(inside, j)| {
                     inside
                         && owner[j] != NONE
-                        && dist(surfs[owner[j] as usize].mean(), mean) > p.ink_step / 2.0
+                        && dist(means[owner[j] as usize], mean) > p.ink_step / 2.0
                 })
             });
             if !other {
@@ -584,7 +625,7 @@ pub(crate) fn classify(
         }
         for (k, &(a, drawn_a)) in touched.iter().enumerate() {
             for &(b, drawn_b) in &touched[k + 1..] {
-                if dist(surfs[a as usize].mean(), surfs[b as usize].mean()) > p.ink_step / 2.0 {
+                if dist(means[a as usize], means[b as usize]) > p.ink_step / 2.0 {
                     pairs.push((a, b));
                 } else if drawn_a && drawn_b {
                     let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
@@ -681,23 +722,19 @@ pub(crate) fn classify(
         }
     }
 
-    let r = thin as isize;
+    let surface: Vec<u8> = kind.iter().map(|&k| u8::from(k == Kind::Surface)).collect();
+    let beside = dilate(&surface, w, h, thin);
     let ink: Vec<bool> = (0..n)
         .map(|i| {
-            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            let (x, y) = (i % w, i / w);
             let local = [0, 1, 2].map(|q| paper[q][i] as f64);
+            let fits =
+                |j: usize| surface[j] == 0 || dist(colour(lab, j), local) <= p.ink_step / 2.0;
             kind[i] == Kind::Content
-                && (-r..=r).all(|dy| {
-                    (-r..=r).all(|dx| {
-                        let (xx, yy) = (x + dx, y + dy);
-                        let outside = xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize;
-                        outside || {
-                            let j = yy as usize * w + xx as usize;
-                            kind[j] != Kind::Surface
-                                || dist(colour(lab, j), local) <= p.ink_step / 2.0
-                        }
-                    })
-                })
+                && (beside[i] == 0
+                    || (y.saturating_sub(thin)..=(y + thin).min(h - 1)).all(|y| {
+                        (x.saturating_sub(thin)..=(x + thin).min(w - 1)).all(|x| fits(y * w + x))
+                    }))
         })
         .collect();
 
@@ -764,19 +801,23 @@ fn surrounding(
 ) -> Vec<(usize, u32, Option<[f32; 3]>)> {
     let n = w * h;
     let mut grown = vec![NONE; n];
-    let mut seed = vec![[0f64; 3]; n];
+    let mut seed = vec![NONE; n];
     let mut queue = std::collections::VecDeque::new();
     for i in (0..n).filter(|&i| kind[i] == Kind::Surface) {
         grown[i] = owner[i];
-        seed[i] = colour(lab, i);
-        queue.push_back(i);
+        seed[i] = i as u32;
+        let mut beside = neighbours(i, w, n).into_iter();
+        if beside.any(|(inside, j)| inside && kind[j] == Kind::Content) {
+            queue.push_back(i);
+        }
     }
+    let of_seed = |seed: &[u32], i: usize| colour(lab, seed[i] as usize);
     while let Some(i) = queue.pop_front() {
         for (inside, j) in neighbours(i, w, n) {
             if inside
                 && kind[j] == Kind::Content
                 && grown[j] == NONE
-                && dist(colour(lab, j), seed[i]) <= 2.0 * smooth
+                && dist(colour(lab, j), of_seed(&seed, i)) <= 2.0 * smooth
             {
                 grown[j] = grown[i];
                 seed[j] = seed[i];
@@ -784,40 +825,26 @@ fn surrounding(
             }
         }
     }
-    let mut near = vec![[NONE as usize; 4]; n];
+    let mut near = vec![[NONE; 4]; n];
+    let mut see = |i: usize, side: usize, last: &mut u32| {
+        near[i][side] = *last;
+        if grown[i] != NONE {
+            *last = i as u32;
+        }
+    };
+    let (mut above, mut below) = (vec![NONE; w], vec![NONE; w]);
     for y in 0..h {
         let row = y * w..(y + 1) * w;
-        let mut last = NONE as usize;
-        for i in row.clone() {
-            near[i][0] = last;
-            if grown[i] != NONE {
-                last = i;
-            }
-        }
-        last = NONE as usize;
-        for i in row.rev() {
-            near[i][1] = last;
-            if grown[i] != NONE {
-                last = i;
-            }
-        }
+        let (mut left, mut right) = (NONE, NONE);
+        row.clone().for_each(|i| see(i, 0, &mut left));
+        row.clone().rev().for_each(|i| see(i, 1, &mut right));
+        row.zip(&mut above).for_each(|(i, last)| see(i, 2, last));
     }
-    for x in 0..w {
-        let mut last = NONE as usize;
-        for i in (x..n).step_by(w) {
-            near[i][2] = last;
-            if grown[i] != NONE {
-                last = i;
-            }
-        }
-        last = NONE as usize;
-        for i in (x..n).step_by(w).rev() {
-            near[i][3] = last;
-            if grown[i] != NONE {
-                last = i;
-            }
-        }
+    for y in (0..h).rev() {
+        let row = y * w..(y + 1) * w;
+        row.zip(&mut below).for_each(|(i, last)| see(i, 3, last));
     }
+    let grown = &grown;
     let span = |i: usize, j: usize| {
         if i.abs_diff(j) < w {
             i.abs_diff(j)
@@ -829,26 +856,22 @@ fn surrounding(
         .filter(|&i| kind[i] == Kind::Content)
         .map(|i| {
             if grown[i] != NONE {
-                return (i, grown[i], Some(seed[i].map(|v| v as f32)));
+                return (i, grown[i], Some(of_seed(&seed, i).map(|v| v as f32)));
             }
-            let hits: Vec<usize> = near[i]
-                .into_iter()
-                .filter(|&j| j != NONE as usize && span(i, j) <= reach)
-                .collect();
-            let best = hits
-                .iter()
-                .map(|&j| {
-                    let same = hits.iter().filter(|&&k| grown[k] == grown[j]);
-                    (same.count(), std::cmp::Reverse(span(i, j)), j)
-                })
+            let hits = || {
+                let met = near[i].into_iter().filter(|&j| j != NONE);
+                met.map(|j| j as usize).filter(|&j| span(i, j) <= reach)
+            };
+            let same = |o: u32| hits().filter(move |&k| grown[k] == o);
+            let best = hits()
+                .map(|j| (same(grown[j]).count(), std::cmp::Reverse(span(i, j)), j))
                 .max();
-            let Some((_, _, j)) = best else {
+            let Some((count, _, j)) = best else {
                 return (i, owner[i], None);
             };
             let o = grown[j];
-            let same: Vec<usize> = hits.iter().copied().filter(|&k| grown[k] == o).collect();
             let local = [0, 1, 2]
-                .map(|q| same.iter().map(|&k| seed[k][q]).sum::<f64>() / same.len() as f64);
+                .map(|q| same(o).map(|k| of_seed(&seed, k)[q]).sum::<f64>() / count as f64);
             (i, o, Some(local.map(|v| v as f32)))
         })
         .collect()
@@ -864,6 +887,20 @@ pub fn invert_pixel(
     ctx: &Context,
     p: &InvertParams,
 ) -> [f64; 3] {
+    invert_by(lab, ink_share(lab, paper, ink, p), ctx, p)
+}
+
+/// How much of the content range a pixel takes.
+fn ink_share(lab: [f64; 3], paper: [f64; 3], ink: bool, p: &InvertParams) -> f64 {
+    if ink {
+        smoothstep(dist(lab, paper) / p.ink_step)
+    } else {
+        0.0
+    }
+}
+
+/// [`invert_pixel`] of a pixel that takes the share `w` of the content range.
+fn invert_by(lab: [f64; 3], w: f64, ctx: &Context, p: &InvertParams) -> [f64; 3] {
     let [l, a, b] = lab;
     let [bg_l, bg_a, bg_b] = ctx.bg_lab;
     let [tx_l, tx_a, tx_b] = ctx.text_lab;
@@ -871,11 +908,6 @@ pub fn invert_pixel(
     let plain = 1.0 - l;
     let surface = plain.min(p.surface_top);
     let content = plain.max(p.content_floor);
-    let w = if ink {
-        smoothstep(dist(lab, paper) / p.ink_step)
-    } else {
-        0.0
-    };
     let t = clamp01(surface + w * (content - surface));
     let lr = bg_l + t * range;
     let c = a.hypot(b);
@@ -888,6 +920,34 @@ pub fn invert_pixel(
     let a2 = k * a + (1.0 - t) * bg_a + t * tx_a;
     let b2 = k * b + (1.0 - t) * bg_b + t * tx_b;
     oklab_to_linear_clipped(toe_inv(clamp01(lr)), a2, b2)
+}
+
+/// [`invert_pixel`] that remembers its results.
+struct Inverse<'a> {
+    ctx: &'a Context,
+    p: &'a InvertParams,
+    known: Vec<Cell<([u64; 4], [f64; 3])>>,
+}
+
+impl<'a> Inverse<'a> {
+    fn new(ctx: &'a Context, p: &'a InvertParams) -> Self {
+        let known = vec![Cell::new(([u64::MAX; 4], [0.0; 3])); 1 << 12];
+        Inverse { ctx, p, known }
+    }
+
+    fn of(&self, lab: [f64; 3], paper: [f64; 3], ink: bool) -> [f64; 3] {
+        let w = ink_share(lab, paper, ink, self.p);
+        let key = [lab[0], lab[1], lab[2], w].map(f64::to_bits);
+        let mix = |h: u64, k: &u64| (h.rotate_left(5) ^ k).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let slot = &self.known[(key.iter().fold(0, mix) >> 52) as usize];
+        let (known, rgb) = slot.get();
+        if known == key {
+            return rgb;
+        }
+        let rgb = invert_by(lab, w, self.ctx, self.p);
+        slot.set((key, rgb));
+        rgb
+    }
 }
 
 /// The pixel function of layer 2.
@@ -957,12 +1017,16 @@ pub fn smart_with(
     };
     let lab = cache.lab;
     let inverter = Inverter::new(ctx3, ip);
-    let surface_out = |paper: [f64; 3]| surface_out(layer, &inverter, paper, &ctx3, &ip);
+    let inverse = Inverse::new(&ctx3, &ip);
+    let surface_out = |paper: [f64; 3]| match layer {
+        Layer::Oklab => inverse.of(paper, paper, false),
+        _ => surface_out(layer, &inverter, paper, &ctx3, &ip),
+    };
     let inverted = |i: usize, paper: [f64; 3], ink: bool| {
         let rgb = [p.r[i], p.g[i], p.b[i]].map(f64::from);
         let v = colour(lab, i);
         match layer {
-            Layer::Oklab => invert_pixel(v, paper, ink, &ctx3, &ip),
+            Layer::Oklab => inverse.of(v, paper, ink),
             Layer::Contrast => inverter.pixel(rgb, v, paper, ink),
             Layer::Css => crate::css_invert::invert_pixel(rgb, v, paper, ink, &ctx3, &ip),
         }

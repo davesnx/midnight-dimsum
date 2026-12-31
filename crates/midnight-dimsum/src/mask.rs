@@ -123,15 +123,17 @@ pub fn lab_planes(p: &Planes, out: &mut Lab) {
     for v in [&mut out.l, &mut out.a, &mut out.b] {
         v.resize(n, 0.0);
     }
-    let mut last = [f32::NAN; 3];
-    let mut lab = [0f32; 3];
+    let mut known = vec![([u32::MAX; 3], [0f32; 3]); 1 << 12];
     for i in 0..n {
         let rgb = [p.r[i], p.g[i], p.b[i]];
-        if rgb != last {
-            last = rgb;
-            lab = linear_to_lab(rgb[0] as f64, rgb[1] as f64, rgb[2] as f64);
+        let key = rgb.map(f32::to_bits);
+        let mixed = key[0] ^ key[1].rotate_left(11) ^ key[2].rotate_left(22);
+        let slot = &mut known[(mixed.wrapping_mul(0x9e37_79b1) >> 20) as usize];
+        if slot.0 != key {
+            let [r, g, b] = rgb.map(f64::from);
+            *slot = (key, linear_to_lab(r, g, b));
         }
-        [out.l[i], out.a[i], out.b[i]] = lab;
+        [out.l[i], out.a[i], out.b[i]] = slot.1;
     }
 }
 
@@ -348,13 +350,15 @@ pub(crate) fn neighbours(i: usize, w: usize, n: usize) -> [(bool, usize); 4] {
     ]
 }
 
-/// `m` with everything up to `r` px around it, in a square.
+/// `m` with everything up to `r` px around it, in a square. Any byte but 0
+/// counts as set and comes out as 1.
 pub fn dilate(m: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
     Bits::of_bytes(m, w, h).grow(r).to_bytes()
 }
 
 /// `m` without everything up to `r` px from its outside. Outside the image
 /// counts as "set", so that a region touching the border does not shrink there.
+/// Bytes are as in [`dilate`].
 pub fn erode(m: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
     Bits::of_bytes(m, w, h).shrink(r).to_bytes()
 }
@@ -403,29 +407,6 @@ fn blur_rows(src: &[f32], tmp: &mut [f32], w: usize, h: usize, r: usize) {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[inline]
-fn blur_columns(tmp: &[f32], out: &mut [f32], w: usize, h: usize, r: usize) {
-    let (hi, r) = (h as isize, r as isize);
-    for x in 0..w {
-        let (mut acc, mut cnt) = (0f64, 0i64);
-        for y in -r..hi {
-            if y + r < hi {
-                acc += tmp[(y + r) as usize * w + x] as f64;
-                cnt += 1;
-            }
-            if y > r {
-                acc -= tmp[(y - r - 1) as usize * w + x] as f64;
-                cnt -= 1;
-            }
-            if y >= 0 {
-                out[y as usize * w + x] = (acc / cnt as f64) as f32;
-            }
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn blur_columns(tmp: &[f32], out: &mut [f32], w: usize, h: usize, r: usize) {
     let (hi, r) = (h as isize, r as isize);
     const COLUMNS: usize = 128;

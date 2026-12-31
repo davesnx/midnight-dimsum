@@ -288,6 +288,7 @@ impl Bits {
 
     /// The bytes that are not 0.
     pub(crate) fn of_bytes(mask: &[u8], w: usize, h: usize) -> Self {
+        assert_eq!(mask.len(), w * h, "a mask has a byte per pixel");
         let mut out = Bits::new(w, h);
         for (y, row) in mask.chunks_exact(w.max(1)).enumerate() {
             for (word, px) in out.row_mut(y).iter_mut().zip(row.chunks(64)) {
