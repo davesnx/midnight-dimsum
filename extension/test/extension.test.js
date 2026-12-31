@@ -103,7 +103,7 @@ for (const [name, launch] of [
       const want = new Uint8Array(data);
       engine.setPage(page.bg, page.text);
       engine.setRedFilter(redFilter);
-      engine.dim(width, height, want, "textInvert").free();
+      engine.dim(width, height, want, "latest").free();
       assert.equal(got.state, "done", image);
       assert.match(got.url, /^data:/, image);
       assert.deepEqual([got.width, got.height], [width, height], image);

@@ -79,6 +79,7 @@ pub enum Transform {
 }
 
 impl Transform {
+    /// The newest version comes last.
     pub const ALL: [Transform; 24] = [
         Transform::None,
         Transform::CssBrightness,
@@ -105,6 +106,9 @@ impl Transform {
         Transform::V0012,
         Transform::V0013,
     ];
+
+    /// The newest version, "latest" to [`Transform::from_id`].
+    pub const LATEST: Transform = Self::ALL[Self::ALL.len() - 1];
 
     /// The id used by the bench.
     pub fn id(self) -> &'static str {
@@ -137,6 +141,9 @@ impl Transform {
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
+        if id == "latest" {
+            return Some(Self::LATEST);
+        }
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
 
@@ -1363,5 +1370,6 @@ mod tests {
         for t in Transform::ALL {
             assert_eq!(Transform::from_id(t.id()), Some(t));
         }
+        assert_eq!(Transform::from_id("latest"), Some(Transform::LATEST));
     }
 }

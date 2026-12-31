@@ -77,7 +77,7 @@ async function dim({ file, mime, bg, text, red, size }) {
   engine.setPage(bg, text);
   engine.setRedFilter(red);
   const t0 = performance.now();
-  engine.dim(width, height, new Uint8Array(image.data.buffer), "textInvert").free();
+  engine.dim(width, height, new Uint8Array(image.data.buffer), "latest").free();
   const ms = performance.now() - t0;
   ctx.putImageData(image, 0, 0);
   const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());

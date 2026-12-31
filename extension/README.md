@@ -7,6 +7,9 @@ only dims images the page could read itself: it downloads each image again
 from the page, as the page's own script could (`fetch` with CORS and the
 page's credentials rule), and skips it when that is refused.
 
+The extension always runs the newest version of the algorithm. The npm
+package and the apps can be behind it.
+
 ## Build
 
 ```
