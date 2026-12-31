@@ -13,7 +13,7 @@ page's credentials rule), and skips it when that is refused.
 make extension
 ```
 
-The output is `extension/src`.
+The output is `extension/src`. It needs Chrome 140 or newer.
 
 The toolbar button switches the current site off and on, and tells the
 algorithm that a red screen filter is on.

@@ -585,11 +585,9 @@
     if (!res.ok || Number(res.headers.get("content-length") ?? 0) > MAX_BYTES) return null;
     const bytes = await read(res);
     if (!bytes) return null;
-    let image = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) image += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     let timer;
     const r = await Promise.race([
-      api.runtime.sendMessage({ type: "dim", file: btoa(image), mime: res.headers.get("content-type") ?? "", bg: page.bg, text: page.text, red, size }),
+      api.runtime.sendMessage({ type: "dim", file: bytes.toBase64(), mime: res.headers.get("content-type") ?? "", bg: page.bg, text: page.text, red, size }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("no reply")), REPLY_TIMEOUT);
       }),
